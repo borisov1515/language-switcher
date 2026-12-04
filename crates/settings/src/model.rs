@@ -27,6 +27,13 @@ impl HotkeyAction {
         HotkeyAction::ForceFix,
     ];
 
+    /// Подключено ли действие к работе программы. Пока ядро не подключено к платформе (веха M3),
+    /// настоящее действие есть только у паузы; остальные сочетания сохраняются, но не
+    /// регистрируются в системе, чтобы не отнимать у программ клавишу без пользы.
+    pub fn wired(self) -> bool {
+        matches!(self, HotkeyAction::TogglePause)
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             HotkeyAction::TogglePause => "Пауза автоматики",

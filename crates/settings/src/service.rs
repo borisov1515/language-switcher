@@ -33,6 +33,10 @@ pub struct HotkeyView {
     /// Текущее сочетание, `None` — не назначено.
     pub value: Option<String>,
     pub default: Option<String>,
+    /// Действие уже работает; иначе сочетание только сохраняется.
+    pub wired: bool,
+    /// Система не дала зарегистрировать сочетание: причина для человека.
+    pub problem: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -56,6 +60,7 @@ pub struct Model {
     installed: Mutex<Vec<InstalledLayout>>,
     has_dictionary: Arc<DictCheck>,
     autostart: Arc<dyn Autostart>,
+    hotkey_problems: Mutex<Vec<(HotkeyAction, String)>>,
 }
 
 impl Model {
@@ -70,7 +75,22 @@ impl Model {
             installed: Mutex::new(installed),
             has_dictionary,
             autostart,
+            hotkey_problems: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Платформа сообщает, какие сочетания не удалось зарегистрировать. `true`, если список
+    /// изменился.
+    pub fn set_hotkey_problems(&self, problems: Vec<(HotkeyAction, String)>) -> bool {
+        let mut cur = self
+            .hotkey_problems
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if *cur == problems {
+            return false;
+        }
+        *cur = problems;
+        true
     }
 
     pub fn store(&self) -> &Arc<SettingsStore> {
@@ -119,6 +139,11 @@ impl Model {
         let s = self.store.get();
         let rec = self.reconcile(&s.layouts);
         let defaults = crate::model::Hotkeys::default();
+        let problems = self
+            .hotkey_problems
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         UiState {
             layouts: rec.rows,
             fix_typing: s.fix_typing,
@@ -134,6 +159,11 @@ impl Model {
                     title: a.title(),
                     value: s.hotkeys.get(*a).map(|h| h.to_string()),
                     default: defaults.get(*a).map(|h| h.to_string()),
+                    wired: a.wired(),
+                    problem: problems
+                        .iter()
+                        .find(|(x, _)| x == a)
+                        .map(|(_, p)| p.clone()),
                 })
                 .collect(),
             excluded_apps: s.excluded_apps.clone(),
@@ -389,6 +419,17 @@ mod tests {
         assert_eq!(st.hotkeys[1].value.as_deref(), Some("Ctrl+Alt+U"));
         let st = m.set_hotkey(HotkeyAction::Undo, Some("  ")).unwrap();
         assert_eq!(st.hotkeys[1].value, None, "пустая строка снимает сочетание");
+    }
+
+    #[test]
+    fn hotkey_problems_are_shown_on_the_row() {
+        let (m, _) = model("problems");
+        assert!(m.set_hotkey_problems(vec![(HotkeyAction::TogglePause, "занято".into())]));
+        assert!(!m.set_hotkey_problems(vec![(HotkeyAction::TogglePause, "занято".into())]));
+        let st = m.state();
+        assert_eq!(st.hotkeys[0].problem.as_deref(), Some("занято"));
+        assert_eq!(st.hotkeys[1].problem, None);
+        assert!(st.hotkeys[0].wired && !st.hotkeys[1].wired);
     }
 
     #[test]

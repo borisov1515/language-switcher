@@ -143,11 +143,23 @@ pub fn active() -> Option<(u32, bool)> {
 /// Для плашки: язык активной раскладки.
 pub fn active_layout() -> Option<ActiveLayout> {
     let (hkl, elevated) = active()?;
-    let locale = locale_name(klid::lang_id(hkl));
-    Some(ActiveLayout {
-        lang: locale.split('-').next().unwrap_or("").to_lowercase(),
-        elevated,
-    })
+    thread_local! {
+        /// Последняя раскладка и её язык: при опросе десять раз в секунду имя языка не меняется.
+        static LAST: std::cell::RefCell<Option<(u32, String)>> = const { std::cell::RefCell::new(None) };
+    }
+    let lang = LAST.with(|last| {
+        let mut last = last.borrow_mut();
+        match &*last {
+            Some((h, lang)) if *h == hkl => lang.clone(),
+            _ => {
+                let locale = locale_name(klid::lang_id(hkl));
+                let lang = locale.split('-').next().unwrap_or("").to_lowercase();
+                *last = Some((hkl, lang.clone()));
+                lang
+            }
+        }
+    });
+    Some(ActiveLayout { lang, elevated })
 }
 
 /// Запущен ли процесс с повышенными правами. Если токен прочитать нельзя из-за отказа в доступе,

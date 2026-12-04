@@ -5,6 +5,7 @@
 use ls_platform_windows::badge::BadgeWindow;
 use ls_platform_windows::dpi;
 use ls_settings::badge::{BadgeContent, BadgeStyle};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
@@ -39,7 +40,24 @@ fn rect_of(hwnd: HWND) -> RECT {
     r
 }
 
-fn visible_badge() -> BadgeWindow {
+/// Указатель мыши один на весь рабочий стол: тесты, которые его двигают, идут по очереди.
+static POINTER: Mutex<()> = Mutex::new(());
+
+struct Visible {
+    badge: BadgeWindow,
+    _pointer: MutexGuard<'static, ()>,
+}
+
+impl std::ops::Deref for Visible {
+    type Target = BadgeWindow;
+
+    fn deref(&self) -> &BadgeWindow {
+        &self.badge
+    }
+}
+
+fn visible_badge() -> Visible {
+    let pointer = POINTER.lock().unwrap_or_else(|e| e.into_inner());
     dpi::enable_per_monitor_v2();
     let badge = BadgeWindow::spawn(BadgeStyle::default()).expect("окно плашки");
     unsafe { SetCursorPos(300, 300).unwrap() };
@@ -47,7 +65,10 @@ fn visible_badge() -> BadgeWindow {
     wait_for("плашка видна", || unsafe {
         IsWindowVisible(badge.hwnd()).as_bool()
     });
-    badge
+    Visible {
+        badge,
+        _pointer: pointer,
+    }
 }
 
 #[test]
