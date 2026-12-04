@@ -9,6 +9,12 @@
 #>
 param(
     [Parameter(Mandatory)] [string] $IsoPath,
+    # Обычный ISO с microsoft.com/software-download/windows11 (без активации, для тестов достаточно)
+    # или Enterprise Evaluation. Имя редакции — как в install.wim (Get-WindowsImage).
+    [string] $Edition = 'Windows 11 Pro',
+    # Общедоступный ключ установки Microsoft для выбора редакции (не активирует систему).
+    # Для Enterprise Evaluation передайте пустую строку.
+    [string] $ProductKey = 'VK7JG-NPHTM-C97JM-9MPGT-3V66T',
     [int] $Cpu = 4,
     [long] $MemoryStartup = 6GB,
     [long] $DiskSize = 80GB
@@ -24,7 +30,9 @@ $cred | Export-Clixml $CredFile
 
 # Файл ответов для автоматической установки.
 $xml = Get-Content "$PSScriptRoot\autounattend.template.xml" -Raw -Encoding UTF8
-$xml = $xml.Replace('__PASSWORD__', [Security.SecurityElement]::Escape($plain))
+$xml = $xml.Replace('__PASSWORD__', [Security.SecurityElement]::Escape($plain)).Replace('__EDITION__', $Edition)
+if ($ProductKey) { $xml = $xml.Replace('__PRODUCTKEY__', $ProductKey) }
+else { $xml = $xml -replace '<ProductKey>.*?</ProductKey>', '' }
 $ansDir = Join-Path $VmRoot 'answer'
 Remove-Item $ansDir -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Path $ansDir | Out-Null
