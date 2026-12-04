@@ -9,7 +9,8 @@
 //!   ls-spike activate <часть заголовка>     вывести окно на передний план (для стенда)
 //!   ls-spike inject <n> <текст> [pace_ms]  n×Backspace и текст Unicode-пакетами SendInput (как агент), без хука
 //!   ls-spike injectscan <method> <hkl> <клавиши US> [pace_ms]  сменить раскладку и подать скан-коды (без хука)
-//!   ls-spike agent <post|postfocus> <log> [pace_ms] [uni|scan]
+//!   ls-spike sel                           выделение и признак пароля в поле с фокусом (S3, S6)
+//!   ls-spike agent <post|postfocus> <log> [pace_ms] [uni|scan] [none|del|skip]
 //!       uni: текст символами Unicode; scan: сначала смена раскладки, затем те же клавиши скан-кодами
 //!   (старая строка) ls-spike agent <post|postfocus> <log> [pace_ms]  хук + перенабор слова по пробелу + отмена Backspace (S2)
 //!
@@ -51,8 +52,17 @@ fn main() -> Result<()> {
                 args.get(5).map(|s| s == "scan").unwrap_or(false),
                 Ordering::Relaxed,
             );
+            // guard: none | del | skip — что делать, если в поле есть выделение (подсказка автодополнения);
+            // при любом значении, кроме none, поле пароля не исправляется.
+            let g = match args.get(6).map(String::as_str) {
+                Some("del") => 1,
+                Some("skip") => 2,
+                _ => 0,
+            };
+            GUARD.store(g, Ordering::Relaxed);
             cmd_agent(&args[2], &args[3])
         }
+        "sel" => cmd_sel(),
         "activate" => cmd_activate(&args[2]),
         "injectscan" => {
             PACE_MS.store(
@@ -310,7 +320,11 @@ fn cmd_activate(substr: &str) -> Result<()> {
 fn cmd_inject(backspaces: usize, text: &str) -> Result<()> {
     let t0 = Instant::now();
     let n = send_retype(backspaces, text);
-    println!("{{\"inputs_sent\":{},\"total_ms\":{}}}", n, t0.elapsed().as_millis());
+    println!(
+        "{{\"inputs_sent\":{},\"total_ms\":{}}}",
+        n,
+        t0.elapsed().as_millis()
+    );
     Ok(())
 }
 
@@ -321,6 +335,60 @@ fn uia() -> Result<IUIAutomation> {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
     }
+}
+
+/// Сведения о поле в фокусе для защиты: (пароль, длина выделения в знаках или -1 если неизвестно, откуда узнали).
+fn inspect_focus(uia: &IUIAutomation) -> (bool, i32, &'static str) {
+    unsafe {
+        let Ok(el) = uia.GetFocusedElement() else {
+            return (false, -1, "no_focus");
+        };
+        let is_pw = el.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(false);
+        if is_pw {
+            return (true, -1, "password");
+        }
+        if let Ok(tp) = el.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) {
+            if let Ok(arr) = tp.GetSelection() {
+                let n = arr.Length().unwrap_or(0);
+                let mut len = 0;
+                for i in 0..n {
+                    if let Ok(r) = arr.GetElement(i) {
+                        len += r
+                            .GetText(500)
+                            .map(|b| b.to_string().chars().count() as i32)
+                            .unwrap_or(0);
+                    }
+                }
+                return (false, len, "text_pattern");
+            }
+            return (false, -1, "text_pattern_no_selection_api");
+        }
+        (false, -1, "no_text_pattern")
+    }
+}
+
+/// Диагностика: выделение и признак пароля в поле с фокусом (S6, S3).
+fn cmd_sel() -> Result<()> {
+    let t0 = Instant::now();
+    let uia = uia()?;
+    let t1 = Instant::now();
+    let (pw, len, src) = inspect_focus(&uia);
+    let first_ms = t1.elapsed().as_micros();
+    let t2 = Instant::now();
+    let _ = inspect_focus(&uia);
+    let fg = foreground();
+    println!(
+        "{{\"exe\":\"{}\",\"focus_class\":\"{}\",\"is_password\":{},\"selection_len\":{},\"source\":\"{}\",\"first_call_us\":{},\"second_call_us\":{},\"total_ms\":{}}}",
+        jesc(&exe_name(fg.pid)),
+        jesc(&class_of(fg.focus)),
+        pw,
+        len,
+        src,
+        first_ms,
+        t2.elapsed().as_micros(),
+        t0.elapsed().as_millis()
+    );
+    Ok(())
 }
 
 fn cmd_read() -> Result<()> {
@@ -492,6 +560,8 @@ static METHOD: OnceLock<String> = OnceLock::new();
 static PACE_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 /// Режим подачи: false — Unicode-символы, true — смена раскладки и скан-коды исходных клавиш.
 static SCAN_MODE: AtomicBool = AtomicBool::new(false);
+/// Защита перед исправлением: 0 — нет, 1 — убрать выделение клавишей Delete, 2 — не исправлять при выделении.
+static GUARD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static LOG: OnceLock<Mutex<std::fs::File>> = OnceLock::new();
 
 fn log_line(s: String) {
@@ -938,10 +1008,43 @@ fn flush_queue(target: HKL) -> usize {
 
 fn worker(rx: std::sync::mpsc::Receiver<Job>) {
     let method = METHOD.get().unwrap().clone();
+    let guard = GUARD.load(Ordering::Relaxed);
+    let uia_client = if guard != 0 { uia().ok() } else { None };
     for job in rx {
         let fg = foreground();
         let exe = exe_name(fg.pid);
         let t0 = Instant::now();
+        // Защита (S3, S6): пароль не трогаем; выделение (подсказка автодополнения) убираем или пропускаем слово.
+        let mut pre_delete = false;
+        if let (Some(u), Job::Fix { from, typed, .. }) = (&uia_client, &job) {
+            let (pw, sel, src) = inspect_focus(u);
+            let guard_us = t0.elapsed().as_micros();
+            let skip = pw || (sel > 0 && guard == 2);
+            if skip {
+                STATE.get().unwrap().lock().unwrap().last_fix = None;
+                send_scans(&[], true); // вернуть проглоченный пробел
+                let queued = flush_queue(*from);
+                log_line(format!(
+                    "{{\"event\":\"skip\",\"exe\":\"{}\",\"reason\":\"{}\",\"typed_len\":{},\"selection_len\":{},\"source\":\"{}\",\"guard_us\":{},\"queued_keys\":{}}}",
+                    jesc(&exe), if pw { "password" } else { "selection" }, typed.chars().count(), sel, src, guard_us, queued
+                ));
+                continue;
+            }
+            if sel > 0 {
+                pre_delete = true;
+            }
+            log_line(format!(
+                "{{\"event\":\"guard\",\"exe\":\"{}\",\"selection_len\":{},\"source\":\"{}\",\"guard_us\":{},\"pre_delete\":{}}}",
+                jesc(&exe), sel, src, guard_us, pre_delete
+            ));
+        }
+        if pre_delete {
+            let del = [inp_vk(VK_DELETE, false), inp_vk(VK_DELETE, true)];
+            unsafe { SendInput(&del, std::mem::size_of::<INPUT>() as i32) };
+            std::thread::sleep(Duration::from_millis(
+                PACE_MS.load(Ordering::Relaxed).max(3) as u64,
+            ));
+        }
         match job {
             Job::Fix {
                 keys,
