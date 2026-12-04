@@ -9,6 +9,11 @@ pub trait LayoutCatalog {
     fn installed(&self) -> Vec<LayoutId>;
     /// Символ(ы) для позиции клавиши в раскладке; `None` — мёртвая клавиша или нет символа.
     fn translate(&self, layout: &LayoutId, pos: KeyPos, mods: Modifiers) -> Option<String>;
+    /// Код языка раскладки («en», «ru», «uk»); `None` — язык неизвестен ядру, раскладка не участвует в автоматике.
+    fn language(&self, layout: &LayoutId) -> Option<String> {
+        let _ = layout;
+        None
+    }
 }
 
 /// Сведения о поле ввода в фокусе (ADR-013).

@@ -15,6 +15,13 @@ name = "ls-core"
 version = "0.0.1"
 
 [[package]]
+name = "ls-langdata"
+version = "0.0.1"
+dependencies = [
+ "ls-core",
+]
+
+[[package]]
 name = "ls-platform-windows"
 version = "0.0.1"
 dependencies = [
@@ -26,4 +33,5 @@ name = "ls-sim"
 version = "0.0.1"
 dependencies = [
  "ls-core",
+ "ls-langdata",
 ]

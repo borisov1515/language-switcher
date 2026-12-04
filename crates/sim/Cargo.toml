@@ -8,3 +8,6 @@ description = "Симулятор: прогон сценариев событи�
 
 [dependencies]
 ls-core = { path = "../core" }
+
+[dev-dependencies]
+ls-langdata = { path = "../langdata" }
