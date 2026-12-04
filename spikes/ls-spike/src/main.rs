@@ -1,4 +1,4 @@
-﻿//! ls-spike — одноразовый инструмент для опытов M2 (S1, S2, S4). Не продуктовый код.
+//! ls-spike — одноразовый инструмент для опытов M2 (S1, S2, S4). Не продуктовый код.
 //!
 //! Команды:
 //!   ls-spike layouts                       установленные раскладки и раскладка активного окна
@@ -8,7 +8,10 @@
 //!   ls-spike context                       видимый текст активного окна через UIA и время (S4)
 //!   ls-spike activate <часть заголовка>     вывести окно на передний план (для стенда)
 //!   ls-spike inject <n> <текст> [pace_ms]  n×Backspace и текст Unicode-пакетами SendInput (как агент), без хука
-//!   ls-spike agent <post|postfocus> <log> [pace_ms]  хук + перенабор слова по пробелу + отмена Backspace (S2)
+//!   ls-spike injectscan <method> <hkl> <клавиши US> [pace_ms]  сменить раскладку и подать скан-коды (без хука)
+//!   ls-spike agent <post|postfocus> <log> [pace_ms] [uni|scan]
+//!       uni: текст символами Unicode; scan: сначала смена раскладки, затем те же клавиши скан-кодами
+//!   (старая строка) ls-spike agent <post|postfocus> <log> [pace_ms]  хук + перенабор слова по пробелу + отмена Backspace (S2)
 //!
 //! ВНИМАНИЕ: agent пишет набранные слова в журнал. Только для тестовой ВМ с искусственным текстом.
 
@@ -40,12 +43,29 @@ fn main() -> Result<()> {
         "read" => cmd_read(),
         "context" => cmd_context(),
         "agent" => {
-            PACE_MS.store(args.get(4).and_then(|s| s.parse().ok()).unwrap_or(0), Ordering::Relaxed);
+            PACE_MS.store(
+                args.get(4).and_then(|s| s.parse().ok()).unwrap_or(0),
+                Ordering::Relaxed,
+            );
+            SCAN_MODE.store(
+                args.get(5).map(|s| s == "scan").unwrap_or(false),
+                Ordering::Relaxed,
+            );
             cmd_agent(&args[2], &args[3])
         }
         "activate" => cmd_activate(&args[2]),
+        "injectscan" => {
+            PACE_MS.store(
+                args.get(5).and_then(|s| s.parse().ok()).unwrap_or(0),
+                Ordering::Relaxed,
+            );
+            cmd_injectscan(&args[2], parse_hkl(&args[3]), &args[4])
+        }
         "inject" => {
-            PACE_MS.store(args.get(4).and_then(|s| s.parse().ok()).unwrap_or(0), Ordering::Relaxed);
+            PACE_MS.store(
+                args.get(4).and_then(|s| s.parse().ok()).unwrap_or(0),
+                Ordering::Relaxed,
+            );
             cmd_inject(args[2].parse().unwrap_or(0), &args[3])
         }
         _ => {
@@ -434,6 +454,7 @@ enum Job {
         fixed: String,
     },
     Undo {
+        keys: Vec<Key>,
         typed: String,
         fixed: String,
         back_to: HKL,
@@ -441,6 +462,7 @@ enum Job {
 }
 
 struct LastFix {
+    keys: Vec<Key>,
     typed: String,
     fixed: String,
     from: HKL,
@@ -467,6 +489,8 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 static METHOD: OnceLock<String> = OnceLock::new();
 /// Пауза (мс) между нажатиями при перенаборе; 0 — всё одним SendInput (как было в первой версии).
 static PACE_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// Режим подачи: false — Unicode-символы, true — смена раскладки и скан-коды исходных клавиш.
+static SCAN_MODE: AtomicBool = AtomicBool::new(false);
 static LOG: OnceLock<Mutex<std::fs::File>> = OnceLock::new();
 
 fn log_line(s: String) {
@@ -646,6 +670,7 @@ unsafe extern "system" fn kbd_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 st.swallowed_down.insert(scan);
                 st.buf.clear();
                 let _ = st.tx.as_ref().unwrap().send(Job::Undo {
+                    keys: lf.keys,
                     typed: lf.typed,
                     fixed: lf.fixed,
                     back_to: lf.from,
@@ -689,6 +714,7 @@ unsafe extern "system" fn kbd_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
                     BUSY.store(true, Ordering::SeqCst);
                     st.swallowed_down.insert(scan);
                     st.last_fix = Some(LastFix {
+                        keys: keys.clone(),
                         typed: typed.clone(),
                         fixed: fixed.clone(),
                         from: cur,
@@ -775,6 +801,106 @@ fn send_retype(backspaces: usize, text: &str) -> u32 {
     sent
 }
 
+fn inp_scan(scan: u32, up: bool) -> INPUT {
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(0),
+                wScan: scan as u16,
+                dwFlags: if up {
+                    KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP
+                } else {
+                    KEYEVENTF_SCANCODE
+                },
+                time: 0,
+                dwExtraInfo: MAGIC,
+            },
+        },
+    }
+}
+
+/// Подать клавиши скан-кодами (символ определит раскладка окна). Заглавные — через Shift.
+/// Упрощение опыта: состояние Caps Lock не учитывается.
+fn send_scans(keys: &[Key], trailing_space: bool) -> u32 {
+    let mut groups: Vec<Vec<INPUT>> = Vec::new();
+    for k in keys {
+        let mut g = Vec::new();
+        if k.upper && k.scan != 0x39 {
+            g.push(inp_scan(0x2A, false));
+        }
+        g.push(inp_scan(k.scan, false));
+        g.push(inp_scan(k.scan, true));
+        if k.upper && k.scan != 0x39 {
+            g.push(inp_scan(0x2A, true));
+        }
+        groups.push(g);
+    }
+    if trailing_space {
+        groups.push(vec![inp_scan(0x39, false), inp_scan(0x39, true)]);
+    }
+    let pace = PACE_MS.load(Ordering::Relaxed);
+    let size = std::mem::size_of::<INPUT>() as i32;
+    if pace == 0 {
+        let flat: Vec<INPUT> = groups.into_iter().flatten().collect();
+        if flat.is_empty() {
+            return 0;
+        }
+        return unsafe { SendInput(&flat, size) };
+    }
+    let mut sent = 0;
+    for g in groups {
+        sent += unsafe { SendInput(&g, size) };
+        std::thread::sleep(Duration::from_millis(pace as u64));
+    }
+    sent
+}
+
+fn us_scan(c: char) -> Option<u32> {
+    const ROWS: [(&str, u32); 4] = [
+        ("1234567890-=", 0x02),
+        ("qwertyuiop[]", 0x10),
+        ("asdfghjkl;'`", 0x1E),
+        ("\\zxcvbnm,./", 0x2B),
+    ];
+    if c == ' ' {
+        return Some(0x39);
+    }
+    for (row, base) in ROWS {
+        if let Some(i) = row.chars().position(|x| x == c) {
+            return Some(base + i as u32);
+        }
+    }
+    None
+}
+
+/// Диагностика без хука: сменить раскладку активного окна и подать клавиши скан-кодами.
+fn cmd_injectscan(method: &str, target: HKL, us_keys: &str) -> Result<()> {
+    let t0 = Instant::now();
+    let (ok, sw_ms) = switch_layout(method, target, 300);
+    let keys: Vec<Key> = us_keys
+        .chars()
+        .filter_map(|c| {
+            let low = c.to_ascii_lowercase();
+            us_scan(low).map(|scan| Key {
+                scan,
+                upper: c.is_ascii_uppercase(),
+            })
+        })
+        .collect();
+    let sent = send_scans(&keys, false);
+    println!(
+        "{{\"switch_ok\":{},\"switch_ms\":{},\"keys\":{},\"inputs_sent\":{},\"pace_ms\":{},\"total_ms\":{}}}",
+        ok,
+        sw_ms,
+        keys.len(),
+        sent,
+        PACE_MS.load(Ordering::Relaxed),
+        t0.elapsed().as_millis()
+    );
+    Ok(())
+}
+
 /// Впечатать задержанные нажатия пользователя символами целевой раскладки и снять BUSY.
 fn flush_queue(target: HKL) -> usize {
     let mut total = 0;
@@ -801,7 +927,11 @@ fn flush_queue(target: HKL) -> usize {
             (keys, text)
         };
         total += keys.len();
-        send_retype(0, &text);
+        if SCAN_MODE.load(Ordering::Relaxed) {
+            send_scans(&keys, false);
+        } else {
+            send_retype(0, &text);
+        }
     }
 }
 
@@ -819,22 +949,48 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
                 typed,
                 fixed,
             } => {
-                let sent = send_retype(keys.len(), &format!("{fixed} "));
-                let send_us = t0.elapsed().as_micros();
-                let (ok, sw_ms) = switch_layout(&method, to, 300);
+                let scan_mode = SCAN_MODE.load(Ordering::Relaxed);
+                let (sent, send_us, ok, sw_ms);
+                if scan_mode {
+                    // Сначала стереть и сменить раскладку, затем те же клавиши скан-кодами.
+                    let s1 = send_retype(keys.len(), "");
+                    let r = switch_layout(&method, to, 300);
+                    ok = r.0;
+                    sw_ms = r.1;
+                    sent = s1 + send_scans(&keys, true);
+                    send_us = t0.elapsed().as_micros();
+                } else {
+                    sent = send_retype(keys.len(), &format!("{fixed} "));
+                    send_us = t0.elapsed().as_micros();
+                    let r = switch_layout(&method, to, 300);
+                    ok = r.0;
+                    sw_ms = r.1;
+                }
                 let queued = flush_queue(to);
                 log_line(format!(
-                    "{{\"event\":\"fix\",\"exe\":\"{}\",\"focus_class\":\"{}\",\"typed\":\"{}\",\"fixed\":\"{}\",\"from\":\"{}\",\"to\":\"{}\",\"inputs_sent\":{},\"send_us\":{},\"switch_method\":\"{}\",\"switch_ok\":{},\"switch_ms\":{},\"queued_keys\":{},\"total_ms\":{}}}",
-                    jesc(&exe), jesc(&class_of(fg.focus)), jesc(&typed), jesc(&fixed), hkl_hex(from), hkl_hex(to), sent, send_us, method, ok, sw_ms, queued, t0.elapsed().as_millis()
+                    "{{\"event\":\"fix\",\"exe\":\"{}\",\"focus_class\":\"{}\",\"typed\":\"{}\",\"fixed\":\"{}\",\"from\":\"{}\",\"to\":\"{}\",\"inputs_sent\":{},\"send_us\":{},\"switch_method\":\"{}\",\"switch_ok\":{},\"switch_ms\":{},\"queued_keys\":{},\"total_ms\":{},\"mode\":\"{}\",\"pace_ms\":{}}}",
+                    jesc(&exe), jesc(&class_of(fg.focus)), jesc(&typed), jesc(&fixed), hkl_hex(from), hkl_hex(to), sent, send_us, method, ok, sw_ms, queued, t0.elapsed().as_millis(), if scan_mode { "scan" } else { "uni" }, PACE_MS.load(Ordering::Relaxed)
                 ));
             }
             Job::Undo {
+                keys,
                 typed,
                 fixed,
                 back_to,
             } => {
-                let sent = send_retype(fixed.chars().count() + 1, &format!("{typed} "));
-                let (ok, sw_ms) = switch_layout(&method, back_to, 300);
+                let (sent, ok, sw_ms);
+                if SCAN_MODE.load(Ordering::Relaxed) {
+                    let s1 = send_retype(fixed.chars().count() + 1, "");
+                    let r = switch_layout(&method, back_to, 300);
+                    ok = r.0;
+                    sw_ms = r.1;
+                    sent = s1 + send_scans(&keys, true);
+                } else {
+                    sent = send_retype(fixed.chars().count() + 1, &format!("{typed} "));
+                    let r = switch_layout(&method, back_to, 300);
+                    ok = r.0;
+                    sw_ms = r.1;
+                }
                 let queued = flush_queue(back_to);
                 log_line(format!(
                     "{{\"event\":\"undo\",\"exe\":\"{}\",\"restored\":\"{}\",\"removed\":\"{}\",\"inputs_sent\":{},\"switch_ok\":{},\"switch_ms\":{},\"queued_keys\":{},\"total_ms\":{}}}",
