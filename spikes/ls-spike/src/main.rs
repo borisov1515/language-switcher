@@ -1,4 +1,4 @@
-//! ls-spike — одноразовый инструмент для опытов M2 (S1, S2, S4). Не продуктовый код.
+﻿//! ls-spike — одноразовый инструмент для опытов M2 (S1, S2, S4). Не продуктовый код.
 //!
 //! Команды:
 //!   ls-spike layouts                       установленные раскладки и раскладка активного окна
@@ -7,7 +7,8 @@
 //!   ls-spike read                          элемент в фокусе через UIA: тип, пароль, текст (S3/S4)
 //!   ls-spike context                       видимый текст активного окна через UIA и время (S4)
 //!   ls-spike activate <часть заголовка>     вывести окно на передний план (для стенда)
-//!   ls-spike agent <post|postfocus> <log>  хук + перенабор слова по пробелу + отмена Backspace (S2)
+//!   ls-spike inject <n> <текст> [pace_ms]  n×Backspace и текст Unicode-пакетами SendInput (как агент), без хука
+//!   ls-spike agent <post|postfocus> <log> [pace_ms]  хук + перенабор слова по пробелу + отмена Backspace (S2)
 //!
 //! ВНИМАНИЕ: agent пишет набранные слова в журнал. Только для тестовой ВМ с искусственным текстом.
 
@@ -38,8 +39,15 @@ fn main() -> Result<()> {
         "switch" => cmd_switch(&args[2], parse_hkl(&args[3])),
         "read" => cmd_read(),
         "context" => cmd_context(),
-        "agent" => cmd_agent(&args[2], &args[3]),
+        "agent" => {
+            PACE_MS.store(args.get(4).and_then(|s| s.parse().ok()).unwrap_or(0), Ordering::Relaxed);
+            cmd_agent(&args[2], &args[3])
+        }
         "activate" => cmd_activate(&args[2]),
+        "inject" => {
+            PACE_MS.store(args.get(4).and_then(|s| s.parse().ok()).unwrap_or(0), Ordering::Relaxed);
+            cmd_inject(args[2].parse().unwrap_or(0), &args[3])
+        }
         _ => {
             eprintln!("usage: ls-spike layouts|fg|switch <method> <hkl>|read|context|agent <method> <log>");
             Ok(())
@@ -253,15 +261,35 @@ fn cmd_activate(substr: &str) -> Result<()> {
             println!("{{\"ok\":false,\"error\":\"window not found\"}}");
             return Ok(());
         };
-        // Нажатие Alt снимает запрет на смену активного окна из фонового процесса.
-        let alt = [inp_vk(VK_MENU, false), inp_vk(VK_MENU, true)];
-        SendInput(&alt, std::mem::size_of::<INPUT>() as i32);
-        let _ = ShowWindow(h, SW_RESTORE);
+        // Раньше здесь был «тап» Alt, но он переводит окно в режим меню (Notepad уводит фокус на «File»)
+        // и портит опыт. Теперь: присоединиться к потоку активного окна и вызвать SetForegroundWindow.
+        let cur = GetForegroundWindow();
+        let cur_tid = GetWindowThreadProcessId(cur, None);
+        let me = GetCurrentThreadId();
+        let attached =
+            cur_tid != 0 && cur_tid != me && AttachThreadInput(me, cur_tid, true).as_bool();
+        if IsIconic(h).as_bool() {
+            let _ = ShowWindow(h, SW_RESTORE);
+        }
+        // Безобидный «ввод» (F24 никуда не привязан): процесс «получил последнее событие ввода»,
+        // и Windows разрешает смену активного окна. Не Alt: Alt включает режим меню.
+        let f24 = [inp_vk(VK_F24, false), inp_vk(VK_F24, true)];
+        SendInput(&f24, std::mem::size_of::<INPUT>() as i32);
         let _ = SetForegroundWindow(h);
+        if attached {
+            let _ = AttachThreadInput(me, cur_tid, false);
+        }
         std::thread::sleep(Duration::from_millis(300));
         let ok = GetForegroundWindow() == h;
         println!("{{\"ok\":{},\"title\":\"{}\"}}", ok, jesc(&title_of(h)));
     }
+    Ok(())
+}
+
+/// Диагностика S2: n×Backspace и текст Unicode-пакетами, ровно как это делает агент, но без хука.
+fn cmd_inject(backspaces: usize, text: &str) -> Result<()> {
+    let n = send_retype(backspaces, text);
+    println!("{{\"inputs_sent\":{}}}", n);
     Ok(())
 }
 
@@ -437,6 +465,8 @@ unsafe impl Send for Job {}
 static STATE: OnceLock<Mutex<State>> = OnceLock::new();
 static BUSY: AtomicBool = AtomicBool::new(false);
 static METHOD: OnceLock<String> = OnceLock::new();
+/// Пауза (мс) между нажатиями при перенаборе; 0 — всё одним SendInput (как было в первой версии).
+static PACE_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static LOG: OnceLock<Mutex<std::fs::File>> = OnceLock::new();
 
 fn log_line(s: String) {
@@ -732,7 +762,17 @@ fn send_retype(backspaces: usize, text: &str) -> u32 {
     if v.is_empty() {
         return 0;
     }
-    unsafe { SendInput(&v, std::mem::size_of::<INPUT>() as i32) }
+    let pace = PACE_MS.load(Ordering::Relaxed);
+    if pace == 0 {
+        return unsafe { SendInput(&v, std::mem::size_of::<INPUT>() as i32) };
+    }
+    // Темп: по одному нажатию (down+up) с паузой — проверка гипотезы, что Notepad путает символы при пакетной подаче.
+    let mut sent = 0;
+    for pair in v.chunks(2) {
+        sent += unsafe { SendInput(pair, std::mem::size_of::<INPUT>() as i32) };
+        std::thread::sleep(Duration::from_millis(pace as u64));
+    }
+    sent
 }
 
 /// Впечатать задержанные нажатия пользователя символами целевой раскладки и снять BUSY.

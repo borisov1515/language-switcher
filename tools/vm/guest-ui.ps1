@@ -9,13 +9,13 @@
 param([Parameter(Mandatory)][string]$Exe, [string]$Arguments = '', [switch]$Wait, [int]$TimeoutSec = 30)
 . "$PSScriptRoot\common.ps1"
 $cred = Get-GuestCredential
-Invoke-Command -VMName $VmName -Credential $cred -ArgumentList $Exe, $Arguments, [bool]$Wait, $TimeoutSec -ScriptBlock {
+Invoke-Command -VMName $VmName -Credential $cred -ArgumentList $Exe, $Arguments, ([bool]$Wait), $TimeoutSec -ScriptBlock {
     param($Exe, $Arguments, $Wait, $TimeoutSec)
     $id  = [guid]::NewGuid().ToString('N').Substring(0, 8)
     $out = "C:\ls\out-$id.txt"
     New-Item -ItemType Directory -Force -Path C:\ls | Out-Null
-    if ($Wait) { $act = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"`"$Exe`" $Arguments > `"$out`" 2>&1`"" }
-    else       { $act = if ($Arguments) { New-ScheduledTaskAction -Execute $Exe -Argument $Arguments } else { New-ScheduledTaskAction -Execute $Exe } }
+    if ($Wait) { $act = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless cmd.exe /c `"`"$Exe`" $Arguments > `"$out`" 2>&1`"" }
+    else       { $act = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless `"$Exe`" $Arguments" }  # без окна консоли: оно крало бы фокус
     $prin = New-ScheduledTaskPrincipal -UserId 'tester' -LogonType Interactive -RunLevel Limited
     Register-ScheduledTask -TaskName "ls-$id" -Action $act -Principal $prin -Force | Out-Null
     Start-ScheduledTask -TaskName "ls-$id"

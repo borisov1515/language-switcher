@@ -1,0 +1,3 @@
+{"event":"start","method":"post","layouts":"04090409:en 04190419:ru 04220422:uk"}
+{"event":"fix","exe":"Notepad.exe","focus_class":"RichEditD2DPT","typed":"hf,jnf","fixed":"работа","from":"04090409","to":"04190419","inputs_sent":26,"send_us":9112,"switch_method":"post","switch_ok":true,"switch_ms":5,"queued_keys":0,"total_ms":14}
+{"event":"fix","exe":"Notepad.exe","focus_class":"RichEditD2DPT","typed":"ghbdtn","fixed":"привет","from":"04090409","to":"04190419","inputs_sent":26,"send_us":9510,"switch_method":"post","switch_ok":true,"switch_ms":5,"queued_keys":0,"total_ms":15}
