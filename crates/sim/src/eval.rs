@@ -42,27 +42,54 @@ pub enum Outcome {
     Wrong,
 }
 
+/// Что было набрано в окне до проверяемого слова (ADR-024).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ctx {
+    /// Ничего: решает приоритет из настроек (EN, RU, UA).
+    None,
+    /// Слово на задуманном языке.
+    Same,
+    /// Слово на третьем языке (для RU при EN — украинское): худший случай.
+    Other,
+}
+
+fn seed_word(lang: &str) -> &'static str {
+    match lang {
+        "ru" => "привет ",
+        "uk" => "привіт ",
+        _ => "hello ",
+    }
+}
+
 /// Набрать `token` (задуман в раскладке `meant`) при включённой `current` и вернуть исход.
-/// `favourable`: была ли задуманная раскладка использована позже третьей (порядок предпочтения).
+/// Порядок языков из настроек для прогона (по умолчанию — порядок каталога: en, ru, uk).
+pub static PRIORITY: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
 pub fn type_token(
     c: &Arc<Classifier>,
     token: &str,
     meant: &str,
     current: &str,
-    favourable: bool,
+    ctx: Ctx,
 ) -> (Outcome, Option<Reason>) {
-    let other = third(meant, current);
     let mut s = Sim::new(c.clone(), current);
-    if meant != current {
-        let (first, second) = if favourable {
-            (other, meant)
-        } else {
-            (meant, other)
-        };
-        s.force_layout(first);
-        s.force_layout(second);
+    if let Some(order) = PRIORITY.get() {
+        s.ctl.config.layouts = order
+            .iter()
+            .map(|l| ls_core::types::LayoutId(l.clone()))
+            .collect();
+    }
+    let seed = match ctx {
+        Ctx::None => None,
+        Ctx::Same => Some(meant),
+        Ctx::Other => Some(third(meant, current)),
+    };
+    if let Some(lang) = seed.filter(|_| meant != current) {
+        s.force_layout(lang);
+        s.type_as(seed_word(lang), lang);
         s.force_layout(current);
     }
+    let before = s.doc.clone();
     let typed_plain = {
         let mut p = Sim::new(Arc::new(Classifier::default()), current);
         p.type_as(token, meant);
@@ -70,15 +97,14 @@ pub fn type_token(
     };
     s.type_as(token, meant);
     s.type_as(" ", meant);
-    let want = format!("{token} ");
     let reason = s.ctl.diag().last().map(|r| r.reason);
-    let outcome = if s.doc == want {
+    let outcome = if s.doc == format!("{before}{token} ") {
         if s.layout.0 == meant || meant == current {
             Outcome::Exact
         } else {
             Outcome::TextOnly
         }
-    } else if s.doc == format!("{typed_plain} ") {
+    } else if s.doc == format!("{before}{typed_plain} ") {
         Outcome::Untouched
     } else {
         Outcome::Wrong
@@ -130,7 +156,7 @@ pub fn layout_errors(
     a: &str,
     b: &str,
     unseen: bool,
-    favourable: bool,
+    ctx: Ctx,
     step: usize,
 ) -> Tally {
     let mut t = Tally::default();
@@ -145,7 +171,7 @@ pub fn layout_errors(
         if same_in_both(w, a, b) {
             continue;
         }
-        t.add(type_token(c, w, a, b, favourable));
+        t.add(type_token(c, w, a, b, ctx));
     }
     t
 }
@@ -164,7 +190,7 @@ pub fn control(c: &Arc<Classifier>, lang: &str, unseen: bool, step: usize) -> (u
             continue;
         }
         total += 1;
-        if type_token(c, w, lang, lang, true).0 != Outcome::Exact {
+        if type_token(c, w, lang, lang, Ctx::None).0 != Outcome::Exact {
             bad += 1;
         }
     }
@@ -258,7 +284,7 @@ pub fn untouched_in_en<'a>(
             continue;
         }
         total += 1;
-        if type_token(c, t, "en", "en", true).0 != Outcome::Exact {
+        if type_token(c, t, "en", "en", Ctx::None).0 != Outcome::Exact {
             bad += 1;
         }
     }
@@ -288,7 +314,7 @@ pub fn ambiguous_ru_uk(c: &Arc<Classifier>, step: usize) -> [(u32, u32, u32); 2]
             continue;
         }
         let g = usize::from(p.doc != w);
-        let r = type_token(c, w, "ru", "en", false).0;
+        let r = type_token(c, w, "ru", "en", Ctx::Other).0;
         out[g].0 += 1;
         out[g].1 += u32::from(matches!(r, Outcome::Exact | Outcome::TextOnly));
         out[g].2 += u32::from(r != Outcome::Untouched);
@@ -313,7 +339,7 @@ pub fn text_control(c: &Arc<Classifier>, text: &str, lang: &str) -> (u32, u32) {
             continue;
         }
         total += 1;
-        if type_token(c, t, lang, lang, true).0 != Outcome::Exact {
+        if type_token(c, t, lang, lang, Ctx::None).0 != Outcome::Exact {
             bad += 1;
         }
     }
@@ -321,7 +347,7 @@ pub fn text_control(c: &Arc<Classifier>, text: &str, lang: &str) -> (u32, u32) {
 }
 
 /// Реальный текст языка `a`, каждый токен набран при раскладке `b`.
-pub fn text_errors(c: &Arc<Classifier>, text: &str, a: &str, b: &str, favourable: bool) -> Tally {
+pub fn text_errors(c: &Arc<Classifier>, text: &str, a: &str, b: &str, ctx: Ctx) -> Tally {
     let mut t = Tally::default();
     for tok in tokens(text) {
         if !typeable(tok, a) || letters(tok) < 2 || tok.chars().any(|ch| ch.is_ascii_digit()) {
@@ -330,7 +356,7 @@ pub fn text_errors(c: &Arc<Classifier>, text: &str, a: &str, b: &str, favourable
         if same_in_both(tok, a, b) {
             continue;
         }
-        t.add(type_token(c, tok, a, b, favourable));
+        t.add(type_token(c, tok, a, b, ctx));
     }
     t
 }
@@ -365,7 +391,7 @@ pub fn top_misses(
         {
             continue;
         }
-        let (o, r) = type_token(c, tok, a, b, false);
+        let (o, r) = type_token(c, tok, a, b, Ctx::Other);
         if o == Outcome::Exact || (a != b && o == Outcome::TextOnly) {
             continue;
         }

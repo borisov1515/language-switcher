@@ -229,7 +229,8 @@ pub struct Classifier {
     models: HashMap<String, LangModel>,
     pub thresholds: Thresholds,
     /// Если клавиши дают слово в двух языках одной письменности (RU и UA), а включена третья
-    /// раскладка, исправлять и выбирать первую по порядку предпочтения (ADR-024).
+    /// раскладка, исправлять и выбирать первую по порядку предпочтения: язык последних слов
+    /// в этом окне, затем приоритет из настроек (ADR-024).
     /// `false` — такие слова не трогать (FR-07 в строгом виде).
     pub prefer_recent: bool,
 }
@@ -264,6 +265,16 @@ impl Classifier {
 
     pub fn has_language(&self, lang: &str) -> bool {
         self.models.contains_key(lang)
+    }
+
+    /// Является ли строка (со знаками по краям) словом языка `lang`.
+    pub fn is_word(&self, lang: &str, text: &str) -> bool {
+        let core = core_of(text).to_lowercase();
+        core.chars().count() >= 2
+            && self
+                .models
+                .get(lang)
+                .is_some_and(|m| m.lookup(&core).is_some())
     }
 
     /// `cur` — что человек видит сейчас. `cands` — те же клавиши в других включённых раскладках,

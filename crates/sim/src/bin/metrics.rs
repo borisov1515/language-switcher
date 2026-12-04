@@ -53,11 +53,31 @@ fn thresholds() -> Thresholds {
     th
 }
 
+const HEAD: &str = "| A → B | слов | тот же язык в окне: текст и раскладка, % | тот же язык в окне: испорчено, % | окно пустое: текст верный, % | окно пустое: испорчено, % | другой язык в окне: текст верный, % | другой язык в окне: испорчено, % |";
+
+fn row(a: &str, b: &str, same: &Tally, none: &Tally, other: &Tally) -> String {
+    format!(
+        "| {a}→{b} | {} | {:.1} | {:.2} | {:.1} | {:.2} | {:.1} | {:.2} |",
+        none.total,
+        100.0 * same.exact_rate(),
+        same.pct(same.wrong),
+        100.0 * none.text_ok(),
+        none.pct(none.wrong),
+        100.0 * other.text_ok(),
+        other.pct(other.wrong)
+    )
+}
+
 fn main() {
     let step: usize = std::env::var("LS_STEP")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(1);
+    if let Ok(order) = std::env::var("LS_PRIORITY") {
+        let order: Vec<String> = order.split(',').map(|l| l.trim().to_string()).collect();
+        println!("Приоритет языков в настройках: {}.\n", order.join(", "));
+        let _ = ls_sim::eval::PRIORITY.set(order);
+    }
     let dir = std::env::args().nth(1);
     if std::env::var("LS_TEXT_ONLY").is_err() {
         dictionary_part(step);
@@ -74,26 +94,25 @@ fn dictionary_part(step: usize) {
     ));
 
     println!("### Слова словаря: слово языка A набрано при раскладке B\n");
-    println!("| A → B | слов | текст верный, % | текст и раскладка, % | не тронуто, % | испорчено, % | слова вне словаря: текст верный, % |");
-    println!("|---|---|---|---|---|---|---|");
+    println!("{HEAD} слова вне словаря: текст верный, % |");
+    println!("|---|---|---|---|---|---|---|---|---|");
     let mut reasons = Vec::new();
     for (a, b) in PAIRS {
-        let t = layout_errors(&held, a, b, false, false, step);
-        let fav = layout_errors(&held, a, b, false, true, step);
-        let un = layout_errors(&held, a, b, true, false, step);
+        let run = |ctx| layout_errors(&held, a, b, false, ctx, step);
+        let (same, none, other) = (run(Ctx::Same), run(Ctx::None), run(Ctx::Other));
+        let un = layout_errors(&held, a, b, true, Ctx::None, step);
         println!(
-            "| {a}→{b} | {} | {:.1} | {:.1} | {:.1} | {:.2} | {:.1} (из {}) |",
-            t.total,
-            100.0 * t.text_ok(),
-            100.0 * fav.exact_rate(),
-            t.pct(t.untouched),
-            t.pct(t.wrong),
+            "{} {:.1} (из {}) |",
+            row(a, b, &same, &none, &other),
             100.0 * un.text_ok(),
             un.total
         );
-        reasons.push(format!("- {a}→{b}: {:?}", t.reasons));
+        reasons.push(format!("- {a}→{b}: {:?}", none.reasons));
     }
-    println!("\nПричины «не тронуто»:\n\n{}", reasons.join("\n"));
+    println!(
+        "\nПричины «не тронуто» (без контекста):\n\n{}",
+        reasons.join("\n")
+    );
 
     println!("\n### Контроль: правильные слова в своей раскладке\n");
     println!("| язык | слова словаря | изменено | слова вне словаря | изменено |");
@@ -131,27 +150,20 @@ fn text_part(dir: &str) {
             100.0 * b as f64 / t.max(1) as f64
         );
     }
-    if std::env::var("LS_DUMP").is_ok() {
-        println!();
-    }
-    println!("\n| A → B | токенов | текст верный, % | текст и раскладка, % | не тронуто, % | испорчено, % |");
-    println!("|---|---|---|---|---|---|");
+    println!("\n{HEAD}");
+    println!("|---|---|---|---|---|---|---|---|");
     let mut reasons = Vec::new();
     for (a, b) in PAIRS {
         let text = read(a);
-        let t = text_errors(&full, &text, a, b, false);
-        let fav = text_errors(&full, &text, a, b, true);
-        println!(
-            "| {a}→{b} | {} | {:.1} | {:.1} | {:.1} | {:.2} |",
-            t.total,
-            100.0 * t.text_ok(),
-            100.0 * fav.exact_rate(),
-            t.pct(t.untouched),
-            t.pct(t.wrong)
-        );
-        reasons.push(format!("- {a}→{b}: {:?}", t.reasons));
+        let run = |ctx| text_errors(&full, &text, a, b, ctx);
+        let (same, none, other) = (run(Ctx::Same), run(Ctx::None), run(Ctx::Other));
+        println!("{}", row(a, b, &same, &none, &other));
+        reasons.push(format!("- {a}→{b}: {:?}", none.reasons));
     }
-    println!("\nПричины «не тронуто»:\n\n{}", reasons.join("\n"));
+    println!(
+        "\nПричины «не тронуто» (без контекста):\n\n{}",
+        reasons.join("\n")
+    );
     // LS_DUMP=ru:en — самые частые пропуски для пары (разбор, не для портала).
     if let Ok(pair) = std::env::var("LS_DUMP") {
         if let Some((a, b)) = pair.split_once(':') {

@@ -80,6 +80,13 @@ macro_rules! scenarios {
     };
 }
 
+fn priority_uk(s: &mut Sim) {
+    use ls_sim::ls_core::types::LayoutId;
+    s.ctl.config.layouts = ["uk", "ru", "en"]
+        .iter()
+        .map(|l| LayoutId(l.to_string()))
+        .collect();
+}
 fn only_en_ru(s: &mut Sim) {
     s.ctl.config.layouts.retain(|l| l.0 != "uk");
 }
@@ -170,13 +177,25 @@ scenarios! {
     ru_in_uk_homograph_kept: "uk", [T("была ", "ru")] => "біла ", "uk";
     same_letters_ru_typed_in_uk_kept: "uk", [T("привет ", "ru")] => "привет ", "uk";
 
-    // --- слово общее для RU и UA при включённой EN: раскладка по давности использования ---
-    shared_word_default_order: "en", [T("так ", "ru")] => "так ", "ru";
-    shared_word_recent_uk: "en", [Force("ru"), Force("uk"), Force("en"), T("так ", "uk")] => "так ", "uk";
-    shared_word_recent_ru: "en", [Force("uk"), Force("ru"), Force("en"), T("так ", "ru")] => "так ", "ru";
-    different_words_recent_ru: "en", [Force("uk"), Force("ru"), Force("en"), T("команды ", "ru")] => "команды ", "ru";
-    different_words_recent_uk: "en", [Force("ru"), Force("uk"), Force("en"), T("команді ", "uk")] => "команді ", "uk";
-    shared_word_with_uk_disabled: "en", [Setup(only_en_ru), Force("uk"), Force("en"), T("так ", "ru")] => "так ", "ru";
+    // --- слово подходит и RU, и UA при включённой EN (ADR-024) ---
+    // Окно пустое: решает приоритет из настроек.
+    shared_word_priority_ru: "en", [T("так ", "ru")] => "так ", "ru";
+    shared_word_priority_uk: "en", [Setup(priority_uk), T("так ", "uk")] => "так ", "uk";
+    different_words_priority_ru: "en", [T("команды ", "ru")] => "команды ", "ru";
+    different_words_priority_uk: "en", [Setup(priority_uk), T("команді ", "uk")] => "команді ", "uk";
+    // В окне уже писали: язык текста сильнее приоритета.
+    shared_word_after_uk_text: "en", [Force("uk"), T("привіт ", "uk"), Force("en"), T("так ", "uk")] => "привіт так ", "uk";
+    shared_word_after_ru_text_despite_uk_priority: "en", [Setup(priority_uk), Force("ru"), T("привет как дела ", "ru"), Force("en"), T("так ", "ru")] => "привет как дела так ", "ru";
+    different_words_after_uk_text: "en", [Force("uk"), T("привіт ", "uk"), Force("en"), T("команді ", "uk")] => "привіт команді ", "uk";
+    // Исправленное слово тоже считается текстом окна.
+    context_from_corrected_word: "en", [T("привіт ", "uk"), Force("en"), T("так ", "uk")] => "привіт так ", "uk";
+    // Большинство последних слов важнее одного последнего.
+    context_majority: "en", [Force("ru"), T("привет как дела ", "ru"), Force("uk"), T("дякую ", "uk"), Force("en"), T("так ", "ru")] => "привет как дела дякую так ", "ru";
+    // Память своя у каждого окна: в другом приложении снова решает приоритет.
+    context_is_per_window: "en", [Force("uk"), T("привіт ", "uk"), Focus("chrome"), Force("en"), T("так ", "ru")] => "так ", "ru";
+    // Отменённое исправление не считается текстом окна.
+    undone_correction_is_not_context: "en", [T("привіт ", "uk"), Bs, T("так ", "ru")] => "ghbdsn так ", "ru";
+    shared_word_with_uk_disabled: "en", [Setup(only_en_ru), T("так ", "ru")] => "так ", "ru";
 
     // --- правильный текст не трогаем ---
     keep_en_sentence: "en", [T("I don't know what to do. ", "en")] => "I don't know what to do. ", "en";

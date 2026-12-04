@@ -10,7 +10,7 @@ use crate::diag::{DiagLog, Reason, Record};
 use crate::layouts::{is_modifier_scan, is_printable_scan, scan};
 use crate::ports::{FieldInfo, LayoutCatalog};
 use crate::types::{Generation, InputEvent, KeyPos, LayoutId, Millis, Modifiers};
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 
 #[derive(Debug, Clone)]
@@ -18,7 +18,8 @@ pub struct Config {
     /// Функция 1 включена.
     pub enabled: bool,
     pub paused: bool,
-    /// Раскладки, участвующие в автоматике, в порядке приоритета.
+    /// Раскладки, участвующие в автоматике, в порядке приоритета пользователя. Приоритет решает,
+    /// какую из RU и UA выбрать для слова, подходящего обеим, когда в окне ещё нет текста (ADR-024).
     pub layouts: Vec<LayoutId>,
     pub excluded_apps: Vec<String>,
     /// Приложения со строгим порогом (редакторы кода).
@@ -105,15 +106,26 @@ struct UndoLog {
     word: String,
     app: String,
     at: Millis,
+    /// Исправление записало язык в память окна — при отмене запись убирается.
+    noted: Option<WindowKey>,
 }
+
+/// Окно: приложение и номер окна.
+type WindowKey = (String, u64);
+
+/// Сколько последних слов окна определяют его язык.
+const WINDOW_WORDS: usize = 5;
+/// Сколько окон помним.
+const WINDOWS_MAX: usize = 64;
 
 pub struct Controller<C: LayoutCatalog> {
     catalog: C,
     classifier: Arc<Classifier>,
     pub config: Config,
     layout: Option<LayoutId>,
-    /// Раскладки по давности использования: последняя — в начале.
-    recent: Vec<LayoutId>,
+    /// Память окон: языки последних слов, набранных в окне (новые — в конце). Только коды
+    /// языков, без текста. Окна — по давности, последнее — в конце.
+    windows: Vec<(WindowKey, VecDeque<String>)>,
     buf: Vec<TypedKey>,
     /// В слове была клавиша без символа (мёртвая) — слово не трогаем.
     poisoned: bool,
@@ -131,7 +143,7 @@ impl<C: LayoutCatalog> Controller<C> {
             classifier,
             config,
             layout: None,
-            recent: Vec::new(),
+            windows: Vec::new(),
             buf: Vec::new(),
             poisoned: false,
             manual_lock: false,
@@ -172,17 +184,67 @@ impl<C: LayoutCatalog> Controller<C> {
     }
 
     fn set_layout(&mut self, layout: LayoutId) {
-        self.recent.retain(|l| *l != layout);
-        self.recent.insert(0, layout.clone());
         self.layout = Some(layout);
     }
 
-    /// Чем меньше, тем предпочтительнее: сначала недавно использованные, затем порядок настроек.
-    fn preference(&self, layout: &LayoutId) -> usize {
-        self.recent
+    fn window_key(field: Option<&FieldInfo>) -> WindowKey {
+        field.map_or((String::new(), 0), |f| (f.app.to_lowercase(), f.window))
+    }
+
+    /// Записать язык только что набранного слова в память окна.
+    fn note_language(&mut self, key: &WindowKey, lang: String) {
+        let pos = self.windows.iter().position(|(k, _)| k == key);
+        let mut entry = match pos {
+            Some(i) => self.windows.remove(i),
+            None => (key.clone(), VecDeque::new()),
+        };
+        entry.1.push_back(lang);
+        while entry.1.len() > WINDOW_WORDS {
+            entry.1.pop_front();
+        }
+        self.windows.push(entry);
+        if self.windows.len() > WINDOWS_MAX {
+            self.windows.remove(0);
+        }
+    }
+
+    fn forget_last_language(&mut self, key: &WindowKey) {
+        if let Some((_, words)) = self.windows.iter_mut().find(|(k, _)| k == key) {
+            words.pop_back();
+        }
+    }
+
+    /// Языки последних слов окна (новые — в конце). Для диагностики и тестов.
+    pub fn window_languages(&self, field: Option<&FieldInfo>) -> Vec<String> {
+        let key = Self::window_key(field);
+        self.windows
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, w)| w.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// Порядок предпочтения раскладки для слова, подходящего двум языкам (меньше — лучше):
+    /// 1) каким языком написано больше последних слов в этом окне; 2) какой из них был позже;
+    /// 3) приоритет из настроек.
+    fn preference(&self, layout: &LayoutId, key: &WindowKey) -> (usize, usize, usize) {
+        let settings = self
+            .config
+            .layouts
             .iter()
             .position(|l| l == layout)
-            .unwrap_or(self.recent.len())
+            .unwrap_or(usize::MAX);
+        let words = self.windows.iter().find(|(k, _)| k == key).map(|(_, w)| w);
+        let (Some(words), Some(lang)) = (words, self.catalog.language(layout)) else {
+            return (WINDOW_WORDS, WINDOW_WORDS, settings);
+        };
+        let count = words.iter().filter(|l| **l == lang).count();
+        let age = words
+            .iter()
+            .rev()
+            .position(|l| *l == lang)
+            .unwrap_or(WINDOW_WORDS);
+        (WINDOW_WORDS - count.min(WINDOW_WORDS), age, settings)
     }
 
     fn reset_word(&mut self) {
@@ -277,6 +339,9 @@ impl<C: LayoutCatalog> Controller<C> {
                 if let Some(u) = self.undo.take() {
                     // Отмена: Backspace сразу после исправления.
                     self.remembered.insert((u.app.clone(), u.word.clone()));
+                    if let Some(key) = &u.noted {
+                        self.forget_last_language(key);
+                    }
                     self.generation = self.generation.next();
                     self.set_layout(u.from.clone());
                     self.manual_lock = false;
@@ -377,11 +442,13 @@ impl<C: LayoutCatalog> Controller<C> {
         if keys == 0 {
             return None;
         }
+        let window = Self::window_key(field);
         let (cur_text, target, reason, app) = match self.evaluate(field) {
             Ok(x) => x,
             Err(r) => {
                 if is_separator {
                     self.log(at, r, keys);
+                    self.note_kept_word(field, &window);
                 }
                 return None;
             }
@@ -408,6 +475,15 @@ impl<C: LayoutCatalog> Controller<C> {
             (After::Text(new.clone()), old, new)
         };
         self.log(at, reason, keys);
+        // Язык окна определяют только однозначные слова: исправление, выбранное по самому
+        // предпочтению, его не подкрепляет.
+        let noted = match (&target.lang, reason) {
+            (Some(lang), Reason::CorrectedByDictionary | Reason::CorrectedByNgram) => {
+                self.note_language(&window, lang.clone());
+                Some(window)
+            }
+            _ => None,
+        };
         // Отмена доступна, только если после слова стоит печатный символ (не Enter).
         self.undo = (!old_sep.is_empty()).then(|| UndoLog {
             backspaces: target.text.chars().count() + new_sep.chars().count(),
@@ -416,6 +492,7 @@ impl<C: LayoutCatalog> Controller<C> {
             word: core_of(&cur_text).to_lowercase(),
             app,
             at,
+            noted,
         });
         self.generation = self.generation.next();
         self.set_layout(target.layout.clone());
@@ -425,6 +502,24 @@ impl<C: LayoutCatalog> Controller<C> {
             after,
             set_layout: target.layout,
         })
+    }
+
+    /// Слово оставлено как есть: если оно — слово языка текущей раскладки, это тоже свидетельство
+    /// о языке окна. В пароле и при отключённой автоматике ничего не запоминаем.
+    fn note_kept_word(&mut self, field: Option<&FieldInfo>, key: &WindowKey) {
+        if !self.config.enabled || self.poisoned || field.is_none_or(|f| f.is_password) {
+            return;
+        }
+        let Some(layout) = self.layout.clone() else {
+            return;
+        };
+        let (Some(lang), Some(text)) = (self.catalog.language(&layout), self.render(&layout))
+        else {
+            return;
+        };
+        if self.classifier.is_word(&lang, &text) {
+            self.note_language(key, lang);
+        }
     }
 
     /// Решение по накопленному слову: `Ok((что набрано, во что исправить, причина, приложение))`
@@ -492,7 +587,8 @@ impl<C: LayoutCatalog> Controller<C> {
             .iter()
             .filter(|l| **l != layout)
             .collect();
-        others.sort_by_key(|l| self.preference(l));
+        let key = Self::window_key(field);
+        others.sort_by_key(|l| self.preference(l, &key));
         let cands: Vec<Candidate> = others
             .into_iter()
             .filter_map(|l| {

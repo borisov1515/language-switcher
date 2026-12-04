@@ -23,7 +23,7 @@ fn held() -> Arc<Classifier> {
 }
 
 fn text_ok(a: &str, b: &str) -> f64 {
-    layout_errors(&held(), a, b, false, false, STEP).text_ok()
+    layout_errors(&held(), a, b, false, Ctx::Other, STEP).text_ok()
 }
 
 #[test]
@@ -41,18 +41,18 @@ fn recall_between_ru_and_ua() {
 }
 
 #[test]
-fn layout_is_right_when_language_was_used_last() {
+fn layout_is_right_when_window_has_text_in_that_language() {
     for (a, b) in [("ru", "en"), ("uk", "en")] {
-        let t = layout_errors(&held(), a, b, false, true, STEP);
+        let t = layout_errors(&held(), a, b, false, Ctx::Same, STEP);
         assert!(t.exact_rate() >= 0.955, "{a}→{b}: {t:?}");
         assert!(t.pct(t.wrong) < 0.2, "{a}→{b}: {t:?}");
     }
 }
 
 #[test]
-fn spoiled_words_are_rare_even_in_worst_order() {
+fn spoiled_words_are_rare_even_with_other_language_in_window() {
     for (a, b) in PAIRS {
-        let t = layout_errors(&held(), a, b, false, false, STEP);
+        let t = layout_errors(&held(), a, b, false, Ctx::Other, STEP);
         assert!(t.pct(t.wrong) < 1.5, "{a}→{b}: {t:?}");
     }
 }

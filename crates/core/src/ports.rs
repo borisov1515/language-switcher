@@ -20,6 +20,9 @@ pub trait LayoutCatalog {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FieldInfo {
     pub app: String,
+    /// Непрозрачный номер окна верхнего уровня (0 — неизвестно). По нему ядро помнит, на каком
+    /// языке человек писал в этом окне (ADR-024).
+    pub window: u64,
     pub is_password: bool,
     pub is_read_only: bool,
     pub ime_composing: bool,
