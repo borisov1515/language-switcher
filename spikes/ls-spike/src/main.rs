@@ -167,7 +167,7 @@ fn class_of(h: HWND) -> String {
 
 fn title_of(h: HWND) -> String {
     unsafe {
-        let mut b = [0u16; 256];
+        let mut b = [0u16; 2048];
         let n = GetWindowTextW(h, &mut b);
         String::from_utf16_lossy(&b[..n.max(0) as usize])
     }
@@ -308,8 +308,9 @@ fn cmd_activate(substr: &str) -> Result<()> {
 
 /// Диагностика S2: n×Backspace и текст Unicode-пакетами, ровно как это делает агент, но без хука.
 fn cmd_inject(backspaces: usize, text: &str) -> Result<()> {
+    let t0 = Instant::now();
     let n = send_retype(backspaces, text);
-    println!("{{\"inputs_sent\":{}}}", n);
+    println!("{{\"inputs_sent\":{},\"total_ms\":{}}}", n, t0.elapsed().as_millis());
     Ok(())
 }
 
