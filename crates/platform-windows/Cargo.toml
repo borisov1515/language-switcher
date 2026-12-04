@@ -1,0 +1,10 @@
+[package]
+name = "ls-platform-windows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Платформенный слой Windows: хук, исполнитель, UIA, OCR, плашка"
+
+[dependencies]
+ls-core = { path = "../core" }

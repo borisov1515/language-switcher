@@ -1,0 +1,10 @@
+[package]
+name = "ls-sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Симулятор: прогон сценариев событий через ядро без ОС (уровень тестов L1)"
+
+[dependencies]
+ls-core = { path = "../core" }
