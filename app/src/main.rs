@@ -1,6 +1,66 @@
+//! Language Switcher: фоновая программа. Трей, плашка раскладки, глобальные горячие клавиши и
+//! окно настроек (Tauri 2). Окно создаётся при открытии и уничтожается при закрытии, чтобы не
+//! держать память в фоне (NFR-04). Исправление слов и язык чата подключаются на вехах M3–M4.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod coordinator;
+mod platform;
+mod tray;
+mod ui;
+
+use ls_settings::{Model, SettingsStore};
+use std::sync::Arc;
+use tauri::RunEvent;
+
 fn main() {
-    println!(
-        "Language Switcher {} — каркас, функций пока нет",
-        env!("CARGO_PKG_VERSION")
-    );
+    platform::init_process();
+    let (store, note) = SettingsStore::open(platform::settings_path());
+    let model = Arc::new(Model::new(
+        Arc::new(store),
+        platform::installed_layouts(),
+        Arc::new(|lang| ls_langdata::LANGS.contains(&lang)),
+        platform::autostart(),
+    ));
+    model.repair_autostart();
+    let background = std::env::args().any(|a| a == ls_settings::autostart::BACKGROUND_ARG);
+
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            ui::open_settings(app);
+        }))
+        .manage(model.clone())
+        .invoke_handler(tauri::generate_handler![
+            ui::get_state,
+            ui::set_layout_enabled,
+            ui::move_layout,
+            ui::set_flag,
+            ui::set_hotkey,
+            ui::add_excluded_app,
+            ui::remove_excluded_app,
+            ui::set_autostart,
+            ui::running_apps,
+        ])
+        .setup(move |app| {
+            let tray = tray::build(app.handle(), &model)?;
+            coordinator::start(app.handle().clone(), model.clone(), tray);
+            if let ls_settings::store::LoadNote::Recovered(why) = &note {
+                ui::remember_load_problem(why);
+            }
+            // Запуск вручную открывает окно; запуск при входе в систему остаётся в трее.
+            if !background {
+                ui::open_settings(app.handle());
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("не удалось запустить Tauri");
+
+    app.run(|_app, event| {
+        // Без окон программа продолжает работать: плашка и горячие клавиши живут в фоне.
+        if let RunEvent::ExitRequested { api, code, .. } = event {
+            if code.is_none() {
+                api.prevent_exit();
+            }
+        }
+    });
 }
