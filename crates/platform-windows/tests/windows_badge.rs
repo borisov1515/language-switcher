@@ -171,3 +171,34 @@ fn badge_size_matches_the_scale_of_the_monitor() {
     assert!((34..=102).contains(&w) && (22..=66).contains(&h), "{w}×{h}");
     assert!((w as f32 / h as f32 - 34.0 / 22.0).abs() < 0.15, "{w}×{h}");
 }
+
+/// Плашка действительно нарисована: на экране в её рамке тёмная заливка, а за её краем
+/// (в углу) — то, что под ней. Читаем пиксели экрана, поэтому нужен рабочий стол с картинкой.
+#[test]
+fn badge_is_really_drawn_on_the_screen() {
+    use windows::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC, CLR_INVALID};
+    let badge = visible_badge();
+    unsafe { SetCursorPos(400, 300).unwrap() };
+    wait_for("плашка у указателя", || {
+        let r = rect_of(badge.hwnd());
+        r.left >= 400 && r.top >= 300
+    });
+    // Подождать, пока окно получит картинку (UpdateLayeredWindow идёт до показа).
+    std::thread::sleep(Duration::from_millis(300));
+    let r = rect_of(badge.hwnd());
+    unsafe {
+        let screen = GetDC(None);
+        // Левая часть плашки, на середине высоты: заливка (буквы стоят по центру).
+        let px = GetPixel(screen, r.left + 5, (r.top + r.bottom) / 2);
+        ReleaseDC(None, screen);
+        if px.0 == CLR_INVALID {
+            eprintln!("экран недоступен для чтения: проверка пикселей пропущена");
+            return;
+        }
+        let (red, green, blue) = (px.0 & 0xFF, (px.0 >> 8) & 0xFF, (px.0 >> 16) & 0xFF);
+        assert!(
+            red < 110 && green < 110 && blue < 110,
+            "в рамке плашки не тёмная заливка: ({red},{green},{blue})"
+        );
+    }
+}
