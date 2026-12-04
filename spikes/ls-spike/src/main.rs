@@ -10,7 +10,7 @@
 //!   ls-spike inject <n> <текст> [pace_ms]  n×Backspace и текст Unicode-пакетами SendInput (как агент), без хука
 //!   ls-spike injectscan <method> <hkl> <клавиши US> [pace_ms]  сменить раскладку и подать скан-коды (без хука)
 //!   ls-spike sel                           выделение и признак пароля в поле с фокусом (S3, S6)
-//!   ls-spike agent <post|postfocus> <log> [pace_ms] [uni|scan] [none|del|skip]
+//!   ls-spike agent <post|postfocus> <log> [pace_ms] [uni|scan] [none|del|skip|pass]
 //!       uni: текст символами Unicode; scan: сначала смена раскладки, затем те же клавиши скан-кодами
 //!   (старая строка) ls-spike agent <post|postfocus> <log> [pace_ms]  хук + перенабор слова по пробелу + отмена Backspace (S2)
 //!
@@ -52,11 +52,14 @@ fn main() -> Result<()> {
                 args.get(5).map(|s| s == "scan").unwrap_or(false),
                 Ordering::Relaxed,
             );
-            // guard: none | del | skip — что делать, если в поле есть выделение (подсказка автодополнения);
+            // guard: none | del | skip | pass — что делать, если в поле есть выделение (подсказка автодополнения);
             // при любом значении, кроме none, поле пароля не исправляется.
+            // pass: выделение не читаем; разделитель уходит в поле первым (он сам заменяет выделение),
+            // затем стирается слово вместе с ним.
             let g = match args.get(6).map(String::as_str) {
                 Some("del") => 1,
                 Some("skip") => 2,
+                Some("pass") => 3,
                 _ => 0,
             };
             GUARD.store(g, Ordering::Relaxed);
@@ -1030,7 +1033,7 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
                 ));
                 continue;
             }
-            if sel > 0 {
+            if sel > 0 && guard == 1 {
                 pre_delete = true;
             }
             log_line(format!(
@@ -1057,7 +1060,16 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>) {
                 let (sent, send_us, ok, sw_ms);
                 if scan_mode {
                     // Сначала стереть и сменить раскладку, затем те же клавиши скан-кодами.
-                    let s1 = send_retype(keys.len(), "");
+                    let s1 = if guard == 3 {
+                        // Разделитель первым: он заменяет выделенный хвост подсказки, потом стираем слово и его.
+                        let s0 = send_scans(&[], true);
+                        std::thread::sleep(Duration::from_millis(
+                            PACE_MS.load(Ordering::Relaxed).max(3) as u64,
+                        ));
+                        s0 + send_retype(keys.len() + 1, "")
+                    } else {
+                        send_retype(keys.len(), "")
+                    };
                     let r = switch_layout(&method, to, 300);
                     ok = r.0;
                     sw_ms = r.1;
