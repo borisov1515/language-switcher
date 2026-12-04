@@ -1,0 +1,11 @@
+﻿{"event":"start","method":"postfocus","layouts":"04090409:en 04190419:ru 04220422:uk"}
+{"event":"guard","exe":"chrome.exe","selection_len":18,"source":"text_pattern","guard_us":11182,"pre_delete":false}
+{"event":"fix","exe":"chrome.exe","focus_class":"Chrome_WidgetWin_1","typed":"ghbdtn","fixed":"привет","from":"04090409","to":"04190419","inputs_sent":30,"send_us":77108,"switch_method":"postfocus","switch_ok":true,"switch_ms":5,"queued_keys":0,"total_ms":77,"mode":"scan","pace_ms":3}
+{"event":"guard","exe":"chrome.exe","selection_len":18,"source":"text_pattern","guard_us":3756,"pre_delete":false}
+{"event":"fix","exe":"chrome.exe","focus_class":"Chrome_WidgetWin_1","typed":"ghbdtn","fixed":"привет","from":"04090409","to":"04190419","inputs_sent":30,"send_us":74978,"switch_method":"postfocus","switch_ok":true,"switch_ms":5,"queued_keys":0,"total_ms":74,"mode":"scan","pace_ms":3}
+{"event":"guard","exe":"chrome.exe","selection_len":18,"source":"text_pattern","guard_us":3590,"pre_delete":false}
+{"event":"fix","exe":"chrome.exe","focus_class":"Chrome_WidgetWin_1","typed":"ghbdtn","fixed":"привет","from":"04090409","to":"04190419","inputs_sent":30,"send_us":72116,"switch_method":"postfocus","switch_ok":true,"switch_ms":5,"queued_keys":0,"total_ms":72,"mode":"scan","pace_ms":3}
+{"event":"guard","exe":"chrome.exe","selection_len":18,"source":"text_pattern","guard_us":3636,"pre_delete":false}
+{"event":"fix","exe":"chrome.exe","focus_class":"Chrome_WidgetWin_1","typed":"ghbdtn","fixed":"привет","from":"04090409","to":"04190419","inputs_sent":30,"send_us":74293,"switch_method":"postfocus","switch_ok":true,"switch_ms":5,"queued_keys":0,"total_ms":74,"mode":"scan","pace_ms":3}
+{"event":"guard","exe":"chrome.exe","selection_len":18,"source":"text_pattern","guard_us":3951,"pre_delete":false}
+{"event":"fix","exe":"chrome.exe","focus_class":"Chrome_WidgetWin_1","typed":"ghbdtn","fixed":"привет","from":"04090409","to":"04190419","inputs_sent":30,"send_us":69585,"switch_method":"postfocus","switch_ok":true,"switch_ms":5,"queued_keys":0,"total_ms":69,"mode":"scan","pace_ms":3}
