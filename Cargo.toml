@@ -12,3 +12,7 @@ publish = false
 lto = true
 codegen-units = 1
 panic = "abort"
+
+# Тесты ядра гоняют корпуса на сотни тысяч слов: без оптимизации это минуты.
+[profile.test]
+opt-level = 2

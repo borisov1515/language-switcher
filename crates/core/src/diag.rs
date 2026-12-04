@@ -8,6 +8,10 @@ use std::collections::VecDeque;
 pub enum Reason {
     // Исправлено
     CorrectedByDictionary,
+    /// Слово одинаково в двух языках; раскладка выбрана по порядку предпочтения.
+    CorrectedSharedWord,
+    /// Слово подходит двум языкам одной письменности; выбран последний использованный.
+    CorrectedByPreference,
     CorrectedByNgram,
     // Пропущено: поле и состояние
     Disabled,
@@ -20,12 +24,16 @@ pub enum Reason {
     ExcludedApp,
     DeadKey,
     NoLayoutInfo,
+    /// Человек сам выбрал раскладку в этом поле (ADR-009).
+    ManualLayout,
     // Пропущено: слово
     TooShort,
     HasDigits,
     UrlOrEmail,
     Path,
     Identifier,
+    /// Короткое слово заглавными буквами (API, СССР).
+    Abbreviation,
     MentionOrHashtag,
     CurrentIsWord,
     NoCandidate,
@@ -40,7 +48,10 @@ impl Reason {
     pub fn is_correction(self) -> bool {
         matches!(
             self,
-            Reason::CorrectedByDictionary | Reason::CorrectedByNgram
+            Reason::CorrectedByDictionary
+                | Reason::CorrectedSharedWord
+                | Reason::CorrectedByPreference
+                | Reason::CorrectedByNgram
         )
     }
 }

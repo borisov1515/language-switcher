@@ -64,15 +64,25 @@ impl TypedKey {
     }
 }
 
+/// Что отправить после исправленного слова вместо задержанной клавиши-разделителя.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum After {
+    /// Пробел, Tab или Enter — отправляется как нажатие клавиши.
+    Key(TypedKey),
+    /// Знак препинания — символ этой же клавиши уже в новой раскладке (может оказаться буквой:
+    /// `cgfcb,` → «спасиб»), отправляется как текст.
+    Text(String),
+}
+
 /// Что должен сделать исполнитель ввода.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
-    /// Задержать разделитель, стереть `backspaces` символов, напечатать `text`, затем
-    /// отправить `separator`, и включить раскладку `set_layout`.
+    /// Задержать нажатую клавишу, стереть `backspaces` символов, напечатать `text`, затем
+    /// отправить `after` и включить раскладку `set_layout`.
     Correct {
         backspaces: usize,
         text: String,
-        separator: TypedKey,
+        after: After,
         set_layout: LayoutId,
     },
     /// Поглотить нажатый Backspace; стереть `backspaces` символов (исправленное слово и
@@ -83,6 +93,9 @@ pub enum Action {
         set_layout: LayoutId,
     },
 }
+
+/// Знаки, которые запускают проверку слова (FR-01).
+const TRIGGER_PUNCTUATION: &[char] = &['.', ',', '!', '?', ';', ':', ')'];
 
 #[derive(Debug, Clone)]
 struct UndoLog {
@@ -99,6 +112,8 @@ pub struct Controller<C: LayoutCatalog> {
     classifier: Arc<Classifier>,
     pub config: Config,
     layout: Option<LayoutId>,
+    /// Раскладки по давности использования: последняя — в начале.
+    recent: Vec<LayoutId>,
     buf: Vec<TypedKey>,
     /// В слове была клавиша без символа (мёртвая) — слово не трогаем.
     poisoned: bool,
@@ -109,15 +124,6 @@ pub struct Controller<C: LayoutCatalog> {
     diag: DiagLog,
 }
 
-fn separator_text(pos: KeyPos) -> Option<&'static str> {
-    match pos.scan {
-        scan::SPACE => Some(" "),
-        scan::TAB => Some("\t"),
-        scan::ENTER => Some(""),
-        _ => None,
-    }
-}
-
 impl<C: LayoutCatalog> Controller<C> {
     pub fn new(catalog: C, classifier: Arc<Classifier>, config: Config) -> Self {
         Controller {
@@ -125,6 +131,7 @@ impl<C: LayoutCatalog> Controller<C> {
             classifier,
             config,
             layout: None,
+            recent: Vec::new(),
             buf: Vec::new(),
             poisoned: false,
             manual_lock: false,
@@ -164,6 +171,20 @@ impl<C: LayoutCatalog> Controller<C> {
         &self.catalog
     }
 
+    fn set_layout(&mut self, layout: LayoutId) {
+        self.recent.retain(|l| *l != layout);
+        self.recent.insert(0, layout.clone());
+        self.layout = Some(layout);
+    }
+
+    /// Чем меньше, тем предпочтительнее: сначала недавно использованные, затем порядок настроек.
+    fn preference(&self, layout: &LayoutId) -> usize {
+        self.recent
+            .iter()
+            .position(|l| l == layout)
+            .unwrap_or(self.recent.len())
+    }
+
     fn reset_word(&mut self) {
         self.buf.clear();
         self.poisoned = false;
@@ -189,7 +210,7 @@ impl<C: LayoutCatalog> Controller<C> {
             | InputEvent::KeyUp { .. }
             | InputEvent::LayoutChanged { by_us: true, .. } => {
                 if let InputEvent::LayoutChanged { layout, .. } = ev {
-                    self.layout = Some(layout);
+                    self.set_layout(layout);
                 }
                 None
             }
@@ -205,7 +226,7 @@ impl<C: LayoutCatalog> Controller<C> {
                 None
             }
             InputEvent::LayoutChanged { layout, .. } => {
-                self.layout = Some(layout);
+                self.set_layout(layout);
                 self.reset_word();
                 self.human_action();
                 self.manual_lock = true;
@@ -257,7 +278,7 @@ impl<C: LayoutCatalog> Controller<C> {
                     // Отмена: Backspace сразу после исправления.
                     self.remembered.insert((u.app.clone(), u.word.clone()));
                     self.generation = self.generation.next();
-                    self.layout = Some(u.from.clone());
+                    self.set_layout(u.from.clone());
                     self.manual_lock = false;
                     self.reset_word();
                     self.log(at, Reason::Undone, 0);
@@ -275,28 +296,65 @@ impl<C: LayoutCatalog> Controller<C> {
                 None
             }
             scan::SPACE | scan::TAB | scan::ENTER => {
-                let out = self.on_separator(pos, mods, at, field);
+                let key = TypedKey {
+                    pos,
+                    shift: mods.shift,
+                    caps: mods.caps,
+                };
+                let out = self.try_correct(key, true, at, field);
+                self.reset_word();
                 if out.is_none() {
-                    self.reset_word();
                     self.human_action();
                 }
                 out
             }
             s if is_printable_scan(s) => {
-                self.undo = None;
-                self.generation = self.generation.next();
-                if let Some(layout) = self.layout.clone() {
-                    match self.catalog.translate(&layout, pos, mods) {
-                        Some(_) => {}
-                        None => self.poisoned = true,
-                    }
-                }
-                self.buf.push(TypedKey {
+                let key = TypedKey {
                     pos,
                     shift: mods.shift,
                     caps: mods.caps,
-                });
-                None
+                };
+                let typed = self
+                    .layout
+                    .as_ref()
+                    .and_then(|l| self.catalog.translate(l, pos, mods));
+                // Знак препинания сразу после слова — тоже повод проверить слово (FR-01). Клавиша
+                // считается знаком, если даёт его хотя бы в одной включённой раскладке: русская
+                // точка в EN выглядит как «/», а вопросительный знак — как «&».
+                let is_sign = |t: Option<String>| {
+                    t.is_some_and(|t| {
+                        let mut cs = t.chars();
+                        matches!((cs.next(), cs.next()), (Some(c), None) if TRIGGER_PUNCTUATION.contains(&c))
+                    })
+                };
+                // Если в текущей раскладке клавиша — буква, человек, скорее всего, продолжает слово
+                // («шею» не превращаем в `it.` на полпути): решаем на пробеле.
+                let letter_now = typed
+                    .as_deref()
+                    .is_some_and(|t| t.chars().any(char::is_alphabetic));
+                let is_trigger = !self.buf.is_empty()
+                    && !letter_now
+                    && (is_sign(typed.clone())
+                        || self
+                            .config
+                            .layouts
+                            .iter()
+                            .any(|l| is_sign(self.catalog.translate(l, pos, mods))));
+                let out = if is_trigger {
+                    self.try_correct(key, false, at, field)
+                } else {
+                    None
+                };
+                if out.is_none() {
+                    self.undo = None;
+                    self.generation = self.generation.next();
+                    if self.layout.is_some() && typed.is_none() {
+                        self.poisoned = true;
+                    }
+                }
+                // Слово продолжается: после исправления в поле стоят те же клавиши в новой раскладке.
+                self.buf.push(key);
+                out
             }
             _ => {
                 self.reset_word();
@@ -306,10 +364,12 @@ impl<C: LayoutCatalog> Controller<C> {
         }
     }
 
-    fn on_separator(
+    /// Проверить накопленное слово перед клавишей `key`. `is_separator`: пробел, Tab или Enter
+    /// (иначе — знак препинания; тогда пропуски в диагностику не пишутся, слово ещё не закончено).
+    fn try_correct(
         &mut self,
-        pos: KeyPos,
-        mods: Modifiers,
+        key: TypedKey,
+        is_separator: bool,
         at: Millis,
         field: Option<&FieldInfo>,
     ) -> Option<Action> {
@@ -317,32 +377,82 @@ impl<C: LayoutCatalog> Controller<C> {
         if keys == 0 {
             return None;
         }
-        let skip = |me: &mut Self, r: Reason| {
-            me.log(at, r, keys);
-            None
+        let (cur_text, target, reason, app) = match self.evaluate(field) {
+            Ok(x) => x,
+            Err(r) => {
+                if is_separator {
+                    self.log(at, r, keys);
+                }
+                return None;
+            }
         };
+        let from = self.layout.clone()?;
+        // Что стояло бы после слова без нас и что будет стоять теперь.
+        let (after, old_sep, new_sep) = if is_separator {
+            let s = match key.pos.scan {
+                scan::SPACE => " ",
+                scan::TAB => "\t",
+                _ => "",
+            };
+            (After::Key(key), s.to_string(), s.to_string())
+        } else {
+            let old = self.catalog.translate(&from, key.pos, key.mods())?;
+            let new = self
+                .catalog
+                .translate(&target.layout, key.pos, key.mods())?;
+            // В новой раскладке эта клавиша — буква: слово ещё не закончено (`cgfcb,` → «спасиб»),
+            // решать рано. Вернёмся к нему на следующем разделителе.
+            if new.chars().any(char::is_alphabetic) {
+                return None;
+            }
+            (After::Text(new.clone()), old, new)
+        };
+        self.log(at, reason, keys);
+        // Отмена доступна, только если после слова стоит печатный символ (не Enter).
+        self.undo = (!old_sep.is_empty()).then(|| UndoLog {
+            backspaces: target.text.chars().count() + new_sep.chars().count(),
+            text: format!("{cur_text}{old_sep}"),
+            from,
+            word: core_of(&cur_text).to_lowercase(),
+            app,
+            at,
+        });
+        self.generation = self.generation.next();
+        self.set_layout(target.layout.clone());
+        Some(Action::Correct {
+            backspaces: cur_text.chars().count(),
+            text: target.text,
+            after,
+            set_layout: target.layout,
+        })
+    }
+
+    /// Решение по накопленному слову: `Ok((что набрано, во что исправить, причина, приложение))`
+    /// или причина пропуска.
+    fn evaluate(
+        &self,
+        field: Option<&FieldInfo>,
+    ) -> Result<(String, Candidate, Reason, String), Reason> {
         if !self.config.enabled {
-            return skip(self, Reason::Disabled);
+            return Err(Reason::Disabled);
         }
         if self.config.paused {
-            return skip(self, Reason::Paused);
+            return Err(Reason::Paused);
         }
-        let Some(layout) = self.layout.clone() else {
-            return skip(self, Reason::NoLayoutInfo);
-        };
+        let layout = self.layout.clone().ok_or(Reason::NoLayoutInfo)?;
         let app = match field {
             Some(f) => {
                 if f.is_password {
-                    return skip(self, Reason::PasswordField);
+                    return Err(Reason::PasswordField);
                 }
                 if f.is_read_only {
-                    return skip(self, Reason::ReadOnlyField);
+                    return Err(Reason::ReadOnlyField);
                 }
                 if f.ime_composing {
-                    return skip(self, Reason::ImeComposing);
+                    return Err(Reason::ImeComposing);
                 }
                 if f.elevated {
-                    return skip(self, Reason::ElevatedWindow);
+                    return Err(Reason::ElevatedWindow);
                 }
                 let a = f.app.to_lowercase();
                 if self
@@ -351,90 +461,61 @@ impl<C: LayoutCatalog> Controller<C> {
                     .iter()
                     .any(|x| x.to_lowercase() == a)
                 {
-                    return skip(self, Reason::ExcludedApp);
+                    return Err(Reason::ExcludedApp);
                 }
                 a
             }
             None => {
                 if !self.config.allow_unknown_field {
-                    return skip(self, Reason::UnknownField);
+                    return Err(Reason::UnknownField);
                 }
                 String::new()
             }
         };
         if self.poisoned {
-            return skip(self, Reason::DeadKey);
+            return Err(Reason::DeadKey);
+        }
+        if self.manual_lock && !self.config.fix_obvious_when_locked {
+            return Err(Reason::ManualLayout);
         }
         let strict_app = self
             .config
             .strict_apps
             .iter()
             .any(|x| x.to_lowercase() == app);
-        if self.manual_lock && !self.config.fix_obvious_when_locked {
-            return skip(self, Reason::NotConfident);
-        }
         let strict = strict_app || self.manual_lock;
 
-        let Some(cur_text) = self.render(&layout) else {
-            return skip(self, Reason::DeadKey);
-        };
-        let mut cands = Vec::new();
-        for l in &self.config.layouts {
-            if *l == layout {
-                continue;
-            }
-            if let Some(text) = self.render(l) {
-                cands.push(Candidate {
+        let cur_text = self.render(&layout).ok_or(Reason::DeadKey)?;
+        let mut others: Vec<&LayoutId> = self
+            .config
+            .layouts
+            .iter()
+            .filter(|l| **l != layout)
+            .collect();
+        others.sort_by_key(|l| self.preference(l));
+        let cands: Vec<Candidate> = others
+            .into_iter()
+            .filter_map(|l| {
+                Some(Candidate {
                     layout: l.clone(),
                     lang: self.catalog.language(l),
-                    text,
-                });
-            }
-        }
+                    text: self.render(l)?,
+                })
+            })
+            .collect();
         let cur = Candidate {
-            layout: layout.clone(),
             lang: self.catalog.language(&layout),
+            layout,
             text: cur_text.clone(),
         };
-
         let word_key = core_of(&cur_text).to_lowercase();
-        if self.remembered.contains(&(app.clone(), word_key.clone())) {
-            return skip(self, Reason::RememberedByUser);
+        if self.remembered.contains(&(app.clone(), word_key)) {
+            return Err(Reason::RememberedByUser);
         }
-
         match self.classifier.decide(&cur, &cands, strict) {
-            Verdict::Keep(r) => skip(self, r),
+            Verdict::Keep(r) => Err(r),
             Verdict::Switch { candidate, reason } => {
-                let target = cands[candidate].clone();
-                let sep_text = separator_text(pos);
-                self.log(at, reason, keys);
-                let chars_typed = cur_text.chars().count();
-                let separator = TypedKey {
-                    pos,
-                    shift: mods.shift,
-                    caps: mods.caps,
-                };
-                // Отмена доступна только если разделитель — печатный символ (пробел, Tab).
-                self.undo = match sep_text {
-                    Some(s) if !s.is_empty() => Some(UndoLog {
-                        backspaces: target.text.chars().count() + s.chars().count(),
-                        text: format!("{cur_text}{s}"),
-                        from: layout.clone(),
-                        word: word_key,
-                        app,
-                        at,
-                    }),
-                    _ => None,
-                };
-                self.generation = self.generation.next();
-                self.layout = Some(target.layout.clone());
-                self.reset_word();
-                Some(Action::Correct {
-                    backspaces: chars_typed,
-                    text: target.text,
-                    separator,
-                    set_layout: target.layout,
-                })
+                Ok((cur_text, cands[candidate].clone(), reason, app))
             }
         }
     }

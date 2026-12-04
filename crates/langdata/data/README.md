@@ -1,13 +1,20 @@
 # Данные словарей
 
-`ru.tsv`, `uk.tsv`, `en.tsv` — до 50 000 слов на язык со счётами («слово TAB счёт»).
+`{ru,uk,en}.fst` — словарь «слово → частота на миллиард слов» в формате FST (ADR-007).
+`{ru,uk,en}.ngram` — символьная триграммная модель того же словаря.
 
-Источник: проект FrequencyWords (hermitdave, версия 2018, списки `*_50k.txt`), построенный по
-субтитрам OpenSubtitles. Лицензия данных: **CC BY-SA 4.0**. Требуется указание авторства и
-распространение производных данных на тех же условиях — это нужно учесть до публичной поставки.
+Размеры: RU 400 000 словоформ, UA 360 000, EN 250 000.
 
-Подготовка: `python3 -I tools/langdata/prepare.py <папка с исходными списками> crates/langdata/data`
-(фильтр по алфавиту языка, порог счёта, удаление русских слов из украинского списка).
+Источники и лицензия — в `NOTICE.md` в корне репозитория (ADR-023): субтитры OpenSubtitles через
+FrequencyWords и Википедия через wikipedia-word-frequency, обе — CC BY-SA 4.0. Эти файлы
+распространяются на тех же условиях.
 
-Файлы — это временная замена финальным FST-словарям (ADR-007); формат хранения можно менять, не меняя
-интерфейс `LangModel`.
+Сборка заново:
+
+```
+# списки частот положить в одну папку под именами
+#   ru_full.txt uk_full.txt en_full.txt   (FrequencyWords, content/2018/<язык>/<язык>_full.txt)
+#   ru_wiki.txt uk_wiki.txt en_wiki.txt   (wikipedia-word-frequency, results/<язык>wiki-<дата>.txt)
+cargo run --release -p ls-langdata --bin build-dicts -- <папка> crates/langdata/data
+cargo run --release -p ls-sim --bin metrics -- <папка с текстами>   # и опубликовать метрики
+```

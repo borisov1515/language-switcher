@@ -4,24 +4,34 @@ use crate::diag::Reason;
 
 /// `Some(причина)` — токен трогать нельзя.
 pub fn check(token: &str) -> Option<Reason> {
+    check_soft(token).map(|(r, _)| r)
+}
+
+/// То же с признаком «мягкого» правила. Мягкое правило уступает уверенному словарному
+/// кандидату: `@` и `#` в EN — это кавычка и «№» русской раскладки, а `\` — буква «ґ».
+pub fn check_soft(token: &str) -> Option<(Reason, bool)> {
     if token.chars().any(|c| c.is_ascii_digit()) {
-        return Some(Reason::HasDigits);
+        return Some((Reason::HasDigits, false));
     }
     let lower = token.to_lowercase();
     if lower.contains("://") || lower.starts_with("www.") || is_email_like(token) {
-        return Some(Reason::UrlOrEmail);
+        return Some((Reason::UrlOrEmail, false));
     }
     if token.starts_with('@') || token.starts_with('#') {
-        return Some(Reason::MentionOrHashtag);
+        return Some((Reason::MentionOrHashtag, true));
     }
-    if has_inner(token, |c| c == '/' || c == '\\') {
-        return Some(Reason::Path);
+    if has_inner(token, |c| c == '/') || token.matches('\\').count() >= 2 || lower.contains(":\\") {
+        return Some((Reason::Path, false));
+    }
+    if token.starts_with('\\') {
+        return Some((Reason::Path, true)); // `\alpha`, `\n` — или «ґрунт»
     }
     if looks_like_domain_or_file(&lower) {
-        return Some(Reason::UrlOrEmail);
+        return Some((Reason::UrlOrEmail, false));
     }
-    if has_inner(token, |c| c == '_') || is_camel(token) {
-        return Some(Reason::Identifier);
+    // camelCase проверяет классификатор — по клавишам самого слова, без знаков по краям.
+    if has_inner(token, |c| c == '_') {
+        return Some((Reason::Identifier, false));
     }
     None
 }
@@ -77,7 +87,6 @@ mod tests {
     #[test]
     fn blocks() {
         for t in [
-            "userId",
             "snake_case",
             "a@b.com",
             "https://x.y",
@@ -91,6 +100,8 @@ mod tests {
         ] {
             assert!(check(t).is_some(), "{t}");
         }
+        assert!(is_camel("userId"));
+        assert!(!is_camel("GHbdtn"));
     }
 
     #[test]

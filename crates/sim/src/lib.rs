@@ -2,9 +2,11 @@
 //! Человек «нажимает клавиши» по позициям; симулятор печатает в поле символы текущей раскладки,
 //! передаёт события ядру и выполняет его действия так же, как исполнитель ввода (ADR-005).
 
+pub mod eval;
+
 pub use ls_core;
 use ls_core::classifier::Classifier;
-use ls_core::controller::{Action, Config, Controller};
+use ls_core::controller::{Action, After, Config, Controller};
 use ls_core::layouts::{scan, BuiltinLayouts};
 use ls_core::ports::{FieldInfo, LayoutCatalog};
 use ls_core::types::{InputEvent, KeyPos, LayoutId, Millis, Modifiers};
@@ -118,20 +120,23 @@ impl Sim {
             Action::Correct {
                 backspaces,
                 text,
-                separator,
+                after,
                 set_layout,
             } => {
                 self.erase(*backspaces);
                 self.doc.push_str(text);
                 self.layout = set_layout.clone();
-                self.pass_through(
-                    separator.pos,
-                    Modifiers {
-                        shift: separator.shift,
-                        caps: separator.caps,
-                        ..Modifiers::default()
-                    },
-                );
+                match after {
+                    After::Key(k) => self.pass_through(
+                        k.pos,
+                        Modifiers {
+                            shift: k.shift,
+                            caps: k.caps,
+                            ..Modifiers::default()
+                        },
+                    ),
+                    After::Text(t) => self.doc.push_str(t),
+                }
                 self.notify_layout(set_layout.clone());
             }
             Action::Undo {
@@ -176,6 +181,17 @@ impl Sim {
         }
     }
 
+    /// То же, что `type_as`, но при включённом Caps Lock.
+    pub fn type_caps(&mut self, text: &str, meant: &str) {
+        let meant = LayoutId(meant.to_string());
+        for ch in text.chars() {
+            let (pos, mut mods) = BuiltinLayouts::reverse(&meant, ch)
+                .unwrap_or_else(|| panic!("нет клавиши для {ch:?}"));
+            mods.caps = true;
+            self.press(pos, mods);
+        }
+    }
+
     pub fn backspace(&mut self) {
         self.press(key(scan::BACKSPACE), Modifiers::default());
     }
@@ -209,6 +225,13 @@ impl Sim {
             },
             self.field.as_ref(),
         );
+    }
+
+    /// Раскладка сменилась не по воле человека (например, программа вернула свою): без ручной
+    /// блокировки. В корпусах так задаётся исходное состояние и порядок «недавних» раскладок.
+    pub fn force_layout(&mut self, to: &str) {
+        self.layout = LayoutId(to.to_string());
+        self.notify_layout(self.layout.clone());
     }
 
     pub fn wait(&mut self, ms: Millis) {

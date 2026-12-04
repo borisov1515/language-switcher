@@ -39,6 +39,46 @@ impl NgramModel {
         m
     }
 
+    /// Двоичный вид: «LSNG1», число триграмм (u32 LE), затем по записи: три символа (u32 LE) и вес (f32 LE).
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut items: Vec<(&[char; 3], &f64)> = self.tri.iter().collect();
+        items.sort_by_key(|(k, _)| **k);
+        let mut out = Vec::with_capacity(9 + items.len() * 16);
+        out.extend_from_slice(b"LSNG1");
+        out.extend_from_slice(&(items.len() as u32).to_le_bytes());
+        for (k, w) in items {
+            for c in k {
+                out.extend_from_slice(&(*c as u32).to_le_bytes());
+            }
+            out.extend_from_slice(&(*w as f32).to_le_bytes());
+        }
+        out
+    }
+
+    pub fn from_bytes(data: &[u8]) -> Option<Self> {
+        let body = data.strip_prefix(b"LSNG1")?;
+        let n = u32::from_le_bytes(body.get(..4)?.try_into().ok()?) as usize;
+        let body = &body[4..];
+        if body.len() != n * 16 {
+            return None;
+        }
+        let mut m = NgramModel::default();
+        let mut alphabet = std::collections::HashSet::new();
+        for rec in body.chunks_exact(16) {
+            let mut k = [PAD; 3];
+            for (i, c) in k.iter_mut().enumerate() {
+                let v = u32::from_le_bytes(rec[i * 4..i * 4 + 4].try_into().ok()?);
+                *c = char::from_u32(v)?;
+                alphabet.insert(*c);
+            }
+            let w = f32::from_le_bytes(rec[12..16].try_into().ok()?) as f64;
+            m.tri.insert(k, w);
+            *m.ctx.entry([k[0], k[1]]).or_insert(0.0) += w;
+        }
+        m.vocab = alphabet.len().max(1) as f64;
+        Some(m)
+    }
+
     /// Средний натуральный логарифм вероятности символа в слове (больше — правдоподобнее).
     pub fn score(&self, word: &str) -> f64 {
         let p = padded(word);
@@ -63,5 +103,14 @@ mod tests {
         let words = ["привет", "приветствие", "первый", "пример", "правда"];
         let m = NgramModel::train(words.iter().map(|w| (*w, 1.0)));
         assert!(m.score("превет") > m.score("ъыьпр"));
+    }
+
+    #[test]
+    fn bytes_roundtrip() {
+        let m = NgramModel::train([("привет", 2.0), ("hello", 1.0)]);
+        let r = NgramModel::from_bytes(&m.to_bytes()).unwrap();
+        assert!((m.score("привет") - r.score("привет")).abs() < 1e-4);
+        assert!((m.score("зззз") - r.score("зззз")).abs() < 1e-4);
+        assert!(NgramModel::from_bytes(b"junk").is_none());
     }
 }
