@@ -1,7 +1,10 @@
-# Общие настройки и функции тестовой ВМ. Подключается из остальных скриптов: . "$PSScriptRoot\common.ps1"
+﻿# Общие настройки и функции тестовой ВМ. Подключается из остальных скриптов: . "$PSScriptRoot\common.ps1"
 $ErrorActionPreference = 'Stop'
 $VmName    = 'LS-Test'
-$VmRoot    = Join-Path $env:LOCALAPPDATA 'ls-vm'          # только латиница (урок прошлой попытки)
+# Только латиница (урок прошлой попытки). LS_VM_ROOT переопределяет папку: процессы MSIX-приложений
+# (например, Claude Desktop) пишут в %LOCALAPPDATA% через перенаправление в Packages\...\LocalCache,
+# и служба Hyper-V таких файлов не видит.
+$VmRoot    = if ($env:LS_VM_ROOT) { $env:LS_VM_ROOT } else { Join-Path $env:LOCALAPPDATA 'ls-vm' }
 $CredFile  = Join-Path $VmRoot 'guest-cred.xml'           # пароль гостя хранится локально, не в репозитории
 $Ns        = 'root\virtualization\v2'
 New-Item -ItemType Directory -Force -Path $VmRoot | Out-Null

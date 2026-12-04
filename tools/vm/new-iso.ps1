@@ -1,4 +1,4 @@
-# Создаёт ISO из папки средствами Windows (IMAPI2), без ADK.
+﻿# Создаёт ISO из папки средствами Windows (IMAPI2), без ADK.
 param([Parameter(Mandatory)][string]$SourceDir, [Parameter(Mandatory)][string]$IsoPath)
 $ErrorActionPreference = 'Stop'
 $fsi = New-Object -ComObject IMAPI2FS.MsftFileSystemImage

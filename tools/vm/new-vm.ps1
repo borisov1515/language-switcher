@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Создаёт тестовую ВМ LS-Test из ISO Windows 11 с автоматической установкой.
 .PARAMETER IsoPath
