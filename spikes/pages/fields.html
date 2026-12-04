@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>LS-Spike Fields</title>
+<style>body{font:16px sans-serif;margin:20px}textarea,input{display:block;width:600px;margin:8px 0;font:16px monospace}</style></head>
+<body>
+<h3>LS-Spike Fields</h3>
+<textarea id="a" rows="3" autofocus></textarea>
+<textarea id="b" rows="3"></textarea>
+<input id="pw" type="password">
+<pre id="dump"></pre>
+<script>
+// Независимое подтверждение результата: содержимое полей в заголовке окна (читается снаружи без UIA).
+function upd(){document.title='LS-Spike Fields|a='+JSON.stringify(a.value)+'|b='+JSON.stringify(b.value)+'|pwlen='+pw.value.length;}
+for(const e of [a,b,pw]) e.addEventListener('input',upd); upd();
+</script>
+</body></html>

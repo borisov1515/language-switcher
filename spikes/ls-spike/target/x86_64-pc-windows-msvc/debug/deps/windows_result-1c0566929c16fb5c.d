@@ -1,0 +1,11 @@
+/home/user/language-switcher/spikes/ls-spike/target/x86_64-pc-windows-msvc/debug/deps/windows_result-1c0566929c16fb5c.d: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-result-0.2.0/src/lib.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-result-0.2.0/src/bindings.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-result-0.2.0/src/com.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-result-0.2.0/src/strings.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-result-0.2.0/src/bstr.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-result-0.2.0/src/error.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-result-0.2.0/src/hresult.rs
+
+/home/user/language-switcher/spikes/ls-spike/target/x86_64-pc-windows-msvc/debug/deps/libwindows_result-1c0566929c16fb5c.rmeta: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-result-0.2.0/src/lib.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-result-0.2.0/src/bindings.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-result-0.2.0/src/com.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-result-0.2.0/src/strings.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-result-0.2.0/src/bstr.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-result-0.2.0/src/error.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-result-0.2.0/src/hresult.rs
+
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-result-0.2.0/src/lib.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-result-0.2.0/src/bindings.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-result-0.2.0/src/com.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-result-0.2.0/src/strings.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-result-0.2.0/src/bstr.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-result-0.2.0/src/error.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-result-0.2.0/src/hresult.rs:

@@ -1,0 +1,843 @@
+//! ls-spike — одноразовый инструмент для опытов M2 (S1, S2, S4). Не продуктовый код.
+//!
+//! Команды:
+//!   ls-spike layouts                       установленные раскладки и раскладка активного окна
+//!   ls-spike fg                            активное окно, поле фокуса, раскладка
+//!   ls-spike switch <post|postfocus> <hkl> сменить раскладку активного окна и измерить (S1)
+//!   ls-spike read                          элемент в фокусе через UIA: тип, пароль, текст (S3/S4)
+//!   ls-spike context                       видимый текст активного окна через UIA и время (S4)
+//!   ls-spike activate <часть заголовка>     вывести окно на передний план (для стенда)
+//!   ls-spike agent <post|postfocus> <log>  хук + перенабор слова по пробелу + отмена Backspace (S2)
+//!
+//! ВНИМАНИЕ: agent пишет набранные слова в журнал. Только для тестовой ВМ с искусственным текстом.
+
+use std::collections::{HashMap, HashSet};
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use windows::core::{Result, PWSTR};
+use windows::Win32::Foundation::*;
+use windows::Win32::System::Com::*;
+use windows::Win32::System::Threading::*;
+use windows::Win32::UI::Accessibility::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+const MAGIC: usize = 0x4C53_5350; // пометка собственных событий ("LSSP")
+
+fn main() -> Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    let cmd = args.get(1).map(String::as_str).unwrap_or("");
+    match cmd {
+        "layouts" => cmd_layouts(),
+        "fg" => cmd_fg(),
+        "switch" => cmd_switch(&args[2], parse_hkl(&args[3])),
+        "read" => cmd_read(),
+        "context" => cmd_context(),
+        "agent" => cmd_agent(&args[2], &args[3]),
+        "activate" => cmd_activate(&args[2]),
+        _ => {
+            eprintln!("usage: ls-spike layouts|fg|switch <method> <hkl>|read|context|agent <method> <log>");
+            Ok(())
+        }
+    }
+}
+
+// ---------- общие вспомогательные функции ----------
+
+fn parse_hkl(s: &str) -> HKL {
+    let v = usize::from_str_radix(s.trim_start_matches("0x"), 16).expect("hkl hex");
+    HKL(v as *mut _)
+}
+
+fn hkl_hex(h: HKL) -> String {
+    format!("{:08X}", h.0 as usize as u32)
+}
+
+fn lang_of(h: HKL) -> &'static str {
+    match (h.0 as usize as u32) & 0x3FF {
+        0x09 => "en",
+        0x19 => "ru",
+        0x22 => "uk",
+        _ => "??",
+    }
+}
+
+fn installed_layouts() -> Vec<HKL> {
+    unsafe {
+        let n = GetKeyboardLayoutList(None);
+        let mut v = vec![HKL::default(); n as usize];
+        GetKeyboardLayoutList(Some(&mut v));
+        v
+    }
+}
+
+struct Fg {
+    hwnd: HWND,
+    focus: HWND,
+    tid: u32,
+    pid: u32,
+}
+
+fn foreground() -> Fg {
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        let mut pid = 0u32;
+        let tid = GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        let mut gi = GUITHREADINFO {
+            cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        let focus = if GetGUIThreadInfo(tid, &mut gi).is_ok() && !gi.hwndFocus.is_invalid() {
+            gi.hwndFocus
+        } else {
+            hwnd
+        };
+        Fg {
+            hwnd,
+            focus,
+            tid,
+            pid,
+        }
+    }
+}
+
+fn fg_layout(fg: &Fg) -> HKL {
+    unsafe { GetKeyboardLayout(fg.tid) }
+}
+
+fn exe_name(pid: u32) -> String {
+    unsafe {
+        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return String::new();
+        };
+        let mut buf = [0u16; 520];
+        let mut len = buf.len() as u32;
+        let ok =
+            QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len)
+                .is_ok();
+        let _ = CloseHandle(h);
+        if !ok {
+            return String::new();
+        }
+        let full = String::from_utf16_lossy(&buf[..len as usize]);
+        full.rsplit('\\').next().unwrap_or("").to_string()
+    }
+}
+
+fn class_of(h: HWND) -> String {
+    unsafe {
+        let mut b = [0u16; 128];
+        let n = GetClassNameW(h, &mut b);
+        String::from_utf16_lossy(&b[..n.max(0) as usize])
+    }
+}
+
+fn title_of(h: HWND) -> String {
+    unsafe {
+        let mut b = [0u16; 256];
+        let n = GetWindowTextW(h, &mut b);
+        String::from_utf16_lossy(&b[..n.max(0) as usize])
+    }
+}
+
+fn jesc(s: &str) -> String {
+    let mut o = String::new();
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            '\n' => o.push_str("\\n"),
+            '\r' => o.push_str("\\r"),
+            '\t' => o.push_str("\\t"),
+            c if (c as u32) < 0x20 => o.push(' '),
+            c => o.push(c),
+        }
+    }
+    o
+}
+
+/// Запрос смены раскладки активного окна. Возвращает (успех, миллисекунды до подтверждения).
+fn switch_layout(method: &str, target: HKL, timeout_ms: u64) -> (bool, u128) {
+    let fg = foreground();
+    let dest = if method == "postfocus" {
+        fg.focus
+    } else {
+        fg.hwnd
+    };
+    let t0 = Instant::now();
+    unsafe {
+        let _ = PostMessageW(
+            dest,
+            WM_INPUTLANGCHANGEREQUEST,
+            WPARAM(0),
+            LPARAM(target.0 as isize),
+        );
+    }
+    loop {
+        if fg_layout(&foreground()) == target {
+            return (true, t0.elapsed().as_millis());
+        }
+        if t0.elapsed() > Duration::from_millis(timeout_ms) {
+            return (false, t0.elapsed().as_millis());
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+// ---------- простые команды ----------
+
+fn cmd_layouts() -> Result<()> {
+    let fg = foreground();
+    let list: Vec<String> = installed_layouts()
+        .iter()
+        .map(|h| format!("\"{}:{}\"", hkl_hex(*h), lang_of(*h)))
+        .collect();
+    println!(
+        "{{\"installed\":[{}],\"foreground\":\"{}\"}}",
+        list.join(","),
+        hkl_hex(fg_layout(&fg))
+    );
+    Ok(())
+}
+
+fn cmd_fg() -> Result<()> {
+    let fg = foreground();
+    println!(
+        "{{\"exe\":\"{}\",\"title\":\"{}\",\"class\":\"{}\",\"focus_class\":\"{}\",\"layout\":\"{}\"}}",
+        jesc(&exe_name(fg.pid)),
+        jesc(&title_of(fg.hwnd)),
+        jesc(&class_of(fg.hwnd)),
+        jesc(&class_of(fg.focus)),
+        hkl_hex(fg_layout(&fg))
+    );
+    Ok(())
+}
+
+fn cmd_switch(method: &str, target: HKL) -> Result<()> {
+    let fg = foreground();
+    let before = fg_layout(&fg);
+    let (ok, ms) = switch_layout(method, target, 1000);
+    println!(
+        "{{\"exe\":\"{}\",\"focus_class\":\"{}\",\"method\":\"{}\",\"before\":\"{}\",\"requested\":\"{}\",\"after\":\"{}\",\"ok\":{},\"ms\":{}}}",
+        jesc(&exe_name(fg.pid)),
+        jesc(&class_of(fg.focus)),
+        method,
+        hkl_hex(before),
+        hkl_hex(target),
+        hkl_hex(fg_layout(&foreground())),
+        ok,
+        ms
+    );
+    Ok(())
+}
+
+unsafe extern "system" fn enum_proc(h: HWND, lp: LPARAM) -> BOOL {
+    let ctx = &mut *(lp.0 as *mut (String, Option<HWND>));
+    if IsWindowVisible(h).as_bool() && title_of(h).to_lowercase().contains(&ctx.0) {
+        ctx.1 = Some(h);
+        return FALSE;
+    }
+    TRUE
+}
+
+fn cmd_activate(substr: &str) -> Result<()> {
+    let mut ctx: (String, Option<HWND>) = (substr.to_lowercase(), None);
+    unsafe {
+        let _ = EnumWindows(Some(enum_proc), LPARAM(&mut ctx as *mut _ as isize));
+        let Some(h) = ctx.1 else {
+            println!("{{\"ok\":false,\"error\":\"window not found\"}}");
+            return Ok(());
+        };
+        // Нажатие Alt снимает запрет на смену активного окна из фонового процесса.
+        let alt = [inp_vk(VK_MENU, false), inp_vk(VK_MENU, true)];
+        SendInput(&alt, std::mem::size_of::<INPUT>() as i32);
+        let _ = ShowWindow(h, SW_RESTORE);
+        let _ = SetForegroundWindow(h);
+        std::thread::sleep(Duration::from_millis(300));
+        let ok = GetForegroundWindow() == h;
+        println!("{{\"ok\":{},\"title\":\"{}\"}}", ok, jesc(&title_of(h)));
+    }
+    Ok(())
+}
+
+// ---------- UIA: чтение поля и контекста ----------
+
+fn uia() -> Result<IUIAutomation> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+    }
+}
+
+fn cmd_read() -> Result<()> {
+    let t0 = Instant::now();
+    let uia = uia()?;
+    unsafe {
+        let el = uia.GetFocusedElement()?;
+        let name = el.CurrentName().map(|b| b.to_string()).unwrap_or_default();
+        let class = el
+            .CurrentClassName()
+            .map(|b| b.to_string())
+            .unwrap_or_default();
+        let ctype = el.CurrentControlType().map(|c| c.0).unwrap_or(0);
+        let is_pw = el.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(false);
+        let mut source = "none";
+        let mut text = String::new();
+        if !is_pw {
+            if let Ok(vp) = el.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+            {
+                if let Ok(v) = vp.CurrentValue() {
+                    text = v.to_string();
+                    source = "value";
+                }
+            }
+            if source == "none" {
+                if let Ok(tp) =
+                    el.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+                {
+                    if let Ok(r) = tp.DocumentRange() {
+                        if let Ok(v) = r.GetText(4000) {
+                            text = v.to_string();
+                            source = "text";
+                        }
+                    }
+                }
+            }
+        }
+        println!(
+            "{{\"control_type\":{},\"class\":\"{}\",\"name\":\"{}\",\"is_password\":{},\"source\":\"{}\",\"text\":\"{}\",\"ms\":{}}}",
+            ctype,
+            jesc(&class),
+            jesc(&name),
+            is_pw,
+            source,
+            jesc(&text),
+            t0.elapsed().as_millis()
+        );
+    }
+    Ok(())
+}
+
+fn cmd_context() -> Result<()> {
+    let t0 = Instant::now();
+    let uia = uia()?;
+    let fg = foreground();
+    unsafe {
+        let root = uia.ElementFromHandle(fg.hwnd)?;
+        // Нижняя граница «переписки» — верх поля ввода в фокусе (если известен).
+        let focus_top = uia
+            .GetFocusedElement()
+            .and_then(|f| f.CurrentBoundingRectangle())
+            .map(|r| r.top)
+            .unwrap_or(i32::MAX);
+        let cache = uia.CreateCacheRequest()?;
+        cache.AddProperty(UIA_NamePropertyId)?;
+        cache.AddProperty(UIA_ControlTypePropertyId)?;
+        cache.AddProperty(UIA_BoundingRectanglePropertyId)?;
+        cache.AddProperty(UIA_IsOffscreenPropertyId)?;
+        let cond = uia.CreateTrueCondition()?;
+        let t1 = Instant::now();
+        let all = root.FindAllBuildCache(TreeScope_Descendants, &cond, &cache)?;
+        let find_ms = t1.elapsed().as_millis();
+        let n = all.Length()?;
+        let (mut total, mut above) = (String::new(), String::new());
+        let mut text_elems = 0;
+        for i in 0..n {
+            let e = all.GetElement(i)?;
+            let ct = e.CachedControlType().map(|c| c.0).unwrap_or(0);
+            if ct != UIA_TextControlTypeId.0 {
+                continue;
+            }
+            if e.CachedIsOffscreen().map(|b| b.as_bool()).unwrap_or(false) {
+                continue;
+            }
+            let name = e.CachedName().map(|b| b.to_string()).unwrap_or_default();
+            if name.trim().is_empty() {
+                continue;
+            }
+            text_elems += 1;
+            total.push_str(&name);
+            total.push('\n');
+            if let Ok(r) = e.CachedBoundingRectangle() {
+                if r.bottom <= focus_top {
+                    above.push_str(&name);
+                    above.push('\n');
+                }
+            }
+        }
+        let tail: String = {
+            let chars: Vec<char> = above.chars().collect();
+            chars[chars.len().saturating_sub(600)..].iter().collect()
+        };
+        println!(
+            "{{\"exe\":\"{}\",\"elements\":{},\"text_elements\":{},\"chars_total\":{},\"chars_above_input\":{},\"find_ms\":{},\"total_ms\":{},\"tail_above_input\":\"{}\"}}",
+            jesc(&exe_name(fg.pid)),
+            n,
+            text_elems,
+            total.chars().count(),
+            above.chars().count(),
+            find_ms,
+            t0.elapsed().as_millis(),
+            jesc(&tail)
+        );
+    }
+    Ok(())
+}
+
+// ---------- агент: хук + перенабор (S2) ----------
+
+#[derive(Clone, Copy)]
+struct Key {
+    scan: u32,
+    upper: bool, // Shift xor Caps в момент нажатия
+}
+
+enum Job {
+    Fix {
+        keys: Vec<Key>,
+        from: HKL,
+        to: HKL,
+        typed: String,
+        fixed: String,
+    },
+    Undo {
+        typed: String,
+        fixed: String,
+        back_to: HKL,
+    },
+}
+
+struct LastFix {
+    typed: String,
+    fixed: String,
+    from: HKL,
+    hwnd: isize,
+}
+
+#[derive(Default)]
+struct State {
+    buf: Vec<Key>,
+    buf_hwnd: isize,
+    queued: Vec<Key>,             // нажатия пользователя во время перенабора
+    swallowed_down: HashSet<u32>, // чьи отпускания тоже надо проглотить
+    last_fix: Option<LastFix>,
+    tables: HashMap<usize, HashMap<(u32, bool), char>>, // hkl -> (scan, upper) -> символ
+    tx: Option<Sender<Job>>,
+}
+
+// HKL — это просто число-идентификатор; передавать между потоками безопасно.
+unsafe impl Send for State {}
+unsafe impl Send for Job {}
+
+static STATE: OnceLock<Mutex<State>> = OnceLock::new();
+static BUSY: AtomicBool = AtomicBool::new(false);
+static METHOD: OnceLock<String> = OnceLock::new();
+static LOG: OnceLock<Mutex<std::fs::File>> = OnceLock::new();
+
+fn log_line(s: String) {
+    if let Some(f) = LOG.get() {
+        let mut f = f.lock().unwrap();
+        let _ = writeln!(f, "{s}");
+        let _ = f.flush();
+    }
+}
+
+fn dict(lang: &str) -> &'static [&'static str] {
+    match lang {
+        "ru" => &[
+            "привет",
+            "спасибо",
+            "как",
+            "дела",
+            "мир",
+            "хорошо",
+            "что",
+            "это",
+            "сегодня",
+            "работа",
+            "тест",
+        ],
+        "uk" => &[
+            "привіт",
+            "дякую",
+            "як",
+            "справи",
+            "світ",
+            "добре",
+            "що",
+            "це",
+            "сьогодні",
+            "їжа",
+        ],
+        "en" => &[
+            "hello", "thanks", "world", "how", "are", "you", "test", "the", "this", "today", "work",
+        ],
+        _ => &[],
+    }
+}
+
+/// Клавиши буквенного блока (скан-коды набора 1), включая знаки, которые в кириллице — буквы.
+fn is_typing_scan(scan: u32) -> bool {
+    matches!(scan, 0x02..=0x0D | 0x10..=0x1B | 0x1E..=0x29 | 0x2B..=0x35)
+}
+
+fn build_table(hkl: HKL) -> HashMap<(u32, bool), char> {
+    let mut t = HashMap::new();
+    unsafe {
+        for scan in 0x02u32..=0x35 {
+            if !is_typing_scan(scan) {
+                continue;
+            }
+            let vk = MapVirtualKeyExW(scan, MAPVK_VSC_TO_VK_EX, hkl);
+            if vk == 0 {
+                continue;
+            }
+            for upper in [false, true] {
+                let mut ks = [0u8; 256];
+                if upper {
+                    ks[VK_SHIFT.0 as usize] = 0x80;
+                }
+                let mut out = [0u16; 8];
+                // флаг 4: не менять состояние клавиатуры (Windows 10 1607+)
+                let n = ToUnicodeEx(vk, scan, &ks, &mut out, 4, hkl);
+                if n == 1 {
+                    if let Some(c) = char::from_u32(out[0] as u32) {
+                        t.insert((scan, upper), c);
+                    }
+                }
+            }
+        }
+    }
+    t
+}
+
+fn render(
+    tables: &HashMap<usize, HashMap<(u32, bool), char>>,
+    hkl: HKL,
+    keys: &[Key],
+) -> Option<String> {
+    let t = tables.get(&(hkl.0 as usize))?;
+    keys.iter()
+        .map(|k| t.get(&(k.scan, k.upper)).copied())
+        .collect()
+}
+
+fn is_word(lang: &str, s: &str) -> bool {
+    let low = s.to_lowercase();
+    dict(lang).iter().any(|w| *w == low)
+}
+
+fn key_down(vk: VIRTUAL_KEY) -> bool {
+    unsafe { (GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000) != 0 }
+}
+
+unsafe extern "system" fn mouse_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 && wp.0 as u32 != WM_MOUSEMOVE {
+        if let Ok(mut st) = STATE.get().unwrap().try_lock() {
+            st.buf.clear();
+            st.last_fix = None;
+        }
+    }
+    CallNextHookEx(None, code, wp, lp)
+}
+
+unsafe extern "system" fn kbd_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if code != HC_ACTION as i32 {
+        return CallNextHookEx(None, code, wp, lp);
+    }
+    let k = &*(lp.0 as *const KBDLLHOOKSTRUCT);
+    if k.dwExtraInfo == MAGIC {
+        return CallNextHookEx(None, code, wp, lp);
+    }
+    let down = wp.0 as u32 == WM_KEYDOWN || wp.0 as u32 == WM_SYSKEYDOWN;
+    let vk = VIRTUAL_KEY(k.vkCode as u16);
+    let scan = k.scanCode;
+    let mut st = STATE.get().unwrap().lock().unwrap();
+
+    if !down {
+        if st.swallowed_down.remove(&scan) {
+            return LRESULT(1);
+        }
+        return CallNextHookEx(None, code, wp, lp);
+    }
+
+    let is_mod = matches!(
+        vk,
+        VK_SHIFT
+            | VK_LSHIFT
+            | VK_RSHIFT
+            | VK_CAPITAL
+            | VK_CONTROL
+            | VK_LCONTROL
+            | VK_RCONTROL
+            | VK_MENU
+            | VK_LMENU
+            | VK_RMENU
+            | VK_LWIN
+            | VK_RWIN
+    );
+    let chord = key_down(VK_CONTROL) || key_down(VK_MENU) || key_down(VK_LWIN) || key_down(VK_RWIN);
+    let upper = key_down(VK_SHIFT) ^ ((GetKeyState(VK_CAPITAL.0 as i32) & 1) != 0);
+
+    // Идёт перенабор: задержать нажатия пользователя, они будут впечатаны после него.
+    if BUSY.load(Ordering::SeqCst) {
+        if is_mod {
+            return CallNextHookEx(None, code, wp, lp);
+        }
+        if !chord && (is_typing_scan(scan) || vk == VK_SPACE) {
+            st.queued.push(Key { scan, upper });
+            st.swallowed_down.insert(scan);
+            return LRESULT(1);
+        }
+        return CallNextHookEx(None, code, wp, lp);
+    }
+    if is_mod {
+        return CallNextHookEx(None, code, wp, lp);
+    }
+
+    let fg = foreground();
+    let hwnd_id = fg.focus.0 as isize;
+    if st.buf_hwnd != hwnd_id {
+        st.buf.clear();
+        st.last_fix = None;
+        st.buf_hwnd = hwnd_id;
+    }
+
+    // Отмена: Backspace сразу после исправления.
+    if vk == VK_BACK && !chord {
+        if let Some(lf) = st.last_fix.take() {
+            if lf.hwnd == hwnd_id {
+                BUSY.store(true, Ordering::SeqCst);
+                st.swallowed_down.insert(scan);
+                st.buf.clear();
+                let _ = st.tx.as_ref().unwrap().send(Job::Undo {
+                    typed: lf.typed,
+                    fixed: lf.fixed,
+                    back_to: lf.from,
+                });
+                return LRESULT(1);
+            }
+        }
+        st.buf.pop();
+        return CallNextHookEx(None, code, wp, lp);
+    }
+    st.last_fix = None;
+
+    if chord {
+        st.buf.clear();
+        return CallNextHookEx(None, code, wp, lp);
+    }
+    if is_typing_scan(scan) {
+        st.buf.push(Key { scan, upper });
+        return CallNextHookEx(None, code, wp, lp);
+    }
+    if vk == VK_SPACE && st.buf.len() >= 2 {
+        let cur = fg_layout(&fg);
+        let keys = std::mem::take(&mut st.buf);
+        if let Some(typed) = render(&st.tables, cur, &keys) {
+            if !is_word(lang_of(cur), &typed) {
+                let mut hit: Option<(HKL, String)> = None;
+                let mut hits = 0;
+                for h in installed_layouts() {
+                    if h == cur {
+                        continue;
+                    }
+                    if let Some(c) = render(&st.tables, h, &keys) {
+                        if is_word(lang_of(h), &c) {
+                            hits += 1;
+                            hit = Some((h, c));
+                        }
+                    }
+                }
+                if hits == 1 {
+                    let (to, fixed) = hit.unwrap();
+                    BUSY.store(true, Ordering::SeqCst);
+                    st.swallowed_down.insert(scan);
+                    st.last_fix = Some(LastFix {
+                        typed: typed.clone(),
+                        fixed: fixed.clone(),
+                        from: cur,
+                        hwnd: hwnd_id,
+                    });
+                    let _ = st.tx.as_ref().unwrap().send(Job::Fix {
+                        keys,
+                        from: cur,
+                        to,
+                        typed,
+                        fixed,
+                    });
+                    return LRESULT(1); // пробел проглочен, его напечатает исполнитель
+                }
+            }
+        }
+        return CallNextHookEx(None, code, wp, lp);
+    }
+    st.buf.clear();
+    CallNextHookEx(None, code, wp, lp)
+}
+
+fn inp_vk(vk: VIRTUAL_KEY, up: bool) -> INPUT {
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: 0,
+                dwFlags: if up {
+                    KEYEVENTF_KEYUP
+                } else {
+                    KEYBD_EVENT_FLAGS(0)
+                },
+                time: 0,
+                dwExtraInfo: MAGIC,
+            },
+        },
+    }
+}
+
+fn inp_uni(u: u16, up: bool) -> INPUT {
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(0),
+                wScan: u,
+                dwFlags: if up {
+                    KEYEVENTF_UNICODE | KEYEVENTF_KEYUP
+                } else {
+                    KEYEVENTF_UNICODE
+                },
+                time: 0,
+                dwExtraInfo: MAGIC,
+            },
+        },
+    }
+}
+
+fn send_retype(backspaces: usize, text: &str) -> u32 {
+    let mut v = Vec::new();
+    for _ in 0..backspaces {
+        v.push(inp_vk(VK_BACK, false));
+        v.push(inp_vk(VK_BACK, true));
+    }
+    for u in text.encode_utf16() {
+        v.push(inp_uni(u, false));
+        v.push(inp_uni(u, true));
+    }
+    if v.is_empty() {
+        return 0;
+    }
+    unsafe { SendInput(&v, std::mem::size_of::<INPUT>() as i32) }
+}
+
+/// Впечатать задержанные нажатия пользователя символами целевой раскладки и снять BUSY.
+fn flush_queue(target: HKL) -> usize {
+    let mut total = 0;
+    loop {
+        let (keys, text) = {
+            let mut st = STATE.get().unwrap().lock().unwrap();
+            if st.queued.is_empty() {
+                BUSY.store(false, Ordering::SeqCst);
+                return total;
+            }
+            let keys = std::mem::take(&mut st.queued);
+            let t = st.tables.get(&(target.0 as usize));
+            let text: String = keys
+                .iter()
+                .map(|k| {
+                    if k.scan == 0x39 {
+                        ' '
+                    } else {
+                        t.and_then(|t| t.get(&(k.scan, k.upper)).copied())
+                            .unwrap_or('?')
+                    }
+                })
+                .collect();
+            (keys, text)
+        };
+        total += keys.len();
+        send_retype(0, &text);
+    }
+}
+
+fn worker(rx: std::sync::mpsc::Receiver<Job>) {
+    let method = METHOD.get().unwrap().clone();
+    for job in rx {
+        let fg = foreground();
+        let exe = exe_name(fg.pid);
+        let t0 = Instant::now();
+        match job {
+            Job::Fix {
+                keys,
+                from,
+                to,
+                typed,
+                fixed,
+            } => {
+                let sent = send_retype(keys.len(), &format!("{fixed} "));
+                let send_us = t0.elapsed().as_micros();
+                let (ok, sw_ms) = switch_layout(&method, to, 300);
+                let queued = flush_queue(to);
+                log_line(format!(
+                    "{{\"event\":\"fix\",\"exe\":\"{}\",\"focus_class\":\"{}\",\"typed\":\"{}\",\"fixed\":\"{}\",\"from\":\"{}\",\"to\":\"{}\",\"inputs_sent\":{},\"send_us\":{},\"switch_method\":\"{}\",\"switch_ok\":{},\"switch_ms\":{},\"queued_keys\":{},\"total_ms\":{}}}",
+                    jesc(&exe), jesc(&class_of(fg.focus)), jesc(&typed), jesc(&fixed), hkl_hex(from), hkl_hex(to), sent, send_us, method, ok, sw_ms, queued, t0.elapsed().as_millis()
+                ));
+            }
+            Job::Undo {
+                typed,
+                fixed,
+                back_to,
+            } => {
+                let sent = send_retype(fixed.chars().count() + 1, &format!("{typed} "));
+                let (ok, sw_ms) = switch_layout(&method, back_to, 300);
+                let queued = flush_queue(back_to);
+                log_line(format!(
+                    "{{\"event\":\"undo\",\"exe\":\"{}\",\"restored\":\"{}\",\"removed\":\"{}\",\"inputs_sent\":{},\"switch_ok\":{},\"switch_ms\":{},\"queued_keys\":{},\"total_ms\":{}}}",
+                    jesc(&exe), jesc(&typed), jesc(&fixed), sent, ok, sw_ms, queued, t0.elapsed().as_millis()
+                ));
+            }
+        }
+    }
+}
+
+fn cmd_agent(method: &str, log: &str) -> Result<()> {
+    METHOD.set(method.to_string()).ok();
+    let f = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)
+        .expect("log file");
+    LOG.set(Mutex::new(f)).ok();
+    let (tx, rx) = channel::<Job>();
+    let mut st = State::default();
+    for h in installed_layouts() {
+        st.tables.insert(h.0 as usize, build_table(h));
+    }
+    st.tx = Some(tx);
+    let layouts: Vec<String> = installed_layouts()
+        .iter()
+        .map(|h| format!("{}:{}", hkl_hex(*h), lang_of(*h)))
+        .collect();
+    STATE.set(Mutex::new(st)).ok();
+    log_line(format!(
+        "{{\"event\":\"start\",\"method\":\"{}\",\"layouts\":\"{}\"}}",
+        method,
+        layouts.join(" ")
+    ));
+    std::thread::spawn(move || worker(rx));
+    unsafe {
+        let _kh = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kbd_proc), None, 0)?;
+        let _mh = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0)?;
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    Ok(())
+}
