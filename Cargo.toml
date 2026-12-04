@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/langdata", "crates/sim", "crates/platform-windows", "app"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+license = "UNLICENSED"
+publish = false
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+
+# Тесты ядра гоняют корпуса на сотни тысяч слов: без оптимизации это минуты.
+[profile.test]
+opt-level = 2

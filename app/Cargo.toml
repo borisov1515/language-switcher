@@ -1,0 +1,10 @@
+[package]
+name = "language-switcher"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ls-core = { path = "../crates/core" }
+ls-platform-windows = { path = "../crates/platform-windows" }

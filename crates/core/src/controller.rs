@@ -1,0 +1,680 @@
+//! Контроллер: единственный, кто решает, исправлять ли слово, отменять ли исправление и когда
+//! сбросить накопленное (ADR-004, 005, 009, 010, 012). Детерминирован и однопоточен.
+//! Ничего не знает об ОС: вход — события, выход — действия для исполнителя.
+//!
+//! Конфиденциальность: буфер хранит позиции клавиш только пока слово набирается, в пароле — не
+//! хранит вовсе; на диск и в журнал ничего из этого не попадает (NFR-06).
+
+use crate::classifier::{core_of, Candidate, Classifier, Verdict};
+use crate::diag::{DiagLog, Reason, Record};
+use crate::layouts::{is_modifier_scan, is_printable_scan, scan};
+use crate::ports::{FieldInfo, LayoutCatalog};
+use crate::types::{Generation, InputEvent, KeyPos, LayoutId, Millis, Modifiers};
+use std::collections::{HashSet, VecDeque};
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// Функция 1 включена.
+    pub enabled: bool,
+    pub paused: bool,
+    /// Раскладки, участвующие в автоматике, в порядке приоритета пользователя. Приоритет решает,
+    /// какую из RU и UA выбрать для слова, подходящего обеим, когда в окне ещё нет текста (ADR-024).
+    pub layouts: Vec<LayoutId>,
+    pub excluded_apps: Vec<String>,
+    /// Приложения со строгим порогом (редакторы кода).
+    pub strict_apps: Vec<String>,
+    /// Исправлять ли «очевидное» при ручной блокировке (ADR-009).
+    pub fix_obvious_when_locked: bool,
+    /// Исправлять ли, если сведения о поле получить не удалось (ADR-013).
+    pub allow_unknown_field: bool,
+    /// Через сколько мс отмена перестаёт быть доступной.
+    pub undo_ttl_ms: Millis,
+    /// Сколько мс ждать `InputEvent::RetypeDone`. Если исполнитель так и не сообщил о конце
+    /// перенабора, запрет на новые действия снимается сам, иначе автоматика молча выключилась бы.
+    pub retype_timeout_ms: Millis,
+}
+
+impl Config {
+    pub fn new(layouts: Vec<LayoutId>) -> Self {
+        Config {
+            enabled: true,
+            paused: false,
+            layouts,
+            excluded_apps: Vec::new(),
+            strict_apps: vec!["cursor".into(), "code".into()],
+            fix_obvious_when_locked: false,
+            allow_unknown_field: false,
+            undo_ttl_ms: 10_000,
+            retype_timeout_ms: 1_000,
+        }
+    }
+}
+
+/// Нажатая клавиша с модификаторами.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TypedKey {
+    pub pos: KeyPos,
+    pub shift: bool,
+    pub caps: bool,
+}
+
+impl TypedKey {
+    pub fn mods(self) -> Modifiers {
+        Modifiers {
+            shift: self.shift,
+            caps: self.caps,
+            ..Modifiers::default()
+        }
+    }
+}
+
+/// Что должен сделать исполнитель ввода. Способ выбран опытами M2: стереть свои нажатия,
+/// запросить раскладку у окна с фокусом и дождаться подтверждения, затем нажать те же клавиши
+/// скан-кодами (символы выберет раскладка программы), и сообщить `InputEvent::RetypeDone`.
+/// Подряд два действия ядро не выдаёт: следующее возможно только после `RetypeDone`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// Задержать нажатую клавишу, стереть `backspaces` символов, включить `set_layout`, нажать
+    /// заново `keys` (клавиши слова) и затем `after` (задержанную клавишу: пробел, Tab, Enter
+    /// или знак препинания — в новой раскладке она даёт нужный знак).
+    Correct {
+        backspaces: usize,
+        set_layout: LayoutId,
+        keys: Vec<TypedKey>,
+        after: TypedKey,
+        /// Что `keys` дадут в новой раскладке. Для диагностики в памяти и запасного пути
+        /// (подача символами), на диск не пишется.
+        text: String,
+        /// Что даст `after` в новой раскладке, если это знак препинания; для пробела, Tab и
+        /// Enter — `None`.
+        after_text: Option<String>,
+    },
+    /// Поглотить нажатый Backspace; стереть `backspaces` символов (исправленное слово и
+    /// разделитель), включить исходную раскладку `set_layout` и нажать заново `keys` (исходные
+    /// клавиши слова и разделитель).
+    Undo {
+        backspaces: usize,
+        set_layout: LayoutId,
+        keys: Vec<TypedKey>,
+        /// Что `keys` дадут в исходной раскладке: исходное слово и разделитель.
+        text: String,
+    },
+}
+
+/// Знаки, которые запускают проверку слова (FR-01).
+const TRIGGER_PUNCTUATION: &[char] = &['.', ',', '!', '?', ';', ':', ')'];
+
+#[derive(Debug, Clone)]
+struct UndoLog {
+    backspaces: usize,
+    /// Исходные клавиши слова и разделитель.
+    keys: Vec<TypedKey>,
+    text: String,
+    from: LayoutId,
+    word: String,
+    app: String,
+    at: Millis,
+    /// Исправление записало язык в память окна — при отмене запись убирается.
+    noted: Option<WindowKey>,
+}
+
+/// Окно: приложение и номер окна.
+type WindowKey = (String, u64);
+
+/// Сколько последних слов окна определяют его язык.
+const WINDOW_WORDS: usize = 5;
+/// Сколько окон помним.
+const WINDOWS_MAX: usize = 64;
+
+pub struct Controller<C: LayoutCatalog> {
+    catalog: C,
+    classifier: Arc<Classifier>,
+    pub config: Config,
+    layout: Option<LayoutId>,
+    /// Память окон: языки последних слов, набранных в окне (новые — в конце). Только коды
+    /// языков, без текста. Окна — по давности, последнее — в конце.
+    windows: Vec<(WindowKey, VecDeque<String>)>,
+    buf: Vec<TypedKey>,
+    /// В слове была клавиша без символа (мёртвая) — слово не трогаем.
+    poisoned: bool,
+    manual_lock: bool,
+    generation: Generation,
+    undo: Option<UndoLog>,
+    /// Исполнитель выполняет перенабор с этого момента; до `RetypeDone` новых действий нет.
+    retype: Option<Millis>,
+    remembered: HashSet<(String, String)>,
+    diag: DiagLog,
+}
+
+impl<C: LayoutCatalog> Controller<C> {
+    pub fn new(catalog: C, classifier: Arc<Classifier>, config: Config) -> Self {
+        Controller {
+            catalog,
+            classifier,
+            config,
+            layout: None,
+            windows: Vec::new(),
+            buf: Vec::new(),
+            poisoned: false,
+            manual_lock: false,
+            generation: Generation::default(),
+            undo: None,
+            retype: None,
+            remembered: HashSet::new(),
+            diag: DiagLog::new(256),
+        }
+    }
+
+    pub fn generation(&self) -> Generation {
+        self.generation
+    }
+
+    /// Ответ по запросу контекста годится, только если поколение не изменилось, слово пусто и
+    /// исполнитель не занят перенабором (вторая смена раскладки подряд ломает слово).
+    pub fn accepts_context_answer(&self, g: Generation) -> bool {
+        g == self.generation && self.buf.is_empty() && !self.manual_lock && self.retype.is_none()
+    }
+
+    /// Исполнитель ещё не сообщил о конце перенабора.
+    pub fn retype_pending(&self) -> bool {
+        self.retype.is_some()
+    }
+
+    pub fn buffer_len(&self) -> usize {
+        self.buf.len()
+    }
+
+    pub fn manual_lock(&self) -> bool {
+        self.manual_lock
+    }
+
+    pub fn current_layout(&self) -> Option<&LayoutId> {
+        self.layout.as_ref()
+    }
+
+    pub fn diag(&self) -> &DiagLog {
+        &self.diag
+    }
+
+    pub fn catalog(&self) -> &C {
+        &self.catalog
+    }
+
+    fn set_layout(&mut self, layout: LayoutId) {
+        self.layout = Some(layout);
+    }
+
+    fn window_key(field: Option<&FieldInfo>) -> WindowKey {
+        field.map_or((String::new(), 0), |f| (f.app.to_lowercase(), f.window))
+    }
+
+    /// Записать язык только что набранного слова в память окна.
+    fn note_language(&mut self, key: &WindowKey, lang: String) {
+        let pos = self.windows.iter().position(|(k, _)| k == key);
+        let mut entry = match pos {
+            Some(i) => self.windows.remove(i),
+            None => (key.clone(), VecDeque::new()),
+        };
+        entry.1.push_back(lang);
+        while entry.1.len() > WINDOW_WORDS {
+            entry.1.pop_front();
+        }
+        self.windows.push(entry);
+        if self.windows.len() > WINDOWS_MAX {
+            self.windows.remove(0);
+        }
+    }
+
+    fn forget_last_language(&mut self, key: &WindowKey) {
+        if let Some((_, words)) = self.windows.iter_mut().find(|(k, _)| k == key) {
+            words.pop_back();
+        }
+    }
+
+    /// Языки последних слов окна (новые — в конце). Для диагностики и тестов.
+    pub fn window_languages(&self, field: Option<&FieldInfo>) -> Vec<String> {
+        let key = Self::window_key(field);
+        self.windows
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, w)| w.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// Порядок предпочтения раскладки для слова, подходящего двум языкам (меньше — лучше):
+    /// 1) каким языком написано больше последних слов в этом окне; 2) какой из них был позже;
+    /// 3) приоритет из настроек.
+    fn preference(&self, layout: &LayoutId, key: &WindowKey) -> (usize, usize, usize) {
+        let settings = self
+            .config
+            .layouts
+            .iter()
+            .position(|l| l == layout)
+            .unwrap_or(usize::MAX);
+        let words = self.windows.iter().find(|(k, _)| k == key).map(|(_, w)| w);
+        let (Some(words), Some(lang)) = (words, self.catalog.language(layout)) else {
+            return (WINDOW_WORDS, WINDOW_WORDS, settings);
+        };
+        let count = words.iter().filter(|l| **l == lang).count();
+        let age = words
+            .iter()
+            .rev()
+            .position(|l| *l == lang)
+            .unwrap_or(WINDOW_WORDS);
+        (WINDOW_WORDS - count.min(WINDOW_WORDS), age, settings)
+    }
+
+    fn reset_word(&mut self) {
+        self.buf.clear();
+        self.poisoned = false;
+    }
+
+    /// Любое действие человека: новое поколение, отмена гаснет.
+    fn human_action(&mut self) {
+        self.generation = self.generation.next();
+        self.undo = None;
+    }
+
+    fn log(&mut self, at: Millis, reason: Reason, keys: usize) {
+        self.diag.push(Record { at, reason, keys });
+    }
+
+    /// Обработать событие. `field` — сведения о поле в фокусе (платформа держит их в кэше).
+    pub fn handle(&mut self, ev: InputEvent, field: Option<&FieldInfo>) -> Option<Action> {
+        if let Some(since) = self.retype {
+            if ev.at().saturating_sub(since) > self.config.retype_timeout_ms {
+                self.retype = None;
+            }
+        }
+        match ev {
+            InputEvent::RetypeDone { completed, .. } => {
+                self.retype = None;
+                if !completed {
+                    // В поле неизвестно что: отменять нечего, язык слова в память окна не идёт.
+                    if let Some(key) = self.undo.take().and_then(|u| u.noted) {
+                        self.forget_last_language(&key);
+                    }
+                    self.reset_word();
+                }
+                None
+            }
+            InputEvent::KeyDown {
+                injected_by_us: true,
+                ..
+            }
+            | InputEvent::KeyUp { .. }
+            | InputEvent::LayoutChanged { by_us: true, .. } => {
+                if let InputEvent::LayoutChanged { layout, .. } = ev {
+                    self.set_layout(layout);
+                }
+                None
+            }
+            InputEvent::Mouse { .. } => {
+                self.reset_word();
+                self.human_action();
+                None
+            }
+            InputEvent::FocusChanged { .. } => {
+                self.reset_word();
+                self.human_action();
+                self.manual_lock = false;
+                None
+            }
+            InputEvent::LayoutChanged { layout, .. } => {
+                self.set_layout(layout);
+                self.reset_word();
+                self.human_action();
+                self.manual_lock = true;
+                None
+            }
+            InputEvent::KeyDown { pos, mods, at, .. } => self.key_down(pos, mods, at, field),
+        }
+    }
+
+    fn key_down(
+        &mut self,
+        pos: KeyPos,
+        mods: Modifiers,
+        at: Millis,
+        field: Option<&FieldInfo>,
+    ) -> Option<Action> {
+        // Сами по себе модификаторы ничего не меняют.
+        if !pos.extended && is_modifier_scan(pos.scan) {
+            return None;
+        }
+        if let Some(u) = &self.undo {
+            if at.saturating_sub(u.at) > self.config.undo_ttl_ms {
+                self.undo = None;
+            }
+        }
+        // Пароль: ничего не копим (ADR-013).
+        if field.is_some_and(|f| f.is_password) {
+            self.reset_word();
+            self.human_action();
+            return None;
+        }
+        let chord = mods.ctrl || mods.alt || mods.win;
+        if chord {
+            self.reset_word();
+            self.human_action();
+            return None;
+        }
+        let ext_nav = pos.extended; // стрелки, Home/End, Delete и т. п.
+        if ext_nav {
+            // Enter на цифровом блоке — тоже extended; разделителем не считаем.
+            self.reset_word();
+            self.human_action();
+            return None;
+        }
+
+        match pos.scan {
+            scan::BACKSPACE => {
+                if self.retype.is_some() && self.undo.take().is_some() {
+                    // Платформа должна была задержать клавишу до конца перенабора. Раз она дошла,
+                    // состояние поля неизвестно: отмену не выдаём.
+                    self.log(at, Reason::RetypePending, 0);
+                }
+                if let Some(u) = self.undo.take() {
+                    // Отмена: Backspace сразу после исправления.
+                    self.remembered.insert((u.app.clone(), u.word.clone()));
+                    if let Some(key) = &u.noted {
+                        self.forget_last_language(key);
+                    }
+                    self.generation = self.generation.next();
+                    self.set_layout(u.from.clone());
+                    self.manual_lock = false;
+                    self.reset_word();
+                    self.log(at, Reason::Undone, 0);
+                    self.retype = Some(at);
+                    return Some(Action::Undo {
+                        backspaces: u.backspaces,
+                        set_layout: u.from,
+                        keys: u.keys,
+                        text: u.text,
+                    });
+                }
+                self.generation = self.generation.next();
+                self.buf.pop();
+                if self.buf.is_empty() {
+                    self.poisoned = false;
+                }
+                None
+            }
+            scan::SPACE | scan::TAB | scan::ENTER => {
+                let key = TypedKey {
+                    pos,
+                    shift: mods.shift,
+                    caps: mods.caps,
+                };
+                let out = self.try_correct(key, true, at, field);
+                self.reset_word();
+                if out.is_none() {
+                    self.human_action();
+                }
+                out
+            }
+            s if is_printable_scan(s) => {
+                let key = TypedKey {
+                    pos,
+                    shift: mods.shift,
+                    caps: mods.caps,
+                };
+                let typed = self
+                    .layout
+                    .as_ref()
+                    .and_then(|l| self.catalog.translate(l, pos, mods));
+                // Знак препинания сразу после слова — тоже повод проверить слово (FR-01). Клавиша
+                // считается знаком, если даёт его хотя бы в одной включённой раскладке: русская
+                // точка в EN выглядит как «/», а вопросительный знак — как «&».
+                let is_sign = |t: Option<String>| {
+                    t.is_some_and(|t| {
+                        let mut cs = t.chars();
+                        matches!((cs.next(), cs.next()), (Some(c), None) if TRIGGER_PUNCTUATION.contains(&c))
+                    })
+                };
+                // Если в текущей раскладке клавиша — буква, человек, скорее всего, продолжает слово
+                // («шею» не превращаем в `it.` на полпути): решаем на пробеле.
+                let letter_now = typed
+                    .as_deref()
+                    .is_some_and(|t| t.chars().any(char::is_alphabetic));
+                let is_trigger = !self.buf.is_empty()
+                    && !letter_now
+                    && (is_sign(typed.clone())
+                        || self
+                            .config
+                            .layouts
+                            .iter()
+                            .any(|l| is_sign(self.catalog.translate(l, pos, mods))));
+                let out = if is_trigger {
+                    self.try_correct(key, false, at, field)
+                } else {
+                    None
+                };
+                if out.is_none() {
+                    self.undo = None;
+                    self.generation = self.generation.next();
+                    if self.layout.is_some() && typed.is_none() {
+                        self.poisoned = true;
+                    }
+                }
+                // Слово продолжается: после исправления в поле стоят те же клавиши в новой раскладке.
+                self.buf.push(key);
+                out
+            }
+            _ => {
+                self.reset_word();
+                self.human_action();
+                None
+            }
+        }
+    }
+
+    /// Проверить накопленное слово перед клавишей `key`. `is_separator`: пробел, Tab или Enter
+    /// (иначе — знак препинания; тогда пропуски в диагностику не пишутся, слово ещё не закончено).
+    fn try_correct(
+        &mut self,
+        key: TypedKey,
+        is_separator: bool,
+        at: Millis,
+        field: Option<&FieldInfo>,
+    ) -> Option<Action> {
+        let keys = self.buf.len();
+        if keys == 0 {
+            return None;
+        }
+        if self.retype.is_some() {
+            // Клавиша дошла до ядра раньше `RetypeDone`: второе действие подряд не выдаём.
+            if is_separator {
+                self.log(at, Reason::RetypePending, keys);
+            }
+            return None;
+        }
+        let window = Self::window_key(field);
+        let (cur_text, target, reason, app) = match self.evaluate(field) {
+            Ok(x) => x,
+            Err(r) => {
+                if is_separator {
+                    self.log(at, r, keys);
+                    self.note_kept_word(field, &window);
+                }
+                return None;
+            }
+        };
+        let from = self.layout.clone()?;
+        // Что стояло бы после слова без нас и что будет стоять теперь.
+        let (after_text, old_sep, new_sep) = if is_separator {
+            let s = match key.pos.scan {
+                scan::SPACE => " ",
+                scan::TAB => "\t",
+                _ => "",
+            };
+            (None, s.to_string(), s.to_string())
+        } else {
+            let old = self.catalog.translate(&from, key.pos, key.mods())?;
+            let new = self
+                .catalog
+                .translate(&target.layout, key.pos, key.mods())?;
+            // В новой раскладке эта клавиша — буква: слово ещё не закончено (`cgfcb,` → «спасиб»),
+            // решать рано. Вернёмся к нему на следующем разделителе.
+            if new.chars().any(char::is_alphabetic) {
+                return None;
+            }
+            (Some(new.clone()), old, new)
+        };
+        self.log(at, reason, keys);
+        // Язык окна определяют только однозначные слова: исправление, выбранное по самому
+        // предпочтению, его не подкрепляет.
+        let noted = match (&target.lang, reason) {
+            (Some(lang), Reason::CorrectedByDictionary | Reason::CorrectedByNgram) => {
+                self.note_language(&window, lang.clone());
+                Some(window)
+            }
+            _ => None,
+        };
+        // Отмена доступна, только если после слова стоит печатный символ (не Enter).
+        let word_keys = self.buf.clone();
+        self.undo = (!old_sep.is_empty()).then(|| UndoLog {
+            backspaces: target.text.chars().count() + new_sep.chars().count(),
+            keys: word_keys.iter().copied().chain([key]).collect(),
+            text: format!("{cur_text}{old_sep}"),
+            from,
+            word: core_of(&cur_text).to_lowercase(),
+            app,
+            at,
+            noted,
+        });
+        self.generation = self.generation.next();
+        self.set_layout(target.layout.clone());
+        self.retype = Some(at);
+        Some(Action::Correct {
+            backspaces: cur_text.chars().count(),
+            set_layout: target.layout,
+            keys: word_keys,
+            after: key,
+            text: target.text,
+            after_text,
+        })
+    }
+
+    /// Слово оставлено как есть: если оно — слово языка текущей раскладки, это тоже свидетельство
+    /// о языке окна. В пароле и при отключённой автоматике ничего не запоминаем.
+    fn note_kept_word(&mut self, field: Option<&FieldInfo>, key: &WindowKey) {
+        if !self.config.enabled || self.poisoned || field.is_none_or(|f| f.is_password) {
+            return;
+        }
+        let Some(layout) = self.layout.clone() else {
+            return;
+        };
+        let (Some(lang), Some(text)) = (self.catalog.language(&layout), self.render(&layout))
+        else {
+            return;
+        };
+        if self.classifier.is_word(&lang, &text) {
+            self.note_language(key, lang);
+        }
+    }
+
+    /// Решение по накопленному слову: `Ok((что набрано, во что исправить, причина, приложение))`
+    /// или причина пропуска.
+    fn evaluate(
+        &self,
+        field: Option<&FieldInfo>,
+    ) -> Result<(String, Candidate, Reason, String), Reason> {
+        if !self.config.enabled {
+            return Err(Reason::Disabled);
+        }
+        if self.config.paused {
+            return Err(Reason::Paused);
+        }
+        let layout = self.layout.clone().ok_or(Reason::NoLayoutInfo)?;
+        let app = match field {
+            Some(f) => {
+                if f.is_password {
+                    return Err(Reason::PasswordField);
+                }
+                if f.is_read_only {
+                    return Err(Reason::ReadOnlyField);
+                }
+                if f.ime_composing {
+                    return Err(Reason::ImeComposing);
+                }
+                if f.elevated {
+                    return Err(Reason::ElevatedWindow);
+                }
+                let a = f.app.to_lowercase();
+                if self
+                    .config
+                    .excluded_apps
+                    .iter()
+                    .any(|x| x.to_lowercase() == a)
+                {
+                    return Err(Reason::ExcludedApp);
+                }
+                a
+            }
+            None => {
+                if !self.config.allow_unknown_field {
+                    return Err(Reason::UnknownField);
+                }
+                String::new()
+            }
+        };
+        if self.poisoned {
+            return Err(Reason::DeadKey);
+        }
+        if self.manual_lock && !self.config.fix_obvious_when_locked {
+            return Err(Reason::ManualLayout);
+        }
+        let strict_app = self
+            .config
+            .strict_apps
+            .iter()
+            .any(|x| x.to_lowercase() == app);
+        let strict = strict_app || self.manual_lock;
+
+        let cur_text = self.render(&layout).ok_or(Reason::DeadKey)?;
+        let mut others: Vec<&LayoutId> = self
+            .config
+            .layouts
+            .iter()
+            .filter(|l| **l != layout)
+            .collect();
+        let key = Self::window_key(field);
+        others.sort_by_key(|l| self.preference(l, &key));
+        let cands: Vec<Candidate> = others
+            .into_iter()
+            .filter_map(|l| {
+                Some(Candidate {
+                    layout: l.clone(),
+                    lang: self.catalog.language(l),
+                    text: self.render(l)?,
+                })
+            })
+            .collect();
+        let cur = Candidate {
+            lang: self.catalog.language(&layout),
+            layout,
+            text: cur_text.clone(),
+        };
+        let word_key = core_of(&cur_text).to_lowercase();
+        if self.remembered.contains(&(app.clone(), word_key)) {
+            return Err(Reason::RememberedByUser);
+        }
+        match self.classifier.decide(&cur, &cands, strict) {
+            Verdict::Keep(r) => Err(r),
+            Verdict::Switch { candidate, reason } => {
+                Ok((cur_text, cands[candidate].clone(), reason, app))
+            }
+        }
+    }
+
+    /// Слово буфера в указанной раскладке; `None`, если какая-то клавиша не даёт символ.
+    fn render(&self, layout: &LayoutId) -> Option<String> {
+        let mut s = String::new();
+        for k in &self.buf {
+            s.push_str(&self.catalog.translate(layout, k.pos, k.mods())?);
+        }
+        Some(s)
+    }
+}
