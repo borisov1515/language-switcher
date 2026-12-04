@@ -59,19 +59,20 @@ impl NgramModel {
         let body = data.strip_prefix(b"LSNG1")?;
         let n = u32::from_le_bytes(body.get(..4)?.try_into().ok()?) as usize;
         let body = &body[4..];
-        if body.len() != n * 16 {
+        let (records, rest) = body.as_chunks::<16>();
+        if records.len() != n || !rest.is_empty() {
             return None;
         }
         let mut m = NgramModel::default();
         let mut alphabet = std::collections::HashSet::new();
-        for rec in body.chunks_exact(16) {
+        for rec in records {
+            let word = |i: usize| [rec[i], rec[i + 1], rec[i + 2], rec[i + 3]];
             let mut k = [PAD; 3];
             for (i, c) in k.iter_mut().enumerate() {
-                let v = u32::from_le_bytes(rec[i * 4..i * 4 + 4].try_into().ok()?);
-                *c = char::from_u32(v)?;
+                *c = char::from_u32(u32::from_le_bytes(word(i * 4)))?;
                 alphabet.insert(*c);
             }
-            let w = f32::from_le_bytes(rec[12..16].try_into().ok()?) as f64;
+            let w = f32::from_le_bytes(word(12)) as f64;
             m.tri.insert(k, w);
             *m.ctx.entry([k[0], k[1]]).or_insert(0.0) += w;
         }
