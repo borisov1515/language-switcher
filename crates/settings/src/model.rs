@@ -1,0 +1,249 @@
+//! Файл настроек. Хранятся только выбор человека и имена программ: ни текста, ни нажатых
+//! клавиш (NFR-06).
+
+use crate::apps;
+use crate::hotkey::{Hotkey, Key};
+use crate::layouts::SavedLayout;
+use serde::{Deserialize, Deserializer, Serialize};
+
+pub const SETTINGS_VERSION: u32 = 1;
+
+/// Действия, которые можно повесить на горячую клавишу.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HotkeyAction {
+    /// Включить или выключить автоматику.
+    TogglePause,
+    /// Отменить последнее исправление (ADR-010).
+    Undo,
+    /// Исправить слово у каретки принудительно.
+    ForceFix,
+}
+
+impl HotkeyAction {
+    pub const ALL: [HotkeyAction; 3] = [
+        HotkeyAction::TogglePause,
+        HotkeyAction::Undo,
+        HotkeyAction::ForceFix,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            HotkeyAction::TogglePause => "Пауза автоматики",
+            HotkeyAction::Undo => "Отменить исправление",
+            HotkeyAction::ForceFix => "Исправить принудительно",
+        }
+    }
+}
+
+/// Лишняя или испорченная запись в файле не должна ломать остальные настройки: непонятная
+/// клавиша читается как «не назначена», о чём предупреждает `Settings::warnings`.
+fn lenient_hotkey<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Hotkey>, D::Error> {
+    let raw = Option::<String>::deserialize(d)?;
+    Ok(raw.and_then(|s| Hotkey::parse(&s).ok()))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Hotkeys {
+    #[serde(deserialize_with = "lenient_hotkey")]
+    pub toggle_pause: Option<Hotkey>,
+    #[serde(deserialize_with = "lenient_hotkey")]
+    pub undo: Option<Hotkey>,
+    #[serde(deserialize_with = "lenient_hotkey")]
+    pub force_fix: Option<Hotkey>,
+}
+
+impl Default for Hotkeys {
+    /// Отмена — Pause (ADR-010). Остальные сочетания редкие, чтобы не отнимать у программ
+    /// привычные.
+    fn default() -> Self {
+        let ctrl_alt_shift = |c| Hotkey {
+            ctrl: true,
+            alt: true,
+            shift: true,
+            win: false,
+            key: Key::Letter(c),
+        };
+        Hotkeys {
+            toggle_pause: Some(ctrl_alt_shift('P')),
+            undo: Some(Hotkey::new(Key::Pause)),
+            force_fix: Some(ctrl_alt_shift('F')),
+        }
+    }
+}
+
+impl Hotkeys {
+    pub fn get(&self, action: HotkeyAction) -> Option<Hotkey> {
+        match action {
+            HotkeyAction::TogglePause => self.toggle_pause,
+            HotkeyAction::Undo => self.undo,
+            HotkeyAction::ForceFix => self.force_fix,
+        }
+    }
+
+    pub fn set(&mut self, action: HotkeyAction, hk: Option<Hotkey>) {
+        match action {
+            HotkeyAction::TogglePause => self.toggle_pause = hk,
+            HotkeyAction::Undo => self.undo = hk,
+            HotkeyAction::ForceFix => self.force_fix = hk,
+        }
+    }
+
+    /// Какое действие уже занимает сочетание (кроме `except`).
+    pub fn owner_of(&self, hk: Hotkey, except: HotkeyAction) -> Option<HotkeyAction> {
+        HotkeyAction::ALL
+            .into_iter()
+            .find(|a| *a != except && self.get(*a) == Some(hk))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub version: u32,
+    /// Раскладки: порядок — приоритет, `enabled` — участвует в автоматике.
+    pub layouts: Vec<SavedLayout>,
+    /// Функция 1: исправлять слова, набранные не в той раскладке.
+    pub fix_typing: bool,
+    /// Функция 2: включать язык чата до первой буквы.
+    pub chat_language: bool,
+    /// Backspace сразу после исправления отменяет его (ADR-010).
+    pub undo_with_backspace: bool,
+    /// Исправлять очевидное, даже если человек выбрал раскладку вручную (ADR-009).
+    pub fix_obvious_when_locked: bool,
+    pub paused: bool,
+    pub hide_badge: bool,
+    pub autostart: bool,
+    pub hotkeys: Hotkeys,
+    /// Программы без автоматики: имя файла без «.exe», строчными.
+    pub excluded_apps: Vec<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            version: SETTINGS_VERSION,
+            layouts: Vec::new(),
+            fix_typing: true,
+            chat_language: true,
+            undo_with_backspace: true,
+            fix_obvious_when_locked: false,
+            paused: false,
+            hide_badge: false,
+            autostart: false,
+            hotkeys: Hotkeys::default(),
+            excluded_apps: Vec::new(),
+        }
+    }
+}
+
+impl Settings {
+    /// Разобрать файл. Неизвестные поля игнорируются, отсутствующие берутся по умолчанию.
+    pub fn from_json(text: &str) -> Result<Settings, String> {
+        let mut s: Settings = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        if s.version > SETTINGS_VERSION {
+            return Err(format!(
+                "файл настроек новее программы (версия {}, умею {SETTINGS_VERSION})",
+                s.version
+            ));
+        }
+        s.normalize();
+        Ok(s)
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).expect("настройки всегда сериализуются") + "\n"
+    }
+
+    /// Привести к каноническому виду и убрать противоречия.
+    pub fn normalize(&mut self) {
+        self.version = SETTINGS_VERSION;
+        self.excluded_apps = apps::canonical(&self.excluded_apps);
+        // Одно сочетание на два действия: оставляем у первого по списку.
+        for (i, a) in HotkeyAction::ALL.iter().enumerate() {
+            if let Some(hk) = self.hotkeys.get(*a) {
+                if HotkeyAction::ALL[..i]
+                    .iter()
+                    .any(|b| self.hotkeys.get(*b) == Some(hk))
+                {
+                    self.hotkeys.set(*a, None);
+                }
+            }
+        }
+        let mut seen = Vec::new();
+        self.layouts.retain(|l| {
+            let dup = seen.contains(&l.key);
+            seen.push(l.key.clone());
+            !dup
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_roundtrip_through_json() {
+        let s = Settings::default();
+        assert_eq!(Settings::from_json(&s.to_json()).unwrap(), s);
+    }
+
+    #[test]
+    fn default_hotkeys_are_valid_and_distinct() {
+        let h = Hotkeys::default();
+        let all: Vec<_> = HotkeyAction::ALL
+            .iter()
+            .map(|a| h.get(*a).unwrap())
+            .collect();
+        for hk in &all {
+            hk.validate().unwrap();
+        }
+        for (i, a) in all.iter().enumerate() {
+            assert!(!all[i + 1..].contains(a));
+        }
+        assert_eq!(h.undo.unwrap().to_string(), "Pause");
+    }
+
+    #[test]
+    fn missing_fields_take_defaults_and_unknown_are_ignored() {
+        let s = Settings::from_json(r#"{"hide_badge": true, "future_option": 5}"#).unwrap();
+        assert!(s.hide_badge && s.fix_typing && s.chat_language);
+        assert_eq!(s.hotkeys, Hotkeys::default());
+    }
+
+    #[test]
+    fn broken_hotkey_does_not_lose_other_settings() {
+        let s = Settings::from_json(
+            r#"{"paused": true, "hotkeys": {"undo": "Ctrl+", "toggle_pause": "Ctrl+Alt+F9"}}"#,
+        )
+        .unwrap();
+        assert!(s.paused);
+        assert_eq!(s.hotkeys.undo, None);
+        assert_eq!(s.hotkeys.toggle_pause, Hotkey::parse("Ctrl+Alt+F9").ok());
+        assert_eq!(s.hotkeys.force_fix, Hotkeys::default().force_fix);
+    }
+
+    #[test]
+    fn duplicated_hotkey_is_dropped_from_the_later_action() {
+        let s = Settings::from_json(
+            r#"{"hotkeys": {"toggle_pause": "Ctrl+Alt+F9", "undo": "Ctrl+Alt+F9"}}"#,
+        )
+        .unwrap();
+        assert!(s.hotkeys.toggle_pause.is_some());
+        assert_eq!(s.hotkeys.undo, None);
+    }
+
+    #[test]
+    fn newer_file_is_refused_not_overwritten() {
+        assert!(Settings::from_json(r#"{"version": 99}"#).is_err());
+        assert!(Settings::from_json("не json").is_err());
+    }
+
+    #[test]
+    fn app_list_is_normalized_on_load() {
+        let s = Settings::from_json(r#"{"excluded_apps": ["Zoom.exe", "zoom", "", "A"]}"#).unwrap();
+        assert_eq!(s.excluded_apps, ["a", "zoom"]);
+    }
+}
