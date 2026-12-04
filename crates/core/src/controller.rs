@@ -30,6 +30,9 @@ pub struct Config {
     pub allow_unknown_field: bool,
     /// Через сколько мс отмена перестаёт быть доступной.
     pub undo_ttl_ms: Millis,
+    /// Сколько мс ждать `InputEvent::RetypeDone`. Если исполнитель так и не сообщил о конце
+    /// перенабора, запрет на новые действия снимается сам, иначе автоматика молча выключилась бы.
+    pub retype_timeout_ms: Millis,
 }
 
 impl Config {
@@ -43,6 +46,7 @@ impl Config {
             fix_obvious_when_locked: false,
             allow_unknown_field: false,
             undo_ttl_ms: 10_000,
+            retype_timeout_ms: 1_000,
         }
     }
 }
@@ -56,7 +60,7 @@ pub struct TypedKey {
 }
 
 impl TypedKey {
-    fn mods(self) -> Modifiers {
+    pub fn mods(self) -> Modifiers {
         Modifiers {
             shift: self.shift,
             caps: self.caps,
@@ -65,33 +69,36 @@ impl TypedKey {
     }
 }
 
-/// Что отправить после исправленного слова вместо задержанной клавиши-разделителя.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum After {
-    /// Пробел, Tab или Enter — отправляется как нажатие клавиши.
-    Key(TypedKey),
-    /// Знак препинания — символ этой же клавиши уже в новой раскладке (может оказаться буквой:
-    /// `cgfcb,` → «спасиб»), отправляется как текст.
-    Text(String),
-}
-
-/// Что должен сделать исполнитель ввода.
+/// Что должен сделать исполнитель ввода. Способ выбран опытами M2: стереть свои нажатия,
+/// запросить раскладку у окна с фокусом и дождаться подтверждения, затем нажать те же клавиши
+/// скан-кодами (символы выберет раскладка программы), и сообщить `InputEvent::RetypeDone`.
+/// Подряд два действия ядро не выдаёт: следующее возможно только после `RetypeDone`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
-    /// Задержать нажатую клавишу, стереть `backspaces` символов, напечатать `text`, затем
-    /// отправить `after` и включить раскладку `set_layout`.
+    /// Задержать нажатую клавишу, стереть `backspaces` символов, включить `set_layout`, нажать
+    /// заново `keys` (клавиши слова) и затем `after` (задержанную клавишу: пробел, Tab, Enter
+    /// или знак препинания — в новой раскладке она даёт нужный знак).
     Correct {
         backspaces: usize,
-        text: String,
-        after: After,
         set_layout: LayoutId,
+        keys: Vec<TypedKey>,
+        after: TypedKey,
+        /// Что `keys` дадут в новой раскладке. Для диагностики в памяти и запасного пути
+        /// (подача символами), на диск не пишется.
+        text: String,
+        /// Что даст `after` в новой раскладке, если это знак препинания; для пробела, Tab и
+        /// Enter — `None`.
+        after_text: Option<String>,
     },
     /// Поглотить нажатый Backspace; стереть `backspaces` символов (исправленное слово и
-    /// разделитель), напечатать `text` (исходное слово и разделитель), включить `set_layout`.
+    /// разделитель), включить исходную раскладку `set_layout` и нажать заново `keys` (исходные
+    /// клавиши слова и разделитель).
     Undo {
         backspaces: usize,
-        text: String,
         set_layout: LayoutId,
+        keys: Vec<TypedKey>,
+        /// Что `keys` дадут в исходной раскладке: исходное слово и разделитель.
+        text: String,
     },
 }
 
@@ -101,6 +108,8 @@ const TRIGGER_PUNCTUATION: &[char] = &['.', ',', '!', '?', ';', ':', ')'];
 #[derive(Debug, Clone)]
 struct UndoLog {
     backspaces: usize,
+    /// Исходные клавиши слова и разделитель.
+    keys: Vec<TypedKey>,
     text: String,
     from: LayoutId,
     word: String,
@@ -132,6 +141,8 @@ pub struct Controller<C: LayoutCatalog> {
     manual_lock: bool,
     generation: Generation,
     undo: Option<UndoLog>,
+    /// Исполнитель выполняет перенабор с этого момента; до `RetypeDone` новых действий нет.
+    retype: Option<Millis>,
     remembered: HashSet<(String, String)>,
     diag: DiagLog,
 }
@@ -149,6 +160,7 @@ impl<C: LayoutCatalog> Controller<C> {
             manual_lock: false,
             generation: Generation::default(),
             undo: None,
+            retype: None,
             remembered: HashSet::new(),
             diag: DiagLog::new(256),
         }
@@ -158,9 +170,15 @@ impl<C: LayoutCatalog> Controller<C> {
         self.generation
     }
 
-    /// Ответ по запросу контекста годится, только если поколение не изменилось и слово пусто.
+    /// Ответ по запросу контекста годится, только если поколение не изменилось, слово пусто и
+    /// исполнитель не занят перенабором (вторая смена раскладки подряд ломает слово).
     pub fn accepts_context_answer(&self, g: Generation) -> bool {
-        g == self.generation && self.buf.is_empty() && !self.manual_lock
+        g == self.generation && self.buf.is_empty() && !self.manual_lock && self.retype.is_none()
+    }
+
+    /// Исполнитель ещё не сообщил о конце перенабора.
+    pub fn retype_pending(&self) -> bool {
+        self.retype.is_some()
     }
 
     pub fn buffer_len(&self) -> usize {
@@ -264,7 +282,23 @@ impl<C: LayoutCatalog> Controller<C> {
 
     /// Обработать событие. `field` — сведения о поле в фокусе (платформа держит их в кэше).
     pub fn handle(&mut self, ev: InputEvent, field: Option<&FieldInfo>) -> Option<Action> {
+        if let Some(since) = self.retype {
+            if ev.at().saturating_sub(since) > self.config.retype_timeout_ms {
+                self.retype = None;
+            }
+        }
         match ev {
+            InputEvent::RetypeDone { completed, .. } => {
+                self.retype = None;
+                if !completed {
+                    // В поле неизвестно что: отменять нечего, язык слова в память окна не идёт.
+                    if let Some(key) = self.undo.take().and_then(|u| u.noted) {
+                        self.forget_last_language(&key);
+                    }
+                    self.reset_word();
+                }
+                None
+            }
             InputEvent::KeyDown {
                 injected_by_us: true,
                 ..
@@ -336,6 +370,11 @@ impl<C: LayoutCatalog> Controller<C> {
 
         match pos.scan {
             scan::BACKSPACE => {
+                if self.retype.is_some() && self.undo.take().is_some() {
+                    // Платформа должна была задержать клавишу до конца перенабора. Раз она дошла,
+                    // состояние поля неизвестно: отмену не выдаём.
+                    self.log(at, Reason::RetypePending, 0);
+                }
                 if let Some(u) = self.undo.take() {
                     // Отмена: Backspace сразу после исправления.
                     self.remembered.insert((u.app.clone(), u.word.clone()));
@@ -347,10 +386,12 @@ impl<C: LayoutCatalog> Controller<C> {
                     self.manual_lock = false;
                     self.reset_word();
                     self.log(at, Reason::Undone, 0);
+                    self.retype = Some(at);
                     return Some(Action::Undo {
                         backspaces: u.backspaces,
-                        text: u.text,
                         set_layout: u.from,
+                        keys: u.keys,
+                        text: u.text,
                     });
                 }
                 self.generation = self.generation.next();
@@ -442,6 +483,13 @@ impl<C: LayoutCatalog> Controller<C> {
         if keys == 0 {
             return None;
         }
+        if self.retype.is_some() {
+            // Клавиша дошла до ядра раньше `RetypeDone`: второе действие подряд не выдаём.
+            if is_separator {
+                self.log(at, Reason::RetypePending, keys);
+            }
+            return None;
+        }
         let window = Self::window_key(field);
         let (cur_text, target, reason, app) = match self.evaluate(field) {
             Ok(x) => x,
@@ -455,13 +503,13 @@ impl<C: LayoutCatalog> Controller<C> {
         };
         let from = self.layout.clone()?;
         // Что стояло бы после слова без нас и что будет стоять теперь.
-        let (after, old_sep, new_sep) = if is_separator {
+        let (after_text, old_sep, new_sep) = if is_separator {
             let s = match key.pos.scan {
                 scan::SPACE => " ",
                 scan::TAB => "\t",
                 _ => "",
             };
-            (After::Key(key), s.to_string(), s.to_string())
+            (None, s.to_string(), s.to_string())
         } else {
             let old = self.catalog.translate(&from, key.pos, key.mods())?;
             let new = self
@@ -472,7 +520,7 @@ impl<C: LayoutCatalog> Controller<C> {
             if new.chars().any(char::is_alphabetic) {
                 return None;
             }
-            (After::Text(new.clone()), old, new)
+            (Some(new.clone()), old, new)
         };
         self.log(at, reason, keys);
         // Язык окна определяют только однозначные слова: исправление, выбранное по самому
@@ -485,8 +533,10 @@ impl<C: LayoutCatalog> Controller<C> {
             _ => None,
         };
         // Отмена доступна, только если после слова стоит печатный символ (не Enter).
+        let word_keys = self.buf.clone();
         self.undo = (!old_sep.is_empty()).then(|| UndoLog {
             backspaces: target.text.chars().count() + new_sep.chars().count(),
+            keys: word_keys.iter().copied().chain([key]).collect(),
             text: format!("{cur_text}{old_sep}"),
             from,
             word: core_of(&cur_text).to_lowercase(),
@@ -496,11 +546,14 @@ impl<C: LayoutCatalog> Controller<C> {
         });
         self.generation = self.generation.next();
         self.set_layout(target.layout.clone());
+        self.retype = Some(at);
         Some(Action::Correct {
             backspaces: cur_text.chars().count(),
-            text: target.text,
-            after,
             set_layout: target.layout,
+            keys: word_keys,
+            after: key,
+            text: target.text,
+            after_text,
         })
     }
 

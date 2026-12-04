@@ -1,6 +1,9 @@
 //! Первые сценарии L1. Каждый — один человеческий сценарий, ожидание читается по полю ввода.
 
 use ls_sim::ls_core::controller::Action;
+use ls_sim::ls_core::diag::Reason;
+use ls_sim::ls_core::layouts::{scan, BuiltinLayouts};
+use ls_sim::ls_core::types::{InputEvent, KeyPos, LayoutId, Modifiers};
 use ls_sim::Sim;
 use std::sync::Arc;
 
@@ -190,7 +193,6 @@ fn mouse_click_mid_word_cancels_correction() {
 
 #[test]
 fn chord_resets_word() {
-    use ls_sim::ls_core::types::{KeyPos, Modifiers};
     let mut s = sim("en");
     s.type_as("ghb", "en");
     s.press(
@@ -275,7 +277,6 @@ fn diagnostics_have_reasons_and_no_text() {
 #[test]
 fn random_events_never_panic_and_never_overerase() {
     use ls_sim::ls_core::layouts::printable_scans;
-    use ls_sim::ls_core::types::{KeyPos, Modifiers};
     let scans: Vec<u16> = printable_scans().chain([0x39, 0x0E, 0x1C, 0x0F]).collect();
     let mut state: u64 = 12345;
     let mut rnd = move || {
@@ -312,4 +313,167 @@ fn random_events_never_panic_and_never_overerase() {
             s.doc.clear();
         }
     }
+}
+
+/// Клавиши раскладки `meant` поданы ядру напрямую, мимо «исполнителя»: так ведёт себя платформа,
+/// которая не задержала ввод на время перенабора. Возвращает действия ядра.
+fn leak(s: &mut Sim, text: &str, meant: &str) -> Vec<Action> {
+    let meant = LayoutId(meant.to_string());
+    let mut out = Vec::new();
+    for ch in text.chars() {
+        let (pos, mods) = match ch {
+            ' ' => (
+                KeyPos {
+                    scan: scan::SPACE,
+                    extended: false,
+                },
+                Modifiers::default(),
+            ),
+            c => BuiltinLayouts::reverse(&meant, c).unwrap(),
+        };
+        s.now += 60;
+        let ev = InputEvent::KeyDown {
+            pos,
+            mods,
+            at: s.now,
+            injected_by_us: false,
+        };
+        out.extend(s.ctl.handle(ev, s.field.as_ref()));
+    }
+    out
+}
+
+#[test]
+fn retype_action_carries_original_keys_and_target_layout() {
+    let mut s = sim("en");
+    s.type_as("привет ", "ru");
+    let Some(Action::Correct {
+        backspaces,
+        set_layout,
+        keys,
+        after,
+        text,
+        after_text,
+    }) = s.actions.last()
+    else {
+        panic!("нет исправления");
+    };
+    assert_eq!(*backspaces, 6);
+    assert_eq!(set_layout.0, "ru");
+    assert_eq!(keys.len(), 6);
+    assert_eq!(after.pos.scan, scan::SPACE);
+    assert_eq!(text, "привет");
+    assert_eq!(*after_text, None);
+    // Знак препинания: та же клавиша, в новой раскладке она даёт запятую.
+    let mut s = sim("en");
+    s.type_as("привет,", "ru");
+    let Some(Action::Correct { after_text, .. }) = s.actions.last() else {
+        panic!("нет исправления");
+    };
+    assert_eq!(after_text.as_deref(), Some(","));
+}
+
+#[test]
+fn retype_undo_carries_original_keys_and_layout() {
+    let mut s = sim("en");
+    s.type_as("привет ", "ru");
+    s.backspace();
+    let Some(Action::Undo {
+        backspaces,
+        set_layout,
+        keys,
+        text,
+    }) = s.actions.last()
+    else {
+        panic!("нет отмены");
+    };
+    assert_eq!(*backspaces, 7);
+    assert_eq!(set_layout.0, "en");
+    assert_eq!(keys.len(), 7);
+    assert_eq!(text, "ghbdtn ");
+}
+
+#[test]
+fn retype_no_second_action_before_retype_done() {
+    let mut s = sim("en");
+    s.hold_retype = true;
+    s.type_as("привет ", "ru");
+    assert_eq!(s.actions.len(), 1);
+    assert!(s.ctl.retype_pending());
+    // Платформа не задержала клавиши: слово, которое иначе было бы исправлено, не трогаем.
+    assert!(leak(&mut s, "hello ", "en").is_empty());
+    assert_eq!(s.ctl.diag().last().unwrap().reason, Reason::RetypePending);
+    // После RetypeDone исправления снова идут.
+    s.release_retype();
+    assert!(!s.ctl.retype_pending());
+    assert_eq!(leak(&mut s, "hello ", "en").len(), 1);
+}
+
+#[test]
+fn retype_no_undo_before_retype_done() {
+    let mut s = sim("en");
+    s.hold_retype = true;
+    s.type_as("привет ", "ru");
+    s.now += 60;
+    let bs = InputEvent::KeyDown {
+        pos: KeyPos {
+            scan: scan::BACKSPACE,
+            extended: false,
+        },
+        mods: Modifiers::default(),
+        at: s.now,
+        injected_by_us: false,
+    };
+    assert_eq!(s.ctl.handle(bs.clone(), s.field.as_ref()), None);
+    // Отмена для этого исправления больше недоступна и после конца перенабора.
+    s.release_retype();
+    assert_eq!(s.ctl.handle(bs, s.field.as_ref()), None);
+}
+
+#[test]
+fn retype_context_answer_waits_for_retype_done() {
+    let mut s = sim("en");
+    s.hold_retype = true;
+    s.type_as("привет ", "ru");
+    let g = s.ctl.generation();
+    assert!(!s.ctl.accepts_context_answer(g));
+    s.release_retype();
+    assert!(s.ctl.accepts_context_answer(g));
+}
+
+#[test]
+fn retype_guard_expires_if_done_never_comes() {
+    let mut s = sim("en");
+    s.hold_retype = true;
+    s.type_as("привет ", "ru");
+    s.now += s.ctl.config.retype_timeout_ms + 1;
+    assert_eq!(leak(&mut s, "hello ", "en").len(), 1);
+}
+
+#[test]
+fn retype_failed_drops_undo() {
+    let mut s = sim("en");
+    s.hold_retype = true;
+    s.type_as("привет ", "ru");
+    assert_eq!(s.ctl.window_languages(s.field.as_ref()), ["ru"]);
+    s.now += 20;
+    let failed = InputEvent::RetypeDone {
+        completed: false,
+        at: s.now,
+    };
+    assert_eq!(s.ctl.handle(failed, s.field.as_ref()), None);
+    assert!(!s.ctl.retype_pending());
+    // Слово в память окна не идёт, Backspace — обычная клавиша.
+    assert!(s.ctl.window_languages(s.field.as_ref()).is_empty());
+    s.now += 60;
+    let bs = InputEvent::KeyDown {
+        pos: KeyPos {
+            scan: scan::BACKSPACE,
+            extended: false,
+        },
+        mods: Modifiers::default(),
+        at: s.now,
+        injected_by_us: false,
+    };
+    assert_eq!(s.ctl.handle(bs, s.field.as_ref()), None);
 }
