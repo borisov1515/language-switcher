@@ -1,0 +1,238 @@
+// Окно настроек. Всё решает программа (Rust); здесь только показ и передача команд.
+(() => {
+  "use strict";
+
+  const tauri = window.__TAURI__;
+  const invoke = (cmd, args) => tauri.core.invoke(cmd, args || {});
+  const root = document.getElementById("app");
+  const toast = document.getElementById("toast");
+
+  let state = null;
+  let capturing = null; // действие горячей клавиши, для которого ждём сочетание
+  let picker = null; // список запущенных программ, если открыт
+  let toastTimer = 0;
+
+  // ---------- помощники ----------
+  function h(tag, attrs, ...children) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === false || v == null) continue;
+      if (k === "class") el.className = v;
+      else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+      else if (k === "checked" || k === "disabled" || k === "value") el[k] = v;
+      else el.setAttribute(k, v === true ? "" : v);
+    }
+    for (const c of children.flat()) {
+      if (c == null || c === false) continue;
+      el.append(c.nodeType ? c : document.createTextNode(String(c)));
+    }
+    return el;
+  }
+
+  function showError(message) {
+    toast.textContent = String(message);
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toast.hidden = true; }, 6000);
+  }
+
+  // Вызвать команду программы; ответ — новое состояние.
+  async function act(cmd, args) {
+    try {
+      state = await invoke(cmd, args);
+      render();
+    } catch (e) {
+      showError(e);
+      render();
+    }
+  }
+
+  function toggle(key, label, note, checked, onchange, disabled) {
+    const input = h("input", { type: "checkbox", role: "switch", "data-k": key, checked, disabled, onchange: (e) => onchange(e.target.checked) });
+    return h("label", { class: "row" },
+      h("span", { class: "grow" }, h("span", { class: "title" }, label), note ? h("span", { class: "note" }, note) : null),
+      h("span", { class: "switch" }, input, h("span", { class: "track" })));
+  }
+
+  // ---------- разделы ----------
+  function languagesCard() {
+    const rows = state.layouts.map((l, i) => {
+      const subtitle = [
+        l.has_dictionary ? null : "нет словаря: участвует только в выборе языка чата",
+      ].filter(Boolean).join(" · ");
+      return h("div", { class: "row" },
+        h("input", { type: "checkbox", class: "plain", "data-k": "layout:" + l.key, checked: l.enabled, "aria-label": "Участвует в автоматике: " + l.name,
+          onchange: (e) => act("set_layout_enabled", { key: l.key, enabled: e.target.checked }) }),
+        h("span", { class: "chip" + (l.enabled ? "" : " off") }, l.label),
+        h("span", { class: "grow" },
+          h("span", { class: "title" }, l.name, l.is_new ? h("span", { class: "tag" }, "новая") : null),
+          subtitle ? h("span", { class: "note" }, subtitle) : null),
+        h("span", { class: "rank", "aria-label": "Приоритет" }, l.priority ?? ""),
+        h("button", { class: "icon", "data-k": "up:" + l.key, title: "Выше", "aria-label": "Выше: " + l.name, disabled: i === 0,
+          onclick: () => act("move_layout", { key: l.key, delta: -1 }) }, "▲"),
+        h("button", { class: "icon", "data-k": "down:" + l.key, title: "Ниже", "aria-label": "Ниже: " + l.name, disabled: i === state.layouts.length - 1,
+          onclick: () => act("move_layout", { key: l.key, delta: 1 }) }, "▼"));
+    });
+    return h("section", { class: "card" },
+      h("h2", null, "Языки"),
+      h("p", { class: "lead small" },
+        "Список берётся из клавиатур Windows и обновляется сам. Отметьте языки для автоматики. ",
+        "Если слово подходит двум языкам (например, русскому и украинскому), выбирается язык по тексту в окне, ",
+        "а при равенстве — тот, что выше в списке."),
+      state.layouts.length ? rows : h("p", { class: "muted" }, "Система не сообщила ни одной клавиатуры."));
+  }
+
+  function behaviourCard() {
+    const set = (flag) => (value) => act("set_flag", { flag, value });
+    return h("section", { class: "card" },
+      h("h2", null, "Работа"),
+      toggle("flag:fix_typing", "Исправлять слова, набранные не в той раскладке", null, state.fix_typing, set("fix_typing")),
+      toggle("flag:chat_language", "Включать язык чата до первой буквы", null, state.chat_language, set("chat_language")),
+      toggle("flag:undo_with_backspace", "Backspace сразу после исправления отменяет его", null, state.undo_with_backspace, set("undo_with_backspace")),
+      toggle("flag:fix_obvious", "Исправлять очевидное, даже если раскладку выбрали вручную", "По умолчанию выбор человека сильнее автоматики",
+        state.fix_obvious_when_locked, set("fix_obvious_when_locked")),
+      toggle("flag:paused", "Пауза автоматики", "Плашка и список языков продолжают работать", state.paused, set("paused")));
+  }
+
+  function badgeCard() {
+    return h("section", { class: "card" },
+      h("h2", null, "Плашка раскладки"),
+      toggle("flag:hide_badge", "Скрыть плашку у указателя мыши", "Маленькая метка рядом с указателем показывает, какая раскладка включена на самом деле",
+        state.hide_badge, (value) => act("set_flag", { flag: "hide_badge", value })));
+  }
+
+  // Имя клавиши из события браузера в запись, понятную программе.
+  function keyName(code) {
+    let m;
+    if ((m = /^Key([A-Z])$/.exec(code))) return m[1];
+    if ((m = /^Digit(\d)$/.exec(code))) return m[1];
+    if (/^F\d{1,2}$/.test(code)) return code;
+    const map = { Pause: "Pause", ScrollLock: "ScrollLock", PrintScreen: "PrintScreen", Insert: "Insert", Delete: "Delete",
+      Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown", ArrowUp: "Up", ArrowDown: "Down",
+      ArrowLeft: "Left", ArrowRight: "Right", Space: "Space" };
+    return map[code] || null;
+  }
+
+  function onCaptureKey(e) {
+    if (!capturing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.code === "Escape") { stopCapture(); return; }
+    if (/^(Control|Shift|Alt|Meta)(Left|Right)$/.test(e.code)) return; // ждём основную клавишу
+    const key = keyName(e.code);
+    if (!key) { showError("Эту клавишу нельзя использовать в сочетании"); return; }
+    const parts = [];
+    if (e.ctrlKey) parts.push("Ctrl");
+    if (e.altKey) parts.push("Alt");
+    if (e.shiftKey) parts.push("Shift");
+    if (e.metaKey) parts.push("Win");
+    parts.push(key);
+    const action = capturing;
+    stopCapture();
+    act("set_hotkey", { action, text: parts.join("+") });
+  }
+
+  function startCapture(action) {
+    capturing = action;
+    window.addEventListener("keydown", onCaptureKey, true);
+    render();
+  }
+
+  function stopCapture() {
+    capturing = null;
+    window.removeEventListener("keydown", onCaptureKey, true);
+    render();
+  }
+
+  function hotkeysCard() {
+    const rows = state.hotkeys.map((k) => {
+      const isCapturing = capturing === k.action;
+      return h("div", { class: "row" },
+        h("span", { class: "grow" },
+          h("span", { class: "title" }, k.title),
+          k.problem ? h("span", { class: "problem" }, k.problem) : null,
+          k.wired ? null : h("span", { class: "note" }, "Сохраняется; начнёт работать после подключения исправления слов")),
+        h("button", { class: isCapturing ? "capturing" : "", "data-k": "hk:" + k.action, onclick: () => (isCapturing ? stopCapture() : startCapture(k.action)) },
+          isCapturing ? "Нажмите сочетание… (Esc — отмена)" : h("kbd", { class: "combo" + (k.value ? "" : " empty") }, k.value || "не назначено")),
+        h("button", { class: "icon", "data-k": "hkdef:" + k.action, title: "Вернуть по умолчанию", "aria-label": "По умолчанию: " + k.title, disabled: k.value === k.default,
+          onclick: () => act("set_hotkey", { action: k.action, text: k.default }) }, "↺"),
+        h("button", { class: "icon", "data-k": "hkoff:" + k.action, title: "Снять сочетание", "aria-label": "Снять: " + k.title, disabled: !k.value,
+          onclick: () => act("set_hotkey", { action: k.action, text: null }) }, "✕"));
+    });
+    return h("section", { class: "card" },
+      h("h2", null, "Горячие клавиши"),
+      h("p", { class: "lead small" }, "Нажмите на сочетание и введите новое. Одиночные буквы и цифры не подходят: они мешали бы набору."),
+      rows);
+  }
+
+  function autostartCard() {
+    const a = state.autostart;
+    const enabled = a.status === "enabled";
+    const blocked = a.status === "blocked_by_system";
+    const unavailable = a.status === "unavailable";
+    let note = "При входе в Windows программа запускается в фоне, без окна";
+    if (blocked) note = a.reason;
+    if (unavailable) note = a.reason;
+    return h("section", { class: "card" },
+      h("h2", null, "Запуск"),
+      toggle("autostart", "Запускать при входе в Windows", note, enabled, (value) => act("set_autostart", { enabled: value }), unavailable));
+  }
+
+  async function openPicker() {
+    try { picker = await invoke("running_apps"); } catch (e) { showError(e); picker = []; }
+    render();
+  }
+
+  function appsCard() {
+    const input = h("input", { type: "text", id: "app-name", placeholder: "Имя программы, например chrome или notepad", "aria-label": "Имя программы",
+      onkeydown: (e) => { if (e.key === "Enter") addTyped(); } });
+    const addTyped = () => {
+      const v = input.value.trim();
+      if (v) act("add_excluded_app", { name: v });
+    };
+    const chips = state.excluded_apps.map((name) =>
+      h("span", { class: "app" }, name,
+        h("button", { "aria-label": "Убрать из списка: " + name, title: "Убрать", onclick: () => act("remove_excluded_app", { name }) }, "×")));
+    const candidates = picker ? picker.filter((n) => !state.excluded_apps.includes(n)) : null;
+    return h("section", { class: "card" },
+      h("h2", null, "Программы без автоматики"),
+      h("p", { class: "lead small" }, "В этих программах слова не исправляются."),
+      chips.length ? h("div", { class: "apps" }, chips) : h("p", { class: "muted small" }, "Список пуст."),
+      h("div", { class: "add" }, input, h("button", { class: "primary", onclick: addTyped }, "Добавить"),
+        h("button", { onclick: () => (picker ? ((picker = null), render()) : openPicker()) }, picker ? "Скрыть запущенные" : "Из запущенных")),
+      candidates ? (candidates.length
+        ? h("div", { class: "picker" }, candidates.map((n) => h("button", { onclick: () => act("add_excluded_app", { name: n }) }, n)))
+        : h("p", { class: "muted small" }, "Других запущенных программ с окнами нет.")) : null);
+  }
+
+  function render() {
+    if (!state) return;
+    const focusedId = document.activeElement && document.activeElement.id;
+    const focusedKey = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.k;
+    const typed = document.getElementById("app-name");
+    const typedValue = typed ? typed.value : "";
+    const scroll = window.scrollY;
+    root.replaceChildren(...[
+      h("h1", null, "Language Switcher"),
+      h("p", { class: "lead" }, "Настройки применяются сразу и сохраняются сами."),
+      state.load_problem ? h("div", { class: "banner error", role: "alert" },
+        "Файл настроек не удалось прочитать, поэтому взяты значения по умолчанию. Испорченный файл сохранён рядом с расширением .bad. Причина: " + state.load_problem) : null,
+      h("div", { class: "banner small" },
+        "Исправление слов и выбор языка чата подключаются на следующих этапах разработки. Эти настройки уже сохраняются и начнут действовать без изменений."),
+      languagesCard(), behaviourCard(), badgeCard(), hotkeysCard(), autostartCard(), appsCard(),
+      h("p", { class: "footer" }, "Файл настроек: " + state.settings_path)].filter(Boolean));
+    const again = document.getElementById("app-name");
+    if (again) again.value = typedValue;
+    if (focusedId === "app-name" && again) again.focus();
+    if (focusedKey) {
+      const el = root.querySelector('[data-k="' + CSS.escape(focusedKey) + '"]');
+      if (el && !el.disabled) el.focus();
+    }
+    window.scrollTo(0, scroll);
+  }
+
+  // ---------- запуск ----------
+  invoke("get_state").then((s) => { state = s; render(); }).catch(showError);
+  tauri.event.listen("state-changed", (e) => { state = e.payload; if (!capturing) render(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && picker) { picker = null; render(); } });
+})();

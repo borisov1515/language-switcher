@@ -1,0 +1,112 @@
+// Проверка окна настроек в Chromium с подделкой бэкенда: `node app/dev/ui-smoke.mjs [папка для снимков]`.
+// Нужен пакет playwright (в CI не запускается).
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+import fs from "node:fs";
+import http from "node:http";
+
+// playwright подключается через require, чтобы работал NODE_PATH с глобально установленным пакетом.
+const { chromium } = createRequire(import.meta.url)("playwright");
+const here = path.dirname(fileURLToPath(import.meta.url));
+const ui = path.join(here, "..", "ui");
+const shots = process.argv[2] || path.join(here, "shots");
+fs.mkdirSync(shots, { recursive: true });
+
+const mock = fs.readFileSync(path.join(here, "mock-tauri.js"), "utf8");
+const server = http.createServer((req, res) => {
+  const file = path.join(ui, req.url === "/" ? "index.html" : decodeURIComponent(req.url.slice(1)));
+  if (!file.startsWith(ui) || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; }
+  const type = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" }[path.extname(file)] || "text/plain";
+  res.writeHead(200, { "content-type": type + "; charset=utf-8" });
+  res.end(fs.readFileSync(file));
+});
+await new Promise((r) => server.listen(0, r));
+const url = `http://127.0.0.1:${server.address().port}/`;
+
+let failures = 0;
+const check = (cond, what) => { if (!cond) { failures++; console.error("НЕ ПРОШЛО:", what); } else console.log("ok:", what); };
+
+const browser = await chromium.launch();
+for (const scheme of ["light", "dark"]) {
+  const ctx = await browser.newContext({ viewport: { width: 560, height: 900 }, colorScheme: scheme, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  await page.addInitScript(mock);
+  await page.goto(url);
+  await page.waitForSelector("h1");
+  await page.screenshot({ path: path.join(shots, `settings-${scheme}.png`), fullPage: true });
+
+  if (scheme === "light") {
+    check((await page.locator(".card").count()) === 6, "шесть разделов");
+    check((await page.locator("text=новая").count()) === 1, "новая клавиатура помечена");
+    check((await page.locator("text=нет словаря").count()) === 1, "у языка без словаря есть пояснение");
+
+    // Порядок: поднять украинскую выше русской.
+    await page.click('[data-k="up:00000422"]');
+    const order = await page.locator('.row .chip').allTextContents();
+    check(order.slice(0, 3).join() === "EN,UA,RU", "приоритет меняется кнопкой «Выше»: " + order.join());
+    check(await page.evaluate(() => document.activeElement?.dataset.k) === "up:00000422", "фокус остаётся на кнопке после перерисовки");
+
+    // Включить немецкую.
+    await page.check('[data-k="layout:00000407"]');
+    check((await page.locator('.row .rank').allTextContents()).filter(Boolean).length === 4, "включённая получает номер приоритета");
+
+    // Флаги.
+    await page.check('[data-k="flag:paused"]');
+    check(await page.evaluate(() => window.__mock.state.paused) === true, "пауза включилась");
+    await page.check('[data-k="flag:hide_badge"]');
+    check(await page.evaluate(() => window.__mock.state.hide_badge) === true, "плашку можно скрыть");
+
+    // Горячая клавиша: захват сочетания.
+    await page.click('[data-k="hk:undo"]');
+    check((await page.locator('button.capturing').count()) === 1, "кнопка ждёт сочетание");
+    await page.keyboard.down("Control"); await page.keyboard.down("Alt");
+    await page.keyboard.press("KeyU");
+    await page.keyboard.up("Alt"); await page.keyboard.up("Control");
+    check(await page.evaluate(() => window.__mock.state.hotkeys[1].value) === "Ctrl+Alt+U", "сочетание записано как Ctrl+Alt+U");
+    // Занятое сочетание.
+    await page.click('[data-k="hk:force_fix"]');
+    await page.keyboard.down("Control"); await page.keyboard.down("Alt"); await page.keyboard.down("Shift");
+    await page.keyboard.press("KeyP");
+    await page.keyboard.up("Shift"); await page.keyboard.up("Alt"); await page.keyboard.up("Control");
+    await page.waitForSelector("#toast:not([hidden])");
+    check((await page.textContent("#toast")).includes("уже занято"), "занятое сочетание показывает причину");
+    await page.screenshot({ path: path.join(shots, "settings-error.png") });
+    // Esc отменяет захват.
+    await page.click('[data-k="hk:force_fix"]');
+    await page.keyboard.press("Escape");
+    check((await page.locator('button.capturing').count()) === 0, "Esc отменяет ввод сочетания");
+
+    // Программы.
+    await page.fill("#app-name", "C:\\Program Files\\Zoom\\Zoom.exe");
+    await page.press("#app-name", "Enter");
+    check((await page.locator(".app").allTextContents()).some((t) => t.startsWith("zoom")), "программа добавлена по полному пути");
+    await page.click("text=Из запущенных");
+    check((await page.locator(".picker button").count()) === 4, "в списке запущенных нет уже исключённых");
+    await page.click('.picker button:has-text("notepad")');
+    check((await page.locator(".app").allTextContents()).some((t) => t.startsWith("notepad")), "программа выбрана из запущенных");
+    await page.click('button[aria-label="Убрать из списка: zoom"]');
+    check(!(await page.locator(".app").allTextContents()).some((t) => t.startsWith("zoom")), "программа убрана");
+
+    // Событие от программы обновляет страницу.
+    await page.evaluate(() => { window.__mock.state.layouts.push({ key: "00000415", lang: "pl", name: "Польская", label: "PL", enabled: false, has_dictionary: false, priority: null, is_new: true }); window.__mock.emit("state-changed", JSON.parse(JSON.stringify(window.__mock.state))); });
+    check((await page.locator("text=Польская").count()) === 1, "новая клавиатура появляется без перезапуска окна");
+
+    // Автозапуск: причина блокировки видна.
+    await page.evaluate(() => { const s = JSON.parse(JSON.stringify(window.__mock.state)); s.autostart = { status: "blocked_by_system", reason: "Автозапуск выключен в диспетчере задач" }; window.__mock.emit("state-changed", s); });
+    check((await page.locator("text=выключен в диспетчере задач").count()) === 1, "причина блокировки автозапуска показана");
+    await page.screenshot({ path: path.join(shots, "settings-after.png"), fullPage: true });
+
+    // Узкое окно: без горизонтальной прокрутки.
+    await page.setViewportSize({ width: 360, height: 800 });
+    check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "в узком окне нет горизонтальной прокрутки");
+  }
+  check(errors.length === 0, `нет ошибок в консоли (${scheme}): ${errors.join("; ")}`);
+  await ctx.close();
+}
+await browser.close();
+server.close();
+process.exit(failures ? 1 : 0);
