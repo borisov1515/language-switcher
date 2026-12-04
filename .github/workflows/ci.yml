@@ -13,8 +13,8 @@ jobs:
         with:
           components: clippy, rustfmt
       - run: cargo fmt --all -- --check
-      - run: cargo clippy -p ls-core -p ls-sim -- -D warnings
-      - run: cargo test -p ls-core -p ls-sim
+      - run: cargo clippy -p ls-core -p ls-sim -p ls-langdata --all-targets -- -D warnings
+      - run: cargo test --release -p ls-core -p ls-sim -p ls-langdata
   windows:
     name: Сборка (Windows)
     runs-on: windows-latest

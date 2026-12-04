@@ -9,12 +9,20 @@ pub trait LayoutCatalog {
     fn installed(&self) -> Vec<LayoutId>;
     /// Символ(ы) для позиции клавиши в раскладке; `None` — мёртвая клавиша или нет символа.
     fn translate(&self, layout: &LayoutId, pos: KeyPos, mods: Modifiers) -> Option<String>;
+    /// Код языка раскладки («en», «ru», «uk»); `None` — язык неизвестен ядру, раскладка не участвует в автоматике.
+    fn language(&self, layout: &LayoutId) -> Option<String> {
+        let _ = layout;
+        None
+    }
 }
 
 /// Сведения о поле ввода в фокусе (ADR-013).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FieldInfo {
     pub app: String,
+    /// Непрозрачный номер окна верхнего уровня (0 — неизвестно). По нему ядро помнит, на каком
+    /// языке человек писал в этом окне (ADR-024).
+    pub window: u64,
     pub is_password: bool,
     pub is_read_only: bool,
     pub ime_composing: bool,

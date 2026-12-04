@@ -1,6 +1,7 @@
 //! Базовые типы событий и состояния (ADR-004).
 
-/// Позиция физической клавиши: скан-код и признак расширенной клавиши.
+/// Позиция физической клавиши: скан-код (набор 1, как в Windows) и признак расширенной клавиши.
+/// Платформа macOS приводит свои коды клавиш к этой же нумерации.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct KeyPos {
     pub scan: u16,
@@ -50,6 +51,30 @@ pub enum InputEvent {
         by_us: bool,
         at: Millis,
     },
+    /// Исполнитель закончил перенабор, начатый по `Action::Correct` или `Action::Undo`: слово
+    /// стёрто, раскладка подтверждена, клавиши нажаты заново. До этого события ядро не выдаёт
+    /// новых действий. Клавиши, которые человек нажал во время перенабора, платформа задерживает
+    /// и передаёт ядру уже после этого события как обычные `KeyDown` (`injected_by_us: false`).
+    /// `completed: false` — перенабор не удался (раскладка не подтвердилась, сменился фокус):
+    /// отмена для него недоступна, а фактическую раскладку платформа сообщает `LayoutChanged`.
+    RetypeDone {
+        completed: bool,
+        at: Millis,
+    },
+}
+
+impl InputEvent {
+    /// Время события.
+    pub fn at(&self) -> Millis {
+        match self {
+            InputEvent::KeyDown { at, .. }
+            | InputEvent::KeyUp { at, .. }
+            | InputEvent::Mouse { at }
+            | InputEvent::FocusChanged { at }
+            | InputEvent::LayoutChanged { at, .. }
+            | InputEvent::RetypeDone { at, .. } => *at,
+        }
+    }
 }
 
 /// Номер поколения решения (ADR-012). Любое действие человека увеличивает его.

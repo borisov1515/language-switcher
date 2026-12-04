@@ -7,3 +7,4 @@ publish.workspace = true
 description = "Общее ядро Language Switcher: без вызовов ОС (ADR-021)"
 
 [dependencies]
+fst = "0.4.7"
