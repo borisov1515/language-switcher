@@ -1,4 +1,4 @@
-# Снимок экрана ВМ средствами Hyper-V (без агента в госте). Сохраняет PNG.
+﻿# Снимок экрана ВМ средствами Hyper-V (без агента в госте). Сохраняет PNG.
 param([string]$Out = (Join-Path $env:LOCALAPPDATA "ls-vm\shot-$(Get-Date -Format yyyyMMdd-HHmmss).png"), [int]$Width = 1280, [int]$Height = 800)
 . "$PSScriptRoot\common.ps1"
 Add-Type -AssemblyName System.Drawing

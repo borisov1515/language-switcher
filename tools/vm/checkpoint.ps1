@@ -1,4 +1,4 @@
-# Снимок и восстановление ВМ.  .\checkpoint.ps1 -Save clean   |   .\checkpoint.ps1 -Restore clean
+﻿# Снимок и восстановление ВМ.  .\checkpoint.ps1 -Save clean   |   .\checkpoint.ps1 -Restore clean
 param([string]$Save, [string]$Restore)
 . "$PSScriptRoot\common.ps1"
 if ($Save)    { Checkpoint-VM -Name $VmName -SnapshotName $Save; "Снимок '$Save' сохранён" }

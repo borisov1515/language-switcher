@@ -1,4 +1,4 @@
-# Ворота M0: «hello» в Блокноте ВМ через клавиатуру Hyper-V и чтение результата.
+﻿# Ворота M0: «hello» в Блокноте ВМ через клавиатуру Hyper-V и чтение результата.
 . "$PSScriptRoot\common.ps1"
 & "$PSScriptRoot\guest.ps1" -Command {
     Remove-Item C:\ls-smoke.txt -ErrorAction SilentlyContinue

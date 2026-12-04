@@ -1,4 +1,4 @@
-# Общие настройки и функции тестовой ВМ. Подключается из остальных скриптов: . "$PSScriptRoot\common.ps1"
+﻿# Общие настройки и функции тестовой ВМ. Подключается из остальных скриптов: . "$PSScriptRoot\common.ps1"
 $ErrorActionPreference = 'Stop'
 $VmName    = 'LS-Test'
 $VmRoot    = Join-Path $env:LOCALAPPDATA 'ls-vm'          # только латиница (урок прошлой попытки)
