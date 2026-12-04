@@ -40,6 +40,8 @@ pub enum Reason {
     Ambiguous,
     NotConfident,
     RememberedByUser,
+    /// Предыдущий перенабор ещё не завершён: второе действие не выдаётся.
+    RetypePending,
     // Отмена
     Undone,
 }

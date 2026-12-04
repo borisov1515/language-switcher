@@ -23,6 +23,10 @@ enum Step {
     /// Ctrl+клавиша «c».
     CtrlC,
     Setup(fn(&mut Sim)),
+    /// Перенабор «длится»: клавиши человека задерживаются до `Release`.
+    Hold,
+    /// Перенабор закончился.
+    Release,
 }
 use Step::*;
 
@@ -44,6 +48,8 @@ fn run(start: &str, steps: &[Step]) -> Sim {
             Sw(l) => s.user_switches_layout(l),
             Force(l) => s.force_layout(l),
             Wait(ms) => s.wait(*ms),
+            Hold => s.hold_retype = true,
+            Release => s.release_retype(),
             Left => s.press(
                 KeyPos {
                     scan: 0x4B,
@@ -195,6 +201,17 @@ scenarios! {
     context_is_per_window: "en", [Force("uk"), T("привіт ", "uk"), Focus("chrome"), Force("en"), T("так ", "ru")] => "так ", "ru";
     // Отменённое исправление не считается текстом окна.
     undone_correction_is_not_context: "en", [T("привіт ", "uk"), Bs, T("так ", "ru")] => "ghbdsn так ", "ru";
+    // --- печать во время перенабора (опыты M2: вторая смена раскладки подряд ломает слово) ---
+    // Следующее слово набрано, пока исполнитель ещё перенабирает первое.
+    retype_next_word_typed_during_retype: "en", [Hold, T("привет мир ", "ru"), Release] => "привет мир ", "ru";
+    // Следующее слово тоже требует исправления: оно решается только после конца первого.
+    retype_next_correction_waits: "en", [Hold, T("привет ", "ru"), T("hello ", "en"), Release] => "привет hello ", "en";
+    // Backspace во время перенабора: отмена выполняется после него.
+    retype_undo_waits: "en", [Hold, T("привет ", "ru"), Bs, Release] => "ghbdtn ", "en";
+    // Человек сам сменил раскладку во время перенабора: дальше ядро не вмешивается.
+    retype_manual_switch_during_retype: "en", [Hold, T("привет ", "ru"), Sw("en"), T("мир ", "ru"), Release] => "привет vbh ", "en";
+    // Знак препинания запускает исправление, а пробел за ним набран во время перенабора.
+    retype_punctuation_then_space: "en", [Hold, T("привет, ", "ru"), Release] => "привет, ", "ru";
     shared_word_with_uk_disabled: "en", [Setup(only_en_ru), T("так ", "ru")] => "так ", "ru";
 
     // --- правильный текст не трогаем ---
