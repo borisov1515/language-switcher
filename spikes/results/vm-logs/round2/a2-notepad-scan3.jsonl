@@ -1,0 +1,3 @@
+{"event":"start","method":"postfocus","layouts":"04090409:en 04190419:ru 04220422:uk"}
+{"event":"fix","exe":"Notepad.exe","focus_class":"RichEditD2DPT","typed":"cgfcb,j","fixed":"спасибо","from":"04090409","to":"04190419","inputs_sent":30,"send_us":65723,"switch_method":"postfocus","switch_ok":true,"switch_ms":5,"queued_keys":0,"total_ms":65,"mode":"scan","pace_ms":3}
+{"event":"undo","exe":"Notepad.exe","restored":"cgfcb,j","removed":"спасибо","inputs_sent":32,"switch_ok":true,"switch_ms":5,"queued_keys":0,"total_ms":70}

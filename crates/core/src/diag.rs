@@ -70,6 +70,8 @@ pub struct Record {
 pub struct DiagLog {
     cap: usize,
     items: VecDeque<Record>,
+    /// Сколько записей сделано за всё время (в буфере остаются последние `cap`).
+    total: u64,
 }
 
 impl DiagLog {
@@ -77,6 +79,7 @@ impl DiagLog {
         DiagLog {
             cap,
             items: VecDeque::with_capacity(cap),
+            total: 0,
         }
     }
     pub fn push(&mut self, r: Record) {
@@ -84,11 +87,49 @@ impl DiagLog {
             self.items.pop_front();
         }
         self.items.push_back(r);
+        self.total += 1;
+    }
+    /// Сколько записей сделано за всё время.
+    pub fn total(&self) -> u64 {
+        self.total
+    }
+    /// Записи, сделанные после того, как `total()` вернул `seen` (если они ещё в буфере).
+    pub fn since(&self, seen: u64) -> impl Iterator<Item = &Record> {
+        let fresh = self.total.saturating_sub(seen).min(self.items.len() as u64) as usize;
+        self.items.iter().skip(self.items.len() - fresh)
     }
     pub fn records(&self) -> impl Iterator<Item = &Record> {
         self.items.iter()
     }
     pub fn last(&self) -> Option<&Record> {
         self.items.back()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn since_returns_only_fresh_records() {
+        let mut log = DiagLog::new(2);
+        let rec = |at| Record {
+            at,
+            reason: Reason::TooShort,
+            keys: 1,
+        };
+        log.push(rec(1));
+        let seen = log.total();
+        assert_eq!(log.since(seen).count(), 0);
+        log.push(rec(2));
+        log.push(rec(3));
+        log.push(rec(4));
+        // Сделано три записи, в буфере помещаются две последние.
+        let fresh: Vec<_> = log.since(seen).map(|r| r.at).collect();
+        assert_eq!(fresh, [3, 4]);
+        assert_eq!(
+            log.since(log.total() - 1).map(|r| r.at).collect::<Vec<_>>(),
+            [4]
+        );
     }
 }

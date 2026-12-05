@@ -130,8 +130,15 @@ impl Model {
         let mut c = Config::new(self.enabled_layouts());
         c.enabled = s.fix_typing;
         c.paused = s.paused;
-        c.excluded_apps = s.excluded_apps.clone();
+        // Список человека дополняется программами, в которых исправление вредно всегда
+        // (терминалы, удалённые рабочие столы, ADR-014).
+        c.excluded_apps = apps::BUILTIN_EXCLUDED
+            .iter()
+            .map(|a| a.to_string())
+            .chain(s.excluded_apps.iter().cloned())
+            .collect();
         c.fix_obvious_when_locked = s.fix_obvious_when_locked;
+        c.undo_with_backspace = s.undo_with_backspace;
         c
     }
 
@@ -429,7 +436,7 @@ mod tests {
         let st = m.state();
         assert_eq!(st.hotkeys[0].problem.as_deref(), Some("занято"));
         assert_eq!(st.hotkeys[1].problem, None);
-        assert!(st.hotkeys[0].wired && !st.hotkeys[1].wired);
+        assert!(st.hotkeys[0].wired && st.hotkeys[1].wired && !st.hotkeys[2].wired);
     }
 
     #[test]
@@ -439,7 +446,12 @@ mod tests {
             .unwrap();
         m.add_excluded_app("Notepad").unwrap();
         assert!(m.add_excluded_app("").is_err());
-        assert_eq!(m.controller_config().excluded_apps, ["notepad", "zoom"]);
+        let excluded = m.controller_config().excluded_apps;
+        assert!(excluded.ends_with(&["notepad".to_string(), "zoom".to_string()]));
+        // Встроенный список (терминалы, удалённые столы) действует всегда, но в настройках и в
+        // файле его нет.
+        assert!(excluded.iter().any(|a| a == "windowsterminal"));
+        assert_eq!(m.state().excluded_apps, ["notepad", "zoom"]);
         m.remove_excluded_app("zoom.exe").unwrap();
         assert_eq!(m.state().excluded_apps, ["notepad"]);
     }

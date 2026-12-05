@@ -1,0 +1,61 @@
+//! Исправление набора без окна настроек, трея и плашки: для проверок в тестовой ВМ и в CI.
+//!
+//!   ls-agent [--diag-log <файл>] [--drop-hooks-after <сек>] [--pace <мс>] [--accept-injected]
+//!
+//! Включены все установленные раскладки, для языка которых есть словарь (EN, RU, UA), в порядке
+//! EN, RU, UA. `--drop-hooks-after` снимает перехват, как это молча делает Windows: так
+//! проверяется сторож (NFR-07). `--accept-injected` — только для стендов без аппаратной клавиатуры:
+//! ввод через `SendInput` разбирается как набор человека. Журнал диагностики не содержит текста (ADR-016).
+
+#[cfg(windows)]
+fn main() {
+    use ls_core::controller::Config;
+    use ls_platform_windows::engine::EngineConfig;
+    use ls_platform_windows::keyboards;
+    use ls_platform_windows::service::TypingService;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    let args: Vec<String> = std::env::args().collect();
+    let value = |name: &str| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+    };
+    let mut installed = keyboards::installed();
+    installed.retain(|l| ls_langdata::LANGS.contains(&l.lang.as_str()));
+    installed.sort_by_key(|l| ls_langdata::LANGS.iter().position(|x| *x == l.lang));
+    let layouts = installed.into_iter().map(|l| l.id).collect();
+    let mut cfg = EngineConfig::new(Config::new(layouts));
+    if let Some(pace) = value("--pace").and_then(|p| p.parse().ok()) {
+        cfg.pace_ms = pace;
+    }
+    if args.iter().any(|a| a == "--accept-injected") {
+        ls_platform_windows::hook::accept_injected_for_test(true);
+    }
+    let classifier = Arc::new(ls_langdata::builtin_classifier());
+    let service =
+        match TypingService::start(classifier, cfg, value("--diag-log").map(PathBuf::from)) {
+            Ok(s) => s,
+            Err(why) => {
+                eprintln!("ls-agent: {why}");
+                std::process::exit(1);
+            }
+        };
+    println!("ls-agent: работает");
+    if let Some(sec) = value("--drop-hooks-after").and_then(|s| s.parse().ok()) {
+        std::thread::sleep(Duration::from_secs(sec));
+        service.drop_hooks_for_test();
+        println!("ls-agent: перехват снят для проверки сторожа");
+    }
+    loop {
+        std::thread::park();
+    }
+}
+
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("ls-agent работает только в Windows");
+}

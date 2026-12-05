@@ -1989,6 +1989,7 @@ name = "ls-platform-windows"
 version = "0.0.1"
 dependencies = [
  "ls-core",
+ "ls-langdata",
  "ls-settings",
  "windows 0.101.0",
 ]
