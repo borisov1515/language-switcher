@@ -310,6 +310,13 @@ impl Sim {
             .handle(InputEvent::FocusChanged { at }, self.field.as_ref());
     }
 
+    /// Платформа с опозданием узнала, что человек перешёл в другое поле того же окна.
+    pub fn field_entered(&mut self) {
+        let at = self.tick(10);
+        self.ctl
+            .handle(InputEvent::FieldEntered { at }, self.field.as_ref());
+    }
+
     /// Человек сам переключил раскладку.
     pub fn user_switches_layout(&mut self, to: &str) {
         self.layout = LayoutId(to.to_string());

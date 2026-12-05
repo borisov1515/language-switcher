@@ -183,6 +183,17 @@ fn manual_lock_cleared_on_focus_change() {
 }
 
 #[test]
+fn late_news_of_another_field_keeps_the_word_and_ends_the_manual_choice() {
+    let mut s = sim("ru");
+    s.user_switches_layout("en");
+    s.type_as("при", "ru");
+    s.field_entered();
+    s.type_as("вет ", "ru");
+    assert_eq!(s.doc, "привет ");
+    assert!(!s.ctl.manual_lock());
+}
+
+#[test]
 fn mouse_click_mid_word_cancels_correction() {
     let mut s = sim("en");
     s.type_as("прив", "ru");

@@ -360,6 +360,10 @@ impl<C: LayoutCatalog> Controller<C> {
                 self.manual_lock = false;
                 None
             }
+            InputEvent::FieldEntered { .. } => {
+                self.manual_lock = false;
+                None
+            }
             InputEvent::LayoutChanged { layout, .. } => {
                 self.set_layout(layout);
                 self.reset_word();

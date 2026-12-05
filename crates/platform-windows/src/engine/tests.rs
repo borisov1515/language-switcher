@@ -617,6 +617,87 @@ fn moving_to_another_element_between_words_takes_effect_at_once() {
     assert!(r.doc().ends_with("hello "), "{}", r.doc());
 }
 
+/// Браузер сообщил о новом поле с опозданием: элемент с фокусом уже другой.
+fn late_element(r: &mut Rig, element: u32) {
+    r.w.borrow_mut().element = element;
+    r.e.on_focus_hint();
+    r.answer_probes();
+}
+
+#[test]
+fn first_word_after_tab_is_fixed_though_the_field_is_reported_late() {
+    // Edge и Chrome: Tab в соседнее поле и сразу слово; о новом поле становится известно,
+    // когда первые буквы уже набраны.
+    let mut r = Rig::new("en");
+    r.press(scan::TAB, false);
+    r.type_as("ghb", "en");
+    late_element(&mut r, 2);
+    assert_eq!(r.notes("focus"), ["entered"]);
+    assert_eq!(r.e.controller().buffer_len(), 3);
+    r.type_as("dtn ", "en");
+    assert_eq!(r.doc(), "\tпривет ");
+}
+
+#[test]
+fn first_word_after_a_click_is_fixed_though_the_field_is_reported_late() {
+    let mut r = Rig::new("en");
+    r.w.borrow().gate.mouse();
+    r.e.pump();
+    r.type_as("ghb", "en");
+    late_element(&mut r, 2);
+    assert_eq!(r.notes("focus"), ["entered"]);
+    r.type_as("dtn ", "en");
+    assert_eq!(r.doc(), "привет ");
+}
+
+#[test]
+fn element_change_long_after_navigation_is_not_taken_for_it() {
+    let mut r = Rig::new("en");
+    r.press(scan::TAB, false);
+    r.w.borrow_mut().now += 1_500;
+    r.type_as("ghb", "en");
+    late_element(&mut r, 2);
+    assert_eq!(r.notes("focus"), ["moved"]);
+}
+
+#[test]
+fn focus_that_comes_back_after_navigation_was_not_a_field_change() {
+    // VS Code: Enter, новое слово, и посреди него фокус на миг уходит на другой элемент.
+    let mut r = Rig::new("en");
+    // Человек сам включил русскую раскладку (ADR-009).
+    r.w.borrow_mut().layout = LayoutId("ru".into());
+    r.type_as("hello", "en");
+    r.press(scan::ENTER, false);
+    assert!(r.e.controller().manual_lock());
+    r.type_as("hel", "en");
+    late_element(&mut r, 2);
+    late_element(&mut r, 1);
+    assert_eq!(r.notes("focus"), ["entered", "back"]);
+    r.w.borrow_mut().now += 300;
+    r.type_as("lo ", "en");
+    assert!(
+        r.e.controller().manual_lock(),
+        "ручной выбор раскладки остаётся в силе: поле то же"
+    );
+    assert!(r.doc().ends_with("руддщ "), "{}", r.doc());
+}
+
+#[test]
+fn entering_another_field_ends_the_manual_layout_choice() {
+    let mut r = Rig::new("en");
+    r.w.borrow_mut().layout = LayoutId("ru".into());
+    r.type_as("hello", "en");
+    r.press(scan::TAB, false);
+    assert!(r.e.controller().manual_lock());
+    r.type_as("hel", "en");
+    late_element(&mut r, 2);
+    // Фокус остался в новом поле: к пробелу это уже подтверждено.
+    r.w.borrow_mut().now += 300;
+    r.type_as("lo ", "en");
+    assert!(!r.e.controller().manual_lock());
+    assert!(r.doc().ends_with("hello "), "{}", r.doc());
+}
+
 #[test]
 fn same_element_reported_again_keeps_the_word() {
     let mut r = Rig::new("en");

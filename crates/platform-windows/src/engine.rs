@@ -166,6 +166,22 @@ const PROBE_RETRY_MS: Millis = 500;
 /// Программы на Chromium (VS Code) посреди слова на десятки мс объявляют элементом с фокусом
 /// строку своей подсказки и тут же возвращают его в редактор: это не смена поля.
 const ELEMENT_SETTLE_MS: Millis = 200;
+/// Сколько мс после щелчка или клавиши перехода (Tab, Enter, стрелки, сочетания) смена элемента
+/// считается её следствием. Браузеры сообщают о новом поле с опозданием, когда первые буквы
+/// в нём уже набраны: эти буквы относятся к новому полю, и сбрасывать их нельзя.
+const NAV_LAG_MS: Millis = 1_000;
+
+/// Клавиша, которой человек переходит в другое поле или отдаёт команду, а не набирает текст.
+fn is_navigation(ev: &RawEvent) -> bool {
+    ev.mods.ctrl()
+        || ev.mods.alt()
+        || ev.mods.win()
+        || ev.extended
+        || matches!(
+            ev.scan,
+            scan::TAB | scan::ENTER | scan::ESC | 0x3B..=0x44 | 0x57 | 0x58
+        )
+}
 
 pub struct Engine<O: Os, C: LayoutCatalog> {
     ctl: Controller<C>,
@@ -182,6 +198,15 @@ pub struct Engine<O: Os, C: LayoutCatalog> {
     /// С какого момента фокус замечен на другом элементе того же окна. Пока это не решилось
     /// (вернулся или остался), исправления не делаются.
     moved: Option<Millis>,
+    /// Когда человек последний раз щёлкнул мышью или нажал клавишу перехода (слово при этом
+    /// сброшено).
+    nav_at: Option<Millis>,
+    /// Второй элемент, к которому может относиться набираемое слово: тот, с которого фокус
+    /// перешёл вслед за действием человека. 0 — нет.
+    also: u32,
+    /// Переход в другое поле принят без сброса слова, но ядру о нём ещё не сообщено: ждём, не
+    /// вернётся ли фокус.
+    entered: Option<Millis>,
     token: u64,
     probe_sent: Option<Millis>,
     last_seq: u64,
@@ -209,6 +234,9 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             layout_ok: false,
             element: 0,
             moved: None,
+            nav_at: None,
+            also: 0,
+            entered: None,
             token: 0,
             probe_sent: None,
             last_seq: 0,
@@ -288,6 +316,8 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         self.field = None;
         self.element = 0;
         self.moved = None;
+        self.also = 0;
+        self.entered = None;
         self.gate.set_field_known(false);
         self.app = AppInfo::default();
         self.layout_ok = false;
@@ -366,28 +396,51 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             return;
         };
         if self.field.is_some() && probe.element != self.element {
-            // Другой элемент в том же окне. Если слово уже начато, сразу его не сбрасываем:
-            // фокус может тут же вернуться (ELEMENT_SETTLE_MS); до тех пор поле считается
-            // неизвестным. Если слова нет, терять нечего: человек перешёл в другое поле сам
-            // (мышью или клавишей), и первое слово в нём должно исправляться сразу.
-            let since = *self.moved.get_or_insert(at);
-            if self.ctl.buffer_len() > 0 && at.saturating_sub(since) < ELEMENT_SETTLE_MS {
-                self.note("focus", "moved", probe.kind as usize, 0, true);
-                self.gate.set_field_known(false);
-                self.rearm();
-                return;
+            let word = self.ctl.buffer_len() > 0;
+            let by_hand = self
+                .nav_at
+                .is_some_and(|t| at.saturating_sub(t) <= NAV_LAG_MS);
+            if word && probe.element == self.also {
+                // Фокус вернулся туда, откуда ушёл вслед за действием человека: это был не
+                // переход в другое поле. Слово может относиться к обоим элементам.
+                self.also = self.element;
+                self.moved = None;
+                self.entered = None;
+                self.note("focus", "back", probe.kind as usize, 0, true);
+            } else if word && by_hand {
+                // Человек сам перешёл в другое поле, а сообщение об этом опоздало: набранное
+                // уже относится к новому полю, слово не сбрасываем.
+                self.also = self.element;
+                self.moved = None;
+                self.entered = Some(at);
+                let lag = at.saturating_sub(self.nav_at.unwrap_or(at));
+                self.note("focus", "entered", probe.kind as usize, lag, true);
+                self.sync_layout(at, true);
+            } else {
+                // Слово начато, а фокус ушёл сам. Сразу слово не сбрасываем: фокус может тут
+                // же вернуться (ELEMENT_SETTLE_MS); до тех пор поле считается неизвестным.
+                // Если слова нет, терять нечего: смена действует сразу.
+                let since = *self.moved.get_or_insert(at);
+                if word && at.saturating_sub(since) < ELEMENT_SETTLE_MS {
+                    self.note("focus", "moved", probe.kind as usize, 0, true);
+                    self.gate.set_field_known(false);
+                    self.rearm();
+                    return;
+                }
+                // Фокус остался на новом элементе: слово и отмена к нему не относятся (FR-13).
+                self.moved = None;
+                self.also = 0;
+                self.entered = None;
+                self.feed(InputEvent::FocusChanged { at });
+                self.note(
+                    "focus",
+                    "element",
+                    probe.kind as usize,
+                    at.saturating_sub(since),
+                    true,
+                );
+                self.sync_layout(at, true);
             }
-            // Фокус остался на новом элементе: слово и отмена к нему не относятся (FR-13).
-            self.moved = None;
-            self.feed(InputEvent::FocusChanged { at });
-            self.note(
-                "focus",
-                "element",
-                probe.kind as usize,
-                at.saturating_sub(since),
-                true,
-            );
-            self.sync_layout(at, true);
         } else if let Some(since) = self.moved.take() {
             // Фокус вернулся на прежний элемент: слово продолжается.
             self.note(
@@ -433,6 +486,9 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
                 Kind::Mouse | Kind::Foreign => {
                     let at = self.os.now();
                     self.feed(InputEvent::Mouse { at });
+                    if ev.kind == Kind::Mouse {
+                        self.nav_at = Some(at);
+                    }
                 }
                 Kind::Key => self.on_key(&ev),
             }
@@ -477,6 +533,8 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
                 }
             }
         }
+        self.confirm_entered(at);
+        let fresh = self.ctl.buffer_len() == 0;
         let act = self.feed(InputEvent::KeyDown {
             pos: ev.pos(),
             mods: Modifiers {
@@ -502,6 +560,26 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
                 self.cancel_retype();
                 self.note("skip", "late", keys, 0, false);
             }
+        }
+        if self.ctl.buffer_len() == 0 {
+            if is_navigation(ev) {
+                self.nav_at = Some(self.os.now());
+            }
+        } else if fresh {
+            // Началось новое слово: оно относится только к элементу, который сейчас в фокусе.
+            self.also = 0;
+        }
+    }
+
+    /// Переход в другое поле, принятый без сброса слова, подтвердился (фокус не вернулся):
+    /// сообщаем ядру.
+    fn confirm_entered(&mut self, at: Millis) {
+        if self
+            .entered
+            .is_some_and(|t| at.saturating_sub(t) >= ELEMENT_SETTLE_MS)
+        {
+            self.entered = None;
+            self.feed(InputEvent::FieldEntered { at });
         }
     }
 
@@ -652,6 +730,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
                 self.request_probe(&f, now);
             }
         }
+        self.confirm_entered(now);
         // Фокус замечен на другом элементе и с тех пор не вернулся: пора решить, остался ли он
         // там.
         if let (Some(f), Some(since), None) = (self.focus, self.moved, self.probe_sent) {
