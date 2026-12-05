@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Typoglot: type in any language, never the wrong one</title>
+<meta name="description" content="Typoglot fixes words typed in the wrong keyboard layout and switches to the right language before you start. For Windows. Works offline.">
+<meta property="og:title" content="Typoglot: type in any language, never the wrong one">
+<meta property="og:description" content="Typoglot fixes words typed in the wrong keyboard layout and switches to the right language before you start. For Windows. Works offline.">
+<meta property="og:image" content="https://typoglot.com/assets/img/typoglot-og-1200x630.png">
+<link rel="icon" href="assets/img/typoglot-app-icon-small.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
+<script>if(new URLSearchParams(location.search).get('theme')==='dark')document.documentElement.dataset.theme='dark'</script>
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="logo" href="index.html" aria-label="Typoglot, home"><img class="logo--light" src="assets/img/typoglot-wordmark-color.svg" alt="Typoglot" width="124" height="30"><img class="logo--dark" src="assets/img/typoglot-wordmark-inverse.svg" alt="Typoglot" width="124" height="30"></a>
+    <nav class="nav" aria-label="Main">
+      <a href="index.html#fix">How it works</a>
+      <a href="index.html#privacy">Privacy</a>
+      <a href="index.html#questions">Questions</a>
+    </nav>
+    <a class="btn" href="download.html">Download</a>
+  </div>
+</header>
+<main>
+<section class="hero">
+  <div class="wrap hero__grid">
+    <div>
+      <p class="hero__wrong" aria-hidden="true">Ензу шт фтн дфтпгфпую</p>
+      <h1 class="display"><span>Type in any language.</span> <span>Never the wrong one.</span></h1>
+      <p class="lead">Typoglot fixes words typed in the wrong layout and switches to the right language before you start, by reading the chat you're in.</p>
+      <div class="cta-row">
+        <a class="btn btn--primary btn--lg" href="download.html"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /> <polyline points="7 10 12 15 17 10" /> <line x1="12" x2="12" y1="15" y2="3" /> </svg>Download for Windows</a>
+        <a class="btn btn--quiet" href="#fix">See how it works</a>
+      </div>
+      <p class="small muted hero__meta">For Windows 10 and 11. Works offline, no account.</p>
+    </div>
+    <div class="demo hero-demo" role="img" aria-label="You pressed G, H, B, D, T, N and space in the English layout and got ghbdtn. Typoglot fixed it to привет and switched the layout to Russian.">
+      <p class="demo__label">You pressed</p>
+      <div class="keys"><span class="key"><i>G</i><b>п</b></span><span class="key"><i>H</i><b>р</b></span><span class="key"><i>B</i><b>и</b></span><span class="key"><i>D</i><b>в</b></span><span class="key"><i>T</i><b>е</b></span><span class="key"><i>N</i><b>т</b></span></div>
+      <span class="key key--wide key--space">space</span>
+      <p class="demo__label">You got</p>
+      <p class="hero-demo__line"><span class="wrong">ghbdtn</span></p>
+      <p class="demo__label">Typoglot fixed it</p>
+      <p class="hero-demo__line">привет<span class="caret"></span><span class="badge">RU</span></p>
+    </div>
+  </div>
+</section>
+
+<section class="section section--rule" id="fix">
+  <div class="wrap feature">
+    <div class="feature__text">
+      <h2 class="h1">Fix as you type</h2>
+      <p class="lead">Type a word in the wrong layout and press space. Typoglot retypes it in the right one and switches the layout, so the next word comes out right too.</p>
+      <div class="points">
+        <div><h3 class="h4">Keeps capitals and punctuation</h3><p>Ghbdtn becomes Привет. The comma key becomes б when that's what you meant.</p></div>
+        <div><h3 class="h4">Leaves what you meant</h3><p>Links, emails, code and names stay as they are. When Typoglot isn't sure, it does nothing.</p></div>
+        <div><h3 class="h4">Works in any app</h3><p>Messengers, browsers, editors, mail. No plug-ins, no extensions.</p></div>
+      </div>
+    </div>
+    <div class="feature__visual demo pairs">
+      <p class="demo__label">Fixed when you press space</p>
+      <div class="pairs__grid" style="margin-top:16px"><span class="wrong">ghbdtn</span><span class="arrow">→</span><span>привет</span><span class="wrong">руддщ</span><span class="arrow">→</span><span>hello</span><span class="wrong">lzre.</span><span class="arrow">→</span><span>дякую</span><span class="wrong">cgfcb,j</span><span class="arrow">→</span><span>спасибо</span><span class="wrong">Ghbdtn</span><span class="arrow">→</span><span>Привет</span></div>
+      <div class="pairs__rest">
+        <p class="demo__label">Left as is</p>
+        <div class="chips"><span class="chip">userId</span><span class="chip">React</span><span class="chip">example.com/docs</span><span class="chip">anna@example.com</span><span class="chip">snake_case</span><span class="chip">#standup</span><span class="chip">v2.1</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section section--rule" id="match">
+  <div class="wrap feature feature--flip">
+    <div class="feature__text">
+      <h2 class="h1">Match the chat</h2>
+      <p class="lead">Your family chat, your work chat. Typoglot knows which is which. Open a conversation in Ukrainian and your keyboard is already in Ukrainian, before the first letter.</p>
+      <div class="points">
+        <div><h3 class="h4">Reads the conversation, not the menus</h3><p>An app with English menus and a Ukrainian chat still gets Ukrainian.</p></div>
+        <div><h3 class="h4">Never switches mid-word</h3><p>Already typing? Typoglot stays out of the way.</p></div>
+      </div>
+    </div>
+    <div class="feature__visual">
+      <div class="chat" role="img" aria-label="A messenger with three chats in Ukrainian, English and Russian. The Ukrainian chat is open and the layout badge next to the pointer shows UA.">
+        <div class="chat__list">
+          <div class="chat__item chat__item--on"><span class="chat__avatar">М</span><div class="chat__meta"><div class="chat__name">Мама</div><div class="chat__preview">Купи, будь ласка, хліба</div></div></div>
+          <div class="chat__item"><span class="chat__avatar">D</span><div class="chat__meta"><div class="chat__name">Design team</div><div class="chat__preview">Shipping on Friday?</div></div></div>
+          <div class="chat__item"><span class="chat__avatar">К</span><div class="chat__meta"><div class="chat__name">Катя</div><div class="chat__preview">Во сколько завтра?</div></div></div>
+        </div>
+        <div class="chat__thread">
+          <div class="chat__title">Мама</div>
+          <div class="bubble">Привіт! Ти вже вдома?</div>
+          <div class="bubble bubble--me">Майже, буду за 10 хвилин</div>
+          <div class="bubble">Купи, будь ласка, хліба</div>
+          <div class="chat__input"><span class="caret"></span>Message
+            <span class="pointer"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z" /> </svg><span class="badge">UA</span></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section band" id="privacy">
+  <div class="wrap">
+    <h2 class="h1">Nothing you type leaves your computer.<br>Not even to us.</h2>
+    <div class="facts">
+      <div class="fact"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 20h.01" /> <path d="M8.5 16.429a5 5 0 0 1 7 0" /> <path d="M5 12.859a10 10 0 0 1 5.17-2.69" /> <path d="M19 12.859a10 10 0 0 0-2.007-1.523" /> <path d="M2 8.82a15 15 0 0 1 4.177-2.643" /> <path d="M22 8.82a15 15 0 0 0-11.288-3.764" /> <path d="m2 2 20 20" /> </svg><h3 class="h4">Works offline</h3><p>Typoglot has no network code. Turn off Wi-Fi and nothing changes.</p></div>
+      <div class="fact"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="M2 21a8 8 0 0 1 11.873-7" /> <circle cx="10" cy="8" r="5" /> <path d="m17 17 5 5" /> <path d="m22 17-5 5" /> </svg><h3 class="h4">No account</h3><p>No sign-up, no email, nothing to log in to.</p></div>
+      <div class="fact"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <line x1="22" x2="2" y1="12" y2="12" /> <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /> <line x1="6" x2="6.01" y1="16" y2="16" /> <line x1="10" x2="10.01" y1="16" y2="16" /> </svg><h3 class="h4">Nothing stored</h3><p>What you type and what's on your screen are never saved or logged.</p></div>
+      <div class="fact"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /> <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /> </svg><h3 class="h4">Passwords stay yours</h3><p>In password fields Typoglot does nothing and remembers nothing.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="control">
+  <div class="wrap duo">
+    <div>
+      <h2 class="h2">Backspace undoes it. Your choice always wins.</h2>
+      <div class="demo undo" role="img" aria-label="Press Backspace right after a fix and привет turns back into ghbdtn.">
+        <span>привет</span><span class="key key--wide"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="M10 5a2 2 0 0 0-1.344.519l-6.328 5.74a1 1 0 0 0 0 1.481l6.328 5.741A2 2 0 0 0 10 19h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z" /> <path d="m12 9 6 6" /> <path d="m18 9-6 6" /> </svg>Backspace</span><span class="nowrap"><span class="arrow">→</span><span>ghbdtn</span></span>
+      </div>
+      <ul class="list">
+        <li>Press Backspace right after a fix to get your word back.</li>
+        <li>Pick a layout by hand and Typoglot respects it until you move to another chat.</li>
+        <li>Pause for an hour, or for one app, from the tray.</li>
+      </ul>
+    </div>
+    <div>
+      <h2 class="h2">Wondering why? Typoglot will tell you.</h2>
+      <div class="why" role="img" aria-label="The Why panel lists recent decisions, each with its reason.">
+        <div class="why__bar"><img src="assets/img/typoglot-app-icon-small.svg" alt="">Why panel</div>
+        <div class="why__row"><span class="why__tag why__tag--fixed">Fixed</span><span><code>ghbdtn</code> → <code>привет</code>: Russian dictionary match.</span></div>
+        <div class="why__row"><span class="why__tag">Left</span><span><code>userId</code> as is: looks like code.</span></div>
+        <div class="why__row"><span class="why__tag">Skipped</span><span><code>React</code>: looks like a name in English text.</span></div>
+        <div class="why__row"><span class="why__tag why__tag--fixed">Switched</span><span>to Ukrainian: the open chat is in Ukrainian.</span></div>
+        <div class="why__row"><span class="why__tag">Paused</span><span>for Visual Studio Code.</span></div>
+      </div>
+      <p class="muted" style="margin-top:20px">Every fix and every skip comes with its reason, in plain words.</p>
+    </div>
+  </div>
+</section>
+
+<section class="section section--rule" id="languages">
+  <div class="wrap langs">
+    <div class="langs__text">
+      <h2 class="h2">English, Russian and Ukrainian to start</h2>
+      <p>Typoglot works with the keyboard layouts installed in Windows. More languages are on the way.</p>
+    </div>
+    <div class="langs__list">
+      <div class="lang"><div class="lang__code">EN</div><div class="lang__name">English</div></div>
+      <div class="lang"><div class="lang__code">RU</div><div class="lang__name">Русский</div></div>
+      <div class="lang"><div class="lang__code">UA</div><div class="lang__name">Українська</div></div>
+    </div>
+  </div>
+</section>
+
+<section class="section section--rule" id="questions">
+  <div class="wrap faq">
+    <div class="faq__head">
+      <h2 class="h2">Fair questions, plain answers</h2>
+      <p>Mostly about privacy, because that's what people ask first.</p>
+    </div>
+    <div class="faq__list"><details open><summary>Does Typoglot record what I type?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>No. It holds the word you're typing in memory just long enough to check it, then lets it go. Nothing you type is written to disk or sent anywhere.</p></details><details><summary>Does it need the internet?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>No. Typoglot has no network code, so it works the same with Wi-Fi off. It can't send your typing anywhere, because it can't send anything.</p></details><details><summary>How does it know which language a chat is in?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>When you open a chat, Typoglot reads the messages visible in that window, right on your computer, and works out the language. The text is never saved.</p></details><details><summary>What happens in password fields?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Nothing. Typoglot doesn't fix or remember anything typed into a password field.</p></details><details><summary>What if it fixes a word I typed on purpose?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Press Backspace right after the fix and the word comes back exactly as you typed it. Typoglot leaves that word alone for the rest of the session.</p></details><details><summary>Do I need an account?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>No account, no sign-up, no email. Download it, run it, type.</p></details><details><summary>Is there a version for Mac?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Windows comes first. The macOS version is next.</p></details></div>
+  </div>
+</section>
+</main>
+<div class="closing">
+  <div class="wrap closing__cta">
+    <img class="closing__mark" src="assets/img/typoglot-symbol-inverse.svg" alt="">
+    <h2 class="h1">Stop retyping. Start typing.</h2>
+    <p class="lead">Typoglot sits in the tray and keeps up with you. You won't notice it. That's the point.</p>
+    <div class="cta-row">
+      <a class="btn btn--primary btn--lg" href="download.html"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /> <polyline points="7 10 12 15 17 10" /> <line x1="12" x2="12" y1="15" y2="3" /> </svg>Download for Windows</a>
+    </div>
+    <p class="small hero__meta">For Windows 10 and 11. Works offline, no account.</p>
+  </div>
+  <footer class="site-footer">
+    <div class="wrap">
+      <img src="assets/img/typoglot-wordmark-inverse.svg" alt="Typoglot" width="124" height="30">
+      <nav aria-label="Footer">
+        <a href="download.html">Download</a>
+        <a href="download.html#releases">Release notes</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="mailto:hello@typoglot.com">hello@typoglot.com</a>
+      </nav>
+      <p class="small">© 2026 Typoglot. Type in any language. Never the wrong one.</p>
+    </div>
+  </footer>
+</div>
+</body>
+</html>
