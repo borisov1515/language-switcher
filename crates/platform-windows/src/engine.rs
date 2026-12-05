@@ -595,6 +595,14 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
     pub fn idle(&mut self) {
         let now = self.os.now();
         self.gate.beat(now as u32);
+        // Чтение поля не ответило (первое обращение к UI Automation бывает долгим, чужое окно
+        // может зависнуть): спрашиваем снова. Новый запрос заменит зависший поток чтения.
+        if let (Some(f), None, Some(sent)) = (self.focus, &self.field, self.probe_sent) {
+            if now.saturating_sub(sent) > PROBE_RETRY_MS {
+                self.note("probe", "retry", 0, now.saturating_sub(sent), false);
+                self.request_probe(&f, now);
+            }
+        }
         let lag = self
             .os
             .last_input_tick()

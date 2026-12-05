@@ -464,6 +464,35 @@ fn unknown_field_is_not_touched_until_it_is_inspected() {
 }
 
 #[test]
+fn unanswered_field_probe_is_repeated_while_idle() {
+    let mut r = Rig::new("en");
+    // Новое окно: чтение поля молчит.
+    r.w.borrow_mut().focus.as_mut().unwrap().top += 1;
+    r.e.on_focus_hint();
+    let first = r.w.borrow().probes.clone();
+    assert_eq!(first.len(), 1);
+    r.e.idle();
+    assert_eq!(
+        r.w.borrow().probes.len(),
+        1,
+        "рано: ответа ждём не меньше полсекунды"
+    );
+    r.w.borrow_mut().now += 600;
+    r.e.idle();
+    assert_eq!(r.w.borrow().probes.len(), 2, "запрос повторён");
+    // Ответ на повторный запрос принят, исправление снова возможно.
+    r.answer_probes(false);
+    r.w.borrow_mut().now += 600;
+    r.e.idle();
+    assert!(
+        r.w.borrow().probes.is_empty(),
+        "поле известно: повторов нет"
+    );
+    r.type_as("привет ", "ru");
+    assert_eq!(r.doc(), "привет ");
+}
+
+#[test]
 fn autocomplete_tail_is_deleted_before_erasing() {
     // ADR-027: в адресной строке подсказка дописывает выделенный хвост.
     let mut r = Rig::new("en");
