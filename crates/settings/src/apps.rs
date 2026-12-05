@@ -3,6 +3,34 @@
 //! Ядро сравнивает `FieldInfo::app` без учёта регистра и без «.exe» («cursor», «code»), поэтому
 //! в настройках храним то же: имя файла программы без пути и расширения, строчными буквами.
 
+/// Программы, в которых слова не исправляются никогда (ADR-014): терминалы (команды и пароли без
+/// признака пароля), удалённые рабочие столы и окна виртуальных машин (нажатия уходят в другую
+/// систему, где раскладка своя). Список не редактируется и в файл настроек не пишется.
+pub const BUILTIN_EXCLUDED: &[&str] = &[
+    "windowsterminal",
+    "openconsole",
+    "conhost",
+    "cmd",
+    "powershell",
+    "pwsh",
+    "wsl",
+    "wslhost",
+    "putty",
+    "kitty",
+    "mintty",
+    "alacritty",
+    "wezterm-gui",
+    "mstsc",
+    "msrdc",
+    "vmconnect",
+    "vmware",
+    "vmware-vmx",
+    "virtualboxvm",
+    "anydesk",
+    "teamviewer",
+    "parsecd",
+];
+
 /// Привести то, что ввёл человек или выдала система («C:\Program Files\Chrome\Chrome.exe»,
 /// «"notepad.exe"», «Telegram»), к имени для списка.
 pub fn normalize_app(input: &str) -> Result<String, String> {

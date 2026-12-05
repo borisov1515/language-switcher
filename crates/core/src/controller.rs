@@ -28,6 +28,9 @@ pub struct Config {
     pub fix_obvious_when_locked: bool,
     /// Исправлять ли, если сведения о поле получить не удалось (ADR-013).
     pub allow_unknown_field: bool,
+    /// Backspace сразу после исправления отменяет его (ADR-010). Если выключено, отмена остаётся
+    /// только по горячей клавише (`Controller::undo_now`).
+    pub undo_with_backspace: bool,
     /// Через сколько мс отмена перестаёт быть доступной.
     pub undo_ttl_ms: Millis,
     /// Сколько мс ждать `InputEvent::RetypeDone`. Если исполнитель так и не сообщил о конце
@@ -45,6 +48,7 @@ impl Config {
             strict_apps: vec!["cursor".into(), "code".into()],
             fix_obvious_when_locked: false,
             allow_unknown_field: false,
+            undo_with_backspace: true,
             undo_ttl_ms: 10_000,
             retype_timeout_ms: 1_000,
         }
@@ -100,6 +104,41 @@ pub enum Action {
         /// Что `keys` дадут в исходной раскладке: исходное слово и разделитель.
         text: String,
     },
+}
+
+/// Клавиши, на которые ядро ответит действием, если нажать их следующими. Платформе это нужно
+/// заранее: клавишу, запускающую исправление, надо задержать ещё в перехвате, а перехват сам
+/// ничего не решает (ADR-029). Список верен, пока ядро не получило нового события.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Armed {
+    /// Backspace отменит последнее исправление.
+    pub undo: bool,
+    /// Пробел, Tab и Enter исправят слово.
+    pub separators: bool,
+    /// Клавиши знаков, которые исправят слово (с учётом Shift и Caps Lock).
+    pub signs: Vec<TypedKey>,
+}
+
+impl Armed {
+    pub fn is_empty(&self) -> bool {
+        !self.undo && !self.separators && self.signs.is_empty()
+    }
+
+    /// Ответит ли ядро действием на такое нажатие.
+    pub fn contains(&self, pos: KeyPos, mods: Modifiers) -> bool {
+        if pos.extended || mods.ctrl || mods.alt || mods.win {
+            return false;
+        }
+        match pos.scan {
+            scan::BACKSPACE => self.undo,
+            scan::SPACE | scan::TAB | scan::ENTER => self.separators,
+            _ => self.signs.contains(&TypedKey {
+                pos,
+                shift: mods.shift,
+                caps: mods.caps,
+            }),
+        }
+    }
 }
 
 /// Знаки, которые запускают проверку слова (FR-01).
@@ -375,24 +414,12 @@ impl<C: LayoutCatalog> Controller<C> {
                     // состояние поля неизвестно: отмену не выдаём.
                     self.log(at, Reason::RetypePending, 0);
                 }
-                if let Some(u) = self.undo.take() {
-                    // Отмена: Backspace сразу после исправления.
-                    self.remembered.insert((u.app.clone(), u.word.clone()));
-                    if let Some(key) = &u.noted {
-                        self.forget_last_language(key);
-                    }
-                    self.generation = self.generation.next();
-                    self.set_layout(u.from.clone());
-                    self.manual_lock = false;
-                    self.reset_word();
-                    self.log(at, Reason::Undone, 0);
-                    self.retype = Some(at);
-                    return Some(Action::Undo {
-                        backspaces: u.backspaces,
-                        set_layout: u.from,
-                        keys: u.keys,
-                        text: u.text,
-                    });
+                if !self.config.undo_with_backspace {
+                    // Backspace — обычная клавиша: как любая другая, она гасит отмену.
+                    self.undo = None;
+                }
+                if let Some(action) = self.take_undo(at) {
+                    return Some(action);
                 }
                 self.generation = self.generation.next();
                 self.buf.pop();
@@ -424,28 +451,7 @@ impl<C: LayoutCatalog> Controller<C> {
                     .layout
                     .as_ref()
                     .and_then(|l| self.catalog.translate(l, pos, mods));
-                // Знак препинания сразу после слова — тоже повод проверить слово (FR-01). Клавиша
-                // считается знаком, если даёт его хотя бы в одной включённой раскладке: русская
-                // точка в EN выглядит как «/», а вопросительный знак — как «&».
-                let is_sign = |t: Option<String>| {
-                    t.is_some_and(|t| {
-                        let mut cs = t.chars();
-                        matches!((cs.next(), cs.next()), (Some(c), None) if TRIGGER_PUNCTUATION.contains(&c))
-                    })
-                };
-                // Если в текущей раскладке клавиша — буква, человек, скорее всего, продолжает слово
-                // («шею» не превращаем в `it.` на полпути): решаем на пробеле.
-                let letter_now = typed
-                    .as_deref()
-                    .is_some_and(|t| t.chars().any(char::is_alphabetic));
-                let is_trigger = !self.buf.is_empty()
-                    && !letter_now
-                    && (is_sign(typed.clone())
-                        || self
-                            .config
-                            .layouts
-                            .iter()
-                            .any(|l| is_sign(self.catalog.translate(l, pos, mods))));
+                let is_trigger = !self.buf.is_empty() && self.sign_ends_word(key);
                 let out = if is_trigger {
                     self.try_correct(key, false, at, field)
                 } else {
@@ -468,6 +474,131 @@ impl<C: LayoutCatalog> Controller<C> {
                 None
             }
         }
+    }
+
+    /// Отмена последнего исправления, если она ещё доступна.
+    fn take_undo(&mut self, at: Millis) -> Option<Action> {
+        let u = self.undo.take()?;
+        self.remembered.insert((u.app.clone(), u.word.clone()));
+        if let Some(key) = &u.noted {
+            self.forget_last_language(key);
+        }
+        self.generation = self.generation.next();
+        self.set_layout(u.from.clone());
+        self.manual_lock = false;
+        self.reset_word();
+        self.log(at, Reason::Undone, 0);
+        self.retype = Some(at);
+        Some(Action::Undo {
+            backspaces: u.backspaces,
+            set_layout: u.from,
+            keys: u.keys,
+            text: u.text,
+        })
+    }
+
+    /// Отмена по горячей клавише (FR-12): то же, что Backspace сразу после исправления, но сама
+    /// клавиша в поле не попадает. `None`, если отменять нечего или идёт перенабор.
+    pub fn undo_now(&mut self, at: Millis) -> Option<Action> {
+        if self.retype_active(at) {
+            return None;
+        }
+        if self
+            .undo
+            .as_ref()
+            .is_some_and(|u| at.saturating_sub(u.at) > self.config.undo_ttl_ms)
+        {
+            self.undo = None;
+        }
+        self.take_undo(at)
+    }
+
+    fn retype_active(&self, at: Millis) -> bool {
+        self.retype
+            .is_some_and(|since| at.saturating_sub(since) <= self.config.retype_timeout_ms)
+    }
+
+    /// Клавиша знака заканчивает слово (FR-01): в текущей раскладке она не буква и хотя бы в
+    /// одной включённой раскладке даёт знак препинания (русская точка в EN выглядит как «/»,
+    /// вопросительный знак — как «&»). Если сейчас это буква, человек, скорее всего, продолжает
+    /// слово («шею» не превращаем в `it.` на полпути): решаем на пробеле.
+    fn sign_ends_word(&self, key: TypedKey) -> bool {
+        let is_sign = |t: Option<String>| {
+            t.is_some_and(|t| {
+                let mut cs = t.chars();
+                matches!((cs.next(), cs.next()), (Some(c), None) if TRIGGER_PUNCTUATION.contains(&c))
+            })
+        };
+        let typed = self
+            .layout
+            .as_ref()
+            .and_then(|l| self.catalog.translate(l, key.pos, key.mods()));
+        let letter_now = typed
+            .as_deref()
+            .is_some_and(|t| t.chars().any(char::is_alphabetic));
+        !letter_now
+            && (is_sign(typed)
+                || self
+                    .config
+                    .layouts
+                    .iter()
+                    .any(|l| is_sign(self.catalog.translate(l, key.pos, key.mods()))))
+    }
+
+    /// Что клавиша знака даёт в исходной и в новой раскладке. `None`: решать рано — в новой
+    /// раскладке эта клавиша буква, слово ещё не закончено (`cgfcb,` → «спасиб»); вернёмся к нему
+    /// на следующем разделителе.
+    fn sign_texts(
+        &self,
+        from: &LayoutId,
+        to: &LayoutId,
+        key: TypedKey,
+    ) -> Option<(String, String)> {
+        let old = self.catalog.translate(from, key.pos, key.mods())?;
+        let new = self.catalog.translate(to, key.pos, key.mods())?;
+        if new.chars().any(char::is_alphabetic) {
+            return None;
+        }
+        Some((old, new))
+    }
+
+    /// На какие клавиши ядро ответит действием, если нажать их следующими в момент `at`
+    /// (см. `Armed`). Состояние не меняется.
+    pub fn armed(&self, at: Millis, field: Option<&FieldInfo>) -> Armed {
+        let mut out = Armed::default();
+        if self.retype_active(at) || field.is_some_and(|f| f.is_password) {
+            return out;
+        }
+        out.undo = self.config.undo_with_backspace
+            && self
+                .undo
+                .as_ref()
+                .is_some_and(|u| at.saturating_sub(u.at) <= self.config.undo_ttl_ms);
+        if self.buf.is_empty() {
+            return out;
+        }
+        let (Ok((_, target, _, _)), Some(from)) = (self.evaluate(field), self.layout.as_ref())
+        else {
+            return out;
+        };
+        out.separators = true;
+        for scan in crate::layouts::printable_scans() {
+            for (shift, caps) in [(false, false), (true, false), (false, true), (true, true)] {
+                let key = TypedKey {
+                    pos: KeyPos {
+                        scan,
+                        extended: false,
+                    },
+                    shift,
+                    caps,
+                };
+                if self.sign_ends_word(key) && self.sign_texts(from, &target.layout, key).is_some()
+                {
+                    out.signs.push(key);
+                }
+            }
+        }
+        out
     }
 
     /// Проверить накопленное слово перед клавишей `key`. `is_separator`: пробел, Tab или Enter
@@ -511,15 +642,7 @@ impl<C: LayoutCatalog> Controller<C> {
             };
             (None, s.to_string(), s.to_string())
         } else {
-            let old = self.catalog.translate(&from, key.pos, key.mods())?;
-            let new = self
-                .catalog
-                .translate(&target.layout, key.pos, key.mods())?;
-            // В новой раскладке эта клавиша — буква: слово ещё не закончено (`cgfcb,` → «спасиб»),
-            // решать рано. Вернёмся к нему на следующем разделителе.
-            if new.chars().any(char::is_alphabetic) {
-                return None;
-            }
+            let (old, new) = self.sign_texts(&from, &target.layout, key)?;
             (Some(new.clone()), old, new)
         };
         self.log(at, reason, keys);

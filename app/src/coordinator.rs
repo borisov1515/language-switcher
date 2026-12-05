@@ -1,10 +1,11 @@
-//! Фоновый поток: связывает настройки, раскладку системы, плашку, горячие клавиши и окно.
+//! Фоновый поток: связывает настройки, раскладку системы, плашку, горячие клавиши, исправление
+//! набора и окно.
 //!
 //! Раскладку окна в фокусе опрашивает десять раз в секунду (ADR-015), список клавиатур — раз в
 //! секунду, поэтому новая клавиатура появляется в настройках без перезапуска (FR-19).
 //! Решений здесь нет: поток только переносит состояние.
 
-use crate::platform::{self, Badge, HotkeyAction, HotkeyRegistry};
+use crate::platform::{self, Badge, HotkeyAction, HotkeyRegistry, Typing};
 use crate::tray::Tray;
 use crate::ui;
 use ls_settings::badge::{self, ActiveLayout};
@@ -44,12 +45,24 @@ fn run(app: AppHandle, model: Arc<Model>, tray: Tray) {
     let badge = Badge::start()
         .map_err(|e| eprintln!("плашка не запущена: {e}"))
         .ok();
+    // Исправление слов (функция 1). Если не запустилось, остальное продолжает работать.
+    let typing = Typing::start(&model, platform::diag_log_path())
+        .map_err(|e| eprintln!("исправление набора не запущено: {e}"))
+        .ok()
+        .map(Arc::new);
     let hotkeys = {
         let m = model.clone();
-        HotkeyRegistry::start(move |action| {
-            if action == HotkeyAction::TogglePause {
+        let typing = typing.clone();
+        HotkeyRegistry::start(move |action| match action {
+            HotkeyAction::TogglePause => {
                 let _ = m.toggle_pause();
             }
+            HotkeyAction::Undo => {
+                if let Some(t) = &typing {
+                    t.undo();
+                }
+            }
+            HotkeyAction::ForceFix => {}
         })
         .map_err(|e| eprintln!("горячие клавиши не запущены: {e}"))
         .ok()
@@ -91,6 +104,11 @@ fn run(app: AppHandle, model: Arc<Model>, tray: Tray) {
             continue;
         }
         dirty = false;
+
+        // Языки, исключения, пауза и горячие клавиши действуют со следующего нажатия.
+        if let Some(t) = &typing {
+            t.apply(&model);
+        }
 
         if let Some(b) = &badge {
             b.show(badge::content(

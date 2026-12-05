@@ -2,7 +2,7 @@
 //! код окна и трея собирался (платформенный слой macOS — веха M7).
 
 use ls_settings::badge::{ActiveLayout, BadgeContent, BadgeStyle};
-use ls_settings::{Autostart, Hotkeys, InstalledLayout};
+use ls_settings::{Autostart, Hotkeys, InstalledLayout, Model};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -22,7 +22,9 @@ mod imp {
     use super::*;
     use ls_platform_windows::autostart::RegistryAutostart;
     use ls_platform_windows::badge::BadgeWindow;
+    use ls_platform_windows::engine::{Chord, EngineConfig};
     use ls_platform_windows::hotkeys::HotkeyService;
+    use ls_platform_windows::service::TypingService;
     use ls_platform_windows::{apps, dpi, keyboards};
 
     pub fn init_process() {
@@ -60,6 +62,47 @@ mod imp {
         }
     }
 
+    /// Настройки для потока контроллера: решения ядра и горячие клавиши, нажатия которых ядру
+    /// не показываются.
+    fn engine_config(model: &Model) -> EngineConfig {
+        let mut cfg = EngineConfig::new(model.controller_config());
+        let hotkeys = model.store().get().hotkeys;
+        cfg.hotkeys = HotkeyAction::ALL
+            .into_iter()
+            .filter(|a| a.wired())
+            .filter_map(|a| hotkeys.get(a))
+            .map(|hk| Chord {
+                vk: hk.key.windows_vk() as u8,
+                ctrl: hk.ctrl,
+                alt: hk.alt,
+                shift: hk.shift,
+                win: hk.win,
+            })
+            .collect();
+        cfg
+    }
+
+    /// Исправление слов, набранных не в той раскладке (функция 1).
+    pub struct Typing(TypingService);
+
+    impl Typing {
+        /// `diag` — файл журнала диагностики (коды причин без текста); `None` — не вести.
+        pub fn start(model: &Model, diag: Option<PathBuf>) -> Result<Typing, String> {
+            let classifier = Arc::new(ls_langdata::builtin_classifier());
+            TypingService::start(classifier, engine_config(model), diag).map(Typing)
+        }
+
+        /// Настройки изменились: применить без перезапуска (FR-21).
+        pub fn apply(&self, model: &Model) {
+            self.0.configure(engine_config(model));
+        }
+
+        /// Горячая клавиша «Отменить исправление».
+        pub fn undo(&self) {
+            self.0.undo_hotkey();
+        }
+    }
+
     pub struct HotkeyRegistry(HotkeyService);
 
     impl HotkeyRegistry {
@@ -86,6 +129,19 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     use super::*;
+
+    /// Исправление набора есть только в Windows (платформенный слой macOS — веха M7).
+    pub struct Typing;
+
+    impl Typing {
+        pub fn start(_model: &Model, _diag: Option<PathBuf>) -> Result<Typing, String> {
+            Err("исправление набора есть только в Windows".into())
+        }
+
+        pub fn apply(&self, _model: &Model) {}
+
+        pub fn undo(&self) {}
+    }
 
     pub fn init_process() {}
 
@@ -132,6 +188,19 @@ mod imp {
 }
 
 pub use imp::*;
+
+/// Файл журнала диагностики: ключ запуска `--diag-log <путь>` или переменная `LS_DIAG_LOG`.
+/// По умолчанию журнал не ведётся. В нём только коды причин, длина слова, имя программы и время
+/// (ADR-016).
+pub fn diag_log_path() -> Option<PathBuf> {
+    let mut args = std::env::args_os().skip(1);
+    while let Some(a) = args.next() {
+        if a == "--diag-log" {
+            return args.next().map(PathBuf::from);
+        }
+    }
+    std::env::var_os("LS_DIAG_LOG").map(PathBuf::from)
+}
 
 /// Автозапуск недоступен: причина показывается в окне.
 struct Unavailable(String);

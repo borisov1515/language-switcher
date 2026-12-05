@@ -1,0 +1,605 @@
+//! Поток контроллера: связывает очередь перехвата, ядро и исполнитель ввода (ADR-028, ADR-029).
+//!
+//! Здесь нет вызовов ОС: всё системное приходит через `Os`, поэтому порядок действий проверяется
+//! тестами на любой машине, с поддельной «программой» вместо Windows. Настоящая реализация `Os` —
+//! в `os.rs`.
+//!
+//! Конфиденциальность: в диагностику идут только коды причин, длина слова в клавишах, имя
+//! программы и время (ADR-016). Текст и сами клавиши не записываются.
+
+use crate::gate::{Gate, Kind, RawEvent};
+use ls_core::classifier::Classifier;
+use ls_core::controller::{Action, Config, Controller, TypedKey};
+use ls_core::diag::Reason;
+use ls_core::layouts::scan;
+use ls_core::ports::{FieldInfo, LayoutCatalog};
+use ls_core::types::{InputEvent, KeyPos, LayoutId, Millis, Modifiers};
+use std::sync::Arc;
+
+/// Окно и поле, куда сейчас идёт ввод.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Focus {
+    /// Окно верхнего уровня.
+    pub top: u64,
+    /// Окно с фокусом ввода (ему отправляется запрос раскладки, ADR-008).
+    pub field: u64,
+    pub thread: u32,
+    pub pid: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AppInfo {
+    /// Имя файла программы без «.exe», строчными.
+    pub name: String,
+    pub elevated: bool,
+}
+
+/// Одно нажатие для исполнителя: клавиша и модификаторы, с которыми её надо нажать.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stroke {
+    pub pos: KeyPos,
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub win: bool,
+}
+
+impl Stroke {
+    fn plain(scan: u16, extended: bool) -> Stroke {
+        Stroke {
+            pos: KeyPos { scan, extended },
+            shift: false,
+            ctrl: false,
+            alt: false,
+            win: false,
+        }
+    }
+}
+
+/// Проверка поля непосредственно перед исправлением (ADR-027).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Guard {
+    /// Поле пароля; `None` — прочитать не удалось.
+    pub password: Option<bool>,
+    /// Длина выделения в поле; `None` — прочитать не удалось.
+    pub selection: Option<usize>,
+}
+
+/// Сведения о поле, прочитанные при смене фокуса.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Probe {
+    pub password: Option<bool>,
+    /// Фокус перешёл на другой элемент по сравнению с прошлым чтением.
+    pub changed: bool,
+}
+
+/// Сочетание клавиш, занятое горячей клавишей программы.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Chord {
+    pub vk: u8,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub win: bool,
+}
+
+impl Chord {
+    fn matches(&self, ev: &RawEvent) -> bool {
+        self.vk == ev.vk
+            && self.ctrl == ev.mods.ctrl()
+            && self.alt == ev.mods.alt()
+            && self.shift == ev.mods.shift()
+            && self.win == ev.mods.win()
+    }
+}
+
+/// Запись диагностики. Без текста и клавиш.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiagEvent {
+    /// `decision` — решение ядра; `fix`, `undo` — перенабор; остальное — служебные случаи.
+    pub what: &'static str,
+    pub reason: Option<Reason>,
+    /// Длина слова в клавишах.
+    pub keys: usize,
+    pub app: String,
+    /// Длительность перенабора, мс.
+    pub ms: u64,
+    pub ok: bool,
+    pub note: &'static str,
+}
+
+/// Всё, что контроллеру нужно от операционной системы.
+pub trait Os {
+    /// Монотонные часы, мс. Та же шкала, что у часов перехвата (младшие 32 бита).
+    fn now(&self) -> Millis;
+    fn focus(&self) -> Option<Focus>;
+    /// Раскладка потока, в котором фокус ввода.
+    fn layout(&self, focus: &Focus) -> Option<LayoutId>;
+    fn app(&self, focus: &Focus) -> AppInfo;
+    /// Запросить раскладку у окна с фокусом и дождаться подтверждения. `false` — не подтвердилась.
+    fn switch_layout(&mut self, focus: &Focus, to: &LayoutId) -> bool;
+    /// Нажать и отпустить клавишу; событие помечается как собственное.
+    fn tap(&mut self, stroke: Stroke);
+    fn pause(&mut self, ms: u32);
+    /// Прочитать пароль и выделение в поле с фокусом; ждать не дольше 30 мс.
+    fn guard(&mut self, focus: &Focus) -> Guard;
+    /// Прочитать сведения о поле в другом потоке; ответ придёт в `Engine::on_probe` с тем же
+    /// номером.
+    fn inspect(&mut self, focus: &Focus, token: u64);
+    /// Когда система последний раз видела ввод (часы перехвата).
+    fn last_input_tick(&self) -> u32;
+    /// Поставить перехват заново (сторож).
+    fn reinstall_hooks(&mut self);
+    fn log(&mut self, ev: &DiagEvent);
+}
+
+#[derive(Debug, Clone)]
+pub struct EngineConfig {
+    pub core: Config,
+    /// Горячие клавиши программы: их нажатия ядру не показываются.
+    pub hotkeys: Vec<Chord>,
+    /// Пауза между нажатиями при перенаборе, мс (ADR-028).
+    pub pace_ms: u32,
+}
+
+impl EngineConfig {
+    pub fn new(core: Config) -> Self {
+        EngineConfig {
+            core,
+            hotkeys: Vec::new(),
+            pace_ms: 3,
+        }
+    }
+}
+
+/// Не чаще чем раз в столько мс сторож переустанавливает перехват.
+const REINSTALL_EVERY_MS: Millis = 10_000;
+/// Перехват считается потерянным, если система видела ввод на столько мс позже, чем он.
+const HOOK_LAG_MS: u32 = 1_000;
+/// Через сколько мс без ответа сведения о поле запрашиваются снова.
+const PROBE_RETRY_MS: Millis = 500;
+
+pub struct Engine<O: Os, C: LayoutCatalog> {
+    ctl: Controller<C>,
+    os: O,
+    gate: Arc<Gate>,
+    cfg: EngineConfig,
+    focus: Option<Focus>,
+    app: AppInfo,
+    field: Option<FieldInfo>,
+    /// Раскладку окна удалось прочитать; иначе поле считается неизвестным.
+    layout_ok: bool,
+    token: u64,
+    probe_sent: Option<Millis>,
+    last_seq: u64,
+    last_reinstall: Millis,
+    /// Сколько раз сторож переустановил перехват.
+    pub reinstalls: u32,
+}
+
+impl<O: Os, C: LayoutCatalog> Engine<O, C> {
+    pub fn new(
+        os: O,
+        catalog: C,
+        classifier: Arc<Classifier>,
+        gate: Arc<Gate>,
+        cfg: EngineConfig,
+    ) -> Self {
+        let mut e = Engine {
+            ctl: Controller::new(catalog, classifier, cfg.core.clone()),
+            os,
+            gate,
+            cfg,
+            focus: None,
+            app: AppInfo::default(),
+            field: None,
+            layout_ok: false,
+            token: 0,
+            probe_sent: None,
+            last_seq: 0,
+            last_reinstall: 0,
+            reinstalls: 0,
+        };
+        let (now, focus) = (e.os.now(), e.os.focus());
+        e.focus_changed(focus, now);
+        e
+    }
+
+    pub fn controller(&self) -> &Controller<C> {
+        &self.ctl
+    }
+
+    pub fn os(&self) -> &O {
+        &self.os
+    }
+
+    pub fn os_mut(&mut self) -> &mut O {
+        &mut self.os
+    }
+
+    fn tick32(&self) -> u32 {
+        self.os.now() as u32
+    }
+
+    /// Передать событие ядру и выписать его новые решения в диагностику.
+    fn feed(&mut self, ev: InputEvent) -> Option<Action> {
+        let seen = self.ctl.diag().total();
+        let field = if self.layout_ok {
+            self.field.as_ref()
+        } else {
+            None
+        };
+        let act = self.ctl.handle(ev, field);
+        for r in self.ctl.diag().since(seen) {
+            self.os.log(&DiagEvent {
+                what: "decision",
+                reason: Some(r.reason),
+                keys: r.keys,
+                app: self.app.name.clone(),
+                ms: 0,
+                ok: true,
+                note: "",
+            });
+        }
+        act
+    }
+
+    fn note(&mut self, what: &'static str, note: &'static str, keys: usize, ms: u64, ok: bool) {
+        self.os.log(&DiagEvent {
+            what,
+            reason: None,
+            keys,
+            app: self.app.name.clone(),
+            ms,
+            ok,
+            note,
+        });
+    }
+
+    /// Опубликовать для перехвата список клавиш, которые сейчас запустят действие.
+    fn rearm(&mut self) {
+        let field = if self.layout_ok {
+            self.field.as_ref()
+        } else {
+            None
+        };
+        let armed = self.ctl.armed(self.os.now(), field);
+        self.gate.publish(self.last_seq, &armed);
+    }
+
+    fn focus_changed(&mut self, focus: Option<Focus>, at: Millis) {
+        self.feed(InputEvent::FocusChanged { at });
+        self.focus = focus;
+        self.field = None;
+        self.app = AppInfo::default();
+        self.layout_ok = false;
+        self.probe_sent = None;
+        if let Some(f) = focus {
+            self.app = self.os.app(&f);
+            self.request_probe(&f, at);
+            self.sync_layout(at, true);
+        }
+    }
+
+    fn request_probe(&mut self, focus: &Focus, at: Millis) {
+        self.token += 1;
+        self.probe_sent = Some(at);
+        self.os.inspect(focus, self.token);
+    }
+
+    /// Сверить раскладку окна с тем, что знает ядро. `ours`: смена не считается ручной (сменился
+    /// фокус или мы сами её запросили); иначе человек переключил раскладку сам (ADR-009).
+    fn sync_layout(&mut self, at: Millis, ours: bool) {
+        let Some(f) = self.focus else {
+            return;
+        };
+        match self.os.layout(&f) {
+            Some(actual) => {
+                self.layout_ok = true;
+                if self.ctl.current_layout() != Some(&actual) {
+                    self.feed(InputEvent::LayoutChanged {
+                        layout: actual,
+                        by_us: ours,
+                        at,
+                    });
+                }
+            }
+            None => self.layout_ok = false,
+        }
+    }
+
+    /// Окно или поле с фокусом могло смениться (сигнал наблюдателя).
+    pub fn on_focus_hint(&mut self) {
+        let at = self.os.now();
+        let cur = self.os.focus();
+        if cur != self.focus {
+            self.focus_changed(cur, at);
+        } else if let Some(f) = cur {
+            // Окно то же: возможно, фокус перешёл на другой элемент внутри него (страница в
+            // браузере). Решит ответ о поле.
+            self.request_probe(&f, at);
+        }
+        self.rearm();
+    }
+
+    /// Ответ о поле с фокусом.
+    pub fn on_probe(&mut self, token: u64, probe: Probe) {
+        if token != self.token {
+            return;
+        }
+        let at = self.os.now();
+        self.probe_sent = None;
+        let Some(f) = self.focus else {
+            return;
+        };
+        if probe.changed && self.field.is_some() {
+            // Другой элемент в том же окне: слово и отмена к нему не относятся (FR-13).
+            self.feed(InputEvent::FocusChanged { at });
+            self.sync_layout(at, true);
+        }
+        self.field = probe.password.map(|is_password| FieldInfo {
+            app: self.app.name.clone(),
+            window: f.top,
+            is_password,
+            is_read_only: false,
+            ime_composing: false,
+            elevated: self.app.elevated,
+        });
+        self.rearm();
+    }
+
+    /// Новые настройки: действуют со следующего нажатия.
+    pub fn set_config(&mut self, cfg: EngineConfig) {
+        self.ctl.config = cfg.core.clone();
+        self.cfg = cfg;
+        self.rearm();
+    }
+
+    /// Обработать всё, что накопилось в очереди перехвата.
+    pub fn pump(&mut self) {
+        while let Some(ev) = self.gate.pop() {
+            self.gate.beat(self.tick32());
+            self.last_seq = ev.seq;
+            if self.gate.take_overflow() {
+                // Часть событий потеряна: накопленному слову верить нельзя.
+                let at = self.os.now();
+                self.feed(InputEvent::FocusChanged { at });
+                self.note("overflow", "queue", 0, 0, false);
+            }
+            match ev.kind {
+                Kind::Mouse | Kind::Foreign => {
+                    let at = self.os.now();
+                    self.feed(InputEvent::Mouse { at });
+                }
+                Kind::Key => self.on_key(&ev),
+            }
+            self.rearm();
+            if ev.held {
+                self.gate.release(ev.seq);
+            }
+        }
+    }
+
+    fn on_key(&mut self, ev: &RawEvent) {
+        let at = self.os.now();
+        let stroke = Stroke {
+            pos: ev.pos(),
+            shift: ev.mods.shift(),
+            ctrl: ev.mods.ctrl(),
+            alt: ev.mods.alt(),
+            win: ev.mods.win(),
+        };
+        if self.cfg.hotkeys.iter().any(|h| h.matches(ev)) {
+            // Собственная горячая клавиша: ядру её не показываем, иначе она погасила бы отмену.
+            if ev.held {
+                self.os.tap(stroke);
+            }
+            return;
+        }
+        let cur = self.os.focus();
+        if cur != self.focus {
+            self.focus_changed(cur, at);
+        } else {
+            self.sync_layout(at, false);
+            if self.field.is_none() {
+                if let (Some(f), true) = (
+                    cur,
+                    self.probe_sent
+                        .is_none_or(|t| at.saturating_sub(t) > PROBE_RETRY_MS),
+                ) {
+                    self.request_probe(&f, at);
+                }
+            }
+        }
+        let act = self.feed(InputEvent::KeyDown {
+            pos: ev.pos(),
+            mods: Modifiers {
+                shift: ev.mods.shift(),
+                caps: ev.mods.caps(),
+                altgr: false,
+                ctrl: ev.mods.ctrl(),
+                alt: ev.mods.alt(),
+                win: ev.mods.win(),
+            },
+            at,
+            injected_by_us: false,
+        });
+        match (act, ev.held) {
+            (None, false) => {}
+            // Клавиша задержана, а действия нет: отдаём её программе как есть.
+            (None, true) => self.os.tap(stroke),
+            (Some(a), true) => self.execute(a, Some(stroke)),
+            (Some(a), false) => {
+                // Перехват не задержал клавишу (список был устаревшим), она уже в программе.
+                // Исправлять поверх неё нельзя: отказываемся.
+                let keys = action_keys(&a);
+                self.cancel_retype();
+                self.note("skip", "late", keys, 0, false);
+            }
+        }
+    }
+
+    /// Ядро уже считает, что перенабор начат; сообщаем, что его не было.
+    fn cancel_retype(&mut self) {
+        let at = self.os.now();
+        self.feed(InputEvent::RetypeDone {
+            completed: false,
+            at,
+        });
+        // Ядро запомнило раскладку, которую собиралось включить: возвращаем настоящую.
+        self.sync_layout(at, true);
+    }
+
+    /// Какой Shift нужен при повторе клавиши. Если Caps Lock с момента нажатия переключили,
+    /// для буквы Shift меняется на противоположный: на регистр буквы они действуют одинаково.
+    fn stroke_of(&self, key: TypedKey, layout: &LayoutId) -> Stroke {
+        let mut shift = key.shift;
+        if key.caps != self.gate.caps_on() {
+            let letter = self
+                .ctl
+                .catalog()
+                .translate(layout, key.pos, Modifiers::default())
+                .is_some_and(|t| t.chars().any(char::is_alphabetic));
+            if letter {
+                shift = !shift;
+            }
+        }
+        Stroke {
+            shift,
+            ..Stroke::plain(key.pos.scan, key.pos.extended)
+        }
+    }
+
+    fn tap(&mut self, stroke: Stroke) {
+        self.os.tap(stroke);
+        self.gate.beat(self.tick32());
+    }
+
+    fn tap_paced(&mut self, stroke: Stroke) {
+        self.tap(stroke);
+        self.os.pause(self.cfg.pace_ms);
+    }
+
+    /// Выполнить действие ядра: стереть, сменить раскладку с подтверждением, нажать те же
+    /// клавиши (ADR-028). `trigger` — задержанная клавиша, которая запустила действие.
+    fn execute(&mut self, action: Action, trigger: Option<Stroke>) {
+        let t0 = self.os.now();
+        let (what, backspaces, set_layout, keys, after) = match action {
+            Action::Correct {
+                backspaces,
+                set_layout,
+                keys,
+                after,
+                ..
+            } => ("fix", backspaces, set_layout, keys, Some(after)),
+            Action::Undo {
+                backspaces,
+                set_layout,
+                keys,
+                ..
+            } => ("undo", backspaces, set_layout, keys, None),
+        };
+        let n = keys.len();
+        let Some(focus) = self.focus else {
+            if let Some(t) = trigger {
+                self.tap(t);
+            }
+            self.cancel_retype();
+            self.note("skip", "no_focus", n, 0, false);
+            return;
+        };
+        // Страховка перед стиранием (ADR-027): пароль не трогаем, выделение убираем.
+        let guard = self.os.guard(&focus);
+        self.gate.beat(self.tick32());
+        if guard.password == Some(true) {
+            if let Some(f) = self.field.as_mut() {
+                f.is_password = true;
+            }
+            if let Some(t) = trigger {
+                self.tap(t);
+            }
+            self.cancel_retype();
+            self.note("skip", "password", 0, 0, false);
+            return;
+        }
+        if guard.selection.is_some_and(|len| len > 0) {
+            self.tap_paced(Stroke::plain(scan::DELETE, true));
+        }
+        for _ in 0..backspaces {
+            self.tap_paced(Stroke::plain(scan::BACKSPACE, false));
+        }
+        let switched = self.os.switch_layout(&focus, &set_layout);
+        self.gate.beat(self.tick32());
+        // Если раскладка не подтвердилась, те же клавиши вернут в поле исходный текст: слово
+        // останется таким, каким его набрал человек.
+        for k in &keys {
+            let s = self.stroke_of(*k, &set_layout);
+            self.tap_paced(s);
+        }
+        if let Some(a) = after {
+            let s = self.stroke_of(a, &set_layout);
+            self.tap(s);
+        }
+        let at = self.os.now();
+        self.feed(InputEvent::RetypeDone {
+            completed: switched,
+            at,
+        });
+        if !switched {
+            self.sync_layout(at, true);
+        }
+        let note = match (switched, guard.selection) {
+            (false, _) => "layout_not_confirmed",
+            (true, Some(len)) if len > 0 => "selection_deleted",
+            (true, None) => "selection_unknown",
+            (true, Some(_)) => "",
+        };
+        self.note(what, note, n, at.saturating_sub(t0), switched);
+    }
+
+    /// Горячая клавиша «Отменить исправление» (FR-12).
+    pub fn undo_hotkey(&mut self) {
+        // Пока идёт отмена, клавиши человека задерживаются, как при обычном исправлении.
+        let held = self.gate.engine_hold(self.tick32());
+        self.pump();
+        let at = self.os.now();
+        if let Some(a) = self.ctl.undo_now(at) {
+            self.note("decision", "undo_hotkey", 0, 0, true);
+            self.execute(a, None);
+        }
+        self.rearm();
+        if held {
+            self.gate.engine_release();
+        }
+        self.pump();
+    }
+
+    /// Периодическая проверка (несколько раз в секунду): сторож перехвата (NFR-07).
+    pub fn idle(&mut self) {
+        let now = self.os.now();
+        self.gate.beat(now as u32);
+        let lag = self
+            .os
+            .last_input_tick()
+            .wrapping_sub(self.gate.last_seen());
+        // Система видела ввод заметно позже, чем перехват: Windows сняла его молча.
+        if lag > HOOK_LAG_MS
+            && lag < u32::MAX / 2
+            && now.saturating_sub(self.last_reinstall) >= REINSTALL_EVERY_MS
+        {
+            self.last_reinstall = now;
+            self.reinstalls += 1;
+            self.os.reinstall_hooks();
+            self.note("watchdog", "hooks_reinstalled", 0, 0, true);
+        }
+    }
+}
+
+fn action_keys(a: &Action) -> usize {
+    match a {
+        Action::Correct { keys, .. } | Action::Undo { keys, .. } => keys.len(),
+    }
+}
+
+#[cfg(test)]
+mod tests;

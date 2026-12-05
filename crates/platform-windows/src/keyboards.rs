@@ -62,6 +62,12 @@ pub fn describe(hkl: u32) -> InstalledLayout {
     }
 }
 
+/// Код языка раскладки («en», «ru», «uk»); пустая строка, если язык не определён.
+pub fn lang_of(hkl: u32) -> String {
+    let locale = locale_name(klid::lang_id(hkl));
+    locale.split('-').next().unwrap_or("").to_lowercase()
+}
+
 fn locale_name(lang_id: u16) -> String {
     let mut buf = [0u16; 85];
     let n = unsafe { LCIDToLocaleName(lang_id as u32, Some(&mut buf), LOCALE_ALLOW_NEUTRAL_NAMES) };

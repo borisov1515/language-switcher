@@ -1,0 +1,187 @@
+//! Чтение сведений о поле с фокусом через UI Automation (ADR-013, ADR-027): пароль, выделение,
+//! сменился ли элемент. Отдельный поток: чужое окно может не отвечать, и тогда поток бросается, а
+//! вместо него создаётся новый (ADR-003). Текст поля отсюда никуда не передаётся: считается
+//! только длина выделения.
+
+use crate::engine::{Guard, Probe};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+};
+use windows::Win32::UI::Accessibility::{
+    CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern, UIA_TextPatternId,
+};
+
+/// Поток считается зависшим, если один запрос выполняется дольше.
+const STUCK_AFTER: Duration = Duration::from_millis(1000);
+/// Длина выделения считается не дальше этого числа знаков: нужен только ответ «есть или нет».
+const SELECTION_LIMIT: i32 = 500;
+
+enum Request {
+    Probe(u64),
+    Guard(Sender<Guard>),
+}
+
+type OnProbe = Arc<dyn Fn(u64, Probe) + Send + Sync>;
+
+pub struct Inspector {
+    tx: Sender<Request>,
+    on_probe: OnProbe,
+    /// Когда рабочий поток начал текущий запрос (мс от `epoch`, 0 — свободен).
+    busy_since: Arc<AtomicU64>,
+    epoch: Instant,
+    /// Сколько раз поток пришлось заменить.
+    pub respawns: u32,
+}
+
+fn focused(uia: &IUIAutomation) -> Option<IUIAutomationElement> {
+    unsafe { uia.GetFocusedElement().ok() }
+}
+
+fn is_password(el: &IUIAutomationElement) -> Option<bool> {
+    unsafe { el.CurrentIsPassword().ok().map(|b| b.as_bool()) }
+}
+
+/// Длина выделения в поле; `None`, если поле не отдаёт текстовый образец.
+fn selection_len(el: &IUIAutomationElement) -> Option<usize> {
+    unsafe {
+        let pattern: IUIAutomationTextPattern = el.GetCurrentPatternAs(UIA_TextPatternId).ok()?;
+        let ranges = pattern.GetSelection().ok()?;
+        let mut len = 0usize;
+        for i in 0..ranges.Length().ok()? {
+            if let Ok(range) = ranges.GetElement(i) {
+                // Текст выделения живёт только здесь и сразу превращается в число.
+                len += range.GetText(SELECTION_LIMIT).map(|t| t.len()).unwrap_or(0);
+            }
+        }
+        Some(len)
+    }
+}
+
+fn worker(rx: Receiver<Request>, on_probe: OnProbe, busy_since: Arc<AtomicU64>, epoch: Instant) {
+    let uia: Option<IUIAutomation> = unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()
+    };
+    let mut last: Option<IUIAutomationElement> = None;
+    let mut queued: Option<Request> = None;
+    loop {
+        let req = match queued.take() {
+            Some(r) => r,
+            None => match rx.recv() {
+                Ok(r) => r,
+                Err(_) => break,
+            },
+        };
+        // Несколько запросов о фокусе подряд: отвечаем только на последний. Запрос перед
+        // исправлением (`Guard`) в очереди не обгоняем и не теряем.
+        let req = match req {
+            Request::Probe(mut token) => {
+                loop {
+                    match rx.try_recv() {
+                        Ok(Request::Probe(newer)) => token = newer,
+                        Ok(other) => {
+                            queued = Some(other);
+                            break;
+                        }
+                        Err(_) => break,
+                    }
+                }
+                Request::Probe(token)
+            }
+            other => other,
+        };
+        busy_since.store(epoch.elapsed().as_millis() as u64 + 1, Ordering::SeqCst);
+        match req {
+            Request::Probe(token) => {
+                let el = uia.as_ref().and_then(focused);
+                let password = el.as_ref().and_then(is_password);
+                let changed = match (&uia, &last, &el) {
+                    (Some(uia), Some(a), Some(b)) => unsafe {
+                        // Если сравнить не удалось, считаем элемент прежним: лишний сброс слова
+                        // хуже пропущенного.
+                        !uia.CompareElements(a, b)
+                            .map(|same| same.as_bool())
+                            .unwrap_or(true)
+                    },
+                    (_, None, None) => false,
+                    _ => true,
+                };
+                last = el;
+                on_probe(token, Probe { password, changed });
+            }
+            Request::Guard(reply) => {
+                let el = uia.as_ref().and_then(focused);
+                let password = el.as_ref().and_then(is_password);
+                let selection = match (&el, password) {
+                    // В поле пароля выделение не читаем вовсе.
+                    (Some(el), Some(false)) => selection_len(el),
+                    _ => None,
+                };
+                let _ = reply.send(Guard {
+                    password,
+                    selection,
+                });
+            }
+        }
+        busy_since.store(0, Ordering::SeqCst);
+    }
+}
+
+impl Inspector {
+    /// `on_probe` вызывается в рабочем потоке: делайте в нём только отправку события дальше.
+    pub fn start(on_probe: impl Fn(u64, Probe) + Send + Sync + 'static) -> Inspector {
+        let on_probe: OnProbe = Arc::new(on_probe);
+        let epoch = Instant::now();
+        let (tx, busy_since) = Self::spawn(on_probe.clone(), epoch);
+        Inspector {
+            tx,
+            on_probe,
+            busy_since,
+            epoch,
+            respawns: 0,
+        }
+    }
+
+    fn spawn(on_probe: OnProbe, epoch: Instant) -> (Sender<Request>, Arc<AtomicU64>) {
+        let (tx, rx) = channel();
+        let busy = Arc::new(AtomicU64::new(0));
+        let busy2 = busy.clone();
+        let _ = std::thread::Builder::new()
+            .name("ls-inspect".into())
+            .spawn(move || worker(rx, on_probe, busy2, epoch));
+        (tx, busy)
+    }
+
+    /// Если рабочий поток застрял в чужом окне, бросить его и завести новый.
+    fn replace_if_stuck(&mut self) {
+        let since = self.busy_since.load(Ordering::SeqCst);
+        let now = self.epoch.elapsed().as_millis() as u64 + 1;
+        if since != 0 && now.saturating_sub(since) > STUCK_AFTER.as_millis() as u64 {
+            let (tx, busy) = Self::spawn(self.on_probe.clone(), self.epoch);
+            // Старый поток завершится сам, когда чужое окно ответит: его канал закрыт.
+            self.tx = tx;
+            self.busy_since = busy;
+            self.respawns += 1;
+        }
+    }
+
+    /// Прочитать сведения о поле; ответ придёт в `on_probe`.
+    pub fn probe(&mut self, token: u64) {
+        self.replace_if_stuck();
+        let _ = self.tx.send(Request::Probe(token));
+    }
+
+    /// Пароль и выделение прямо сейчас; ждём не дольше `timeout`.
+    pub fn guard(&mut self, timeout: Duration) -> Guard {
+        self.replace_if_stuck();
+        let (tx, rx) = channel();
+        if self.tx.send(Request::Guard(tx)).is_err() {
+            return Guard::default();
+        }
+        rx.recv_timeout(timeout).unwrap_or_default()
+    }
+}

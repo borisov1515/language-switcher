@@ -477,3 +477,47 @@ fn retype_failed_drops_undo() {
     };
     assert_eq!(s.ctl.handle(bs, s.field.as_ref()), None);
 }
+
+#[test]
+fn fr12_hotkey_undoes_the_correction_without_typing_anything() {
+    let mut s = sim("en");
+    s.type_as("привет ", "ru");
+    assert_eq!(s.doc, "привет ");
+    s.hotkey_undo();
+    assert_eq!(s.doc, "ghbdtn ");
+    assert_eq!(s.layout.0, "en");
+    // Второе нажатие ничего не делает: отменять больше нечего.
+    s.hotkey_undo();
+    assert_eq!(s.doc, "ghbdtn ");
+}
+
+#[test]
+fn fr13_hotkey_undo_is_unavailable_after_another_key() {
+    let mut s = sim("en");
+    s.type_as("привет ", "ru");
+    s.type_as("а", "ru");
+    s.hotkey_undo();
+    assert_eq!(s.doc, "привет а");
+}
+
+#[test]
+fn fr12_backspace_undo_can_be_switched_off_and_hotkey_still_works() {
+    let mut s = sim("en");
+    s.ctl.config.undo_with_backspace = false;
+    s.type_as("привет ", "ru");
+    s.backspace();
+    assert_eq!(
+        s.doc, "привет",
+        "Backspace стёр один символ, как без программы"
+    );
+    assert_eq!(s.layout.0, "ru");
+    // Backspace — обычная клавиша: после него отмена недоступна (FR-13).
+    s.hotkey_undo();
+    assert_eq!(s.doc, "привет");
+
+    let mut s = sim("en");
+    s.ctl.config.undo_with_backspace = false;
+    s.type_as("привет ", "ru");
+    s.hotkey_undo();
+    assert_eq!(s.doc, "ghbdtn ");
+}
