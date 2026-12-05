@@ -4,7 +4,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from logo import *
 NAME=sys.argv[1] if len(sys.argv)>1 else 'typoglot'
 OUT=os.path.join(os.path.dirname(__file__),'..'); os.makedirs(OUT+'/logo',exist_ok=True); os.makedirs(OUT+'/icon',exist_ok=True); os.makedirs(OUT+'/social',exist_ok=True)
-INK='#16181D'; OR='#FF5B2E'; PAPER='#F6F4EF'; WHITE='#FFFFFF'
+INK='#1C2360'; OR='#FF5B2E'; PAPER='#F6F4EF'; WHITE='#FFFFFF'
 def save(p,s): open(f'{OUT}/{p}','w').write(s)
 def svgdoc(W,H,body,title):
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W:.1f} {H:.1f}" width="{W:.0f}" height="{H:.0f}" role="img" aria-label="{title}"><title>{title}</title>{body}</svg>\n'

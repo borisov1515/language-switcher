@@ -4,7 +4,7 @@ from fontTools.pens.transformPen import TransformPen
 from glyphs import font
 import os
 M=os.path.join(os.path.dirname(__file__),'..','fonts','Manrope-VF.ttf')
-INK='#16181D'; OR='#FF5B2E'; PAPER='#F6F4EF'
+INK='#1C2360'; OR='#FF5B2E'; PAPER='#F6F4EF'
 def glyph_path(ch,wght,size,x,y):
     f=font(M,wght); s=size/f['head'].unitsPerEm; g=f.getBestCmap()[ord(ch)]
     p=pathops.Path(); f.getGlyphSet()[g].draw(TransformPen(p.getPen(),(s,0,0,-s,x,y)))

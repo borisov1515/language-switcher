@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://typoglot.com/sitemap.xml
