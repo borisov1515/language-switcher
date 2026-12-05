@@ -16,7 +16,25 @@ def icon(name):
     return s.replace("<svg ", '<svg aria-hidden="true" ', 1)
 
 
-THEME_JS = "<script>if(new URLSearchParams(location.search).get('theme')==='dark')document.documentElement.dataset.theme='dark'</script>"
+THEME_JS = ("<script>(function(){var q=new URLSearchParams(location.search),d=document.documentElement;"
+            "if(q.get('theme')==='dark')d.dataset.theme='dark';if(q.get('v'))d.dataset.variant=q.get('v');"
+            "if(q.get('short'))d.dataset.short='1'})()</script>")
+
+BRAND = pathlib.Path(sys.argv[3]) if len(sys.argv) > 3 else OUT / "assets" / "img"
+
+
+def svg(name, cls=""):
+    """Inline a brand SVG so its dark parts follow the text color."""
+    s = (BRAND / name).read_text()
+    s = re.sub(r"<title>.*?</title>", "", s)
+    s = re.sub(r'\s(width|height|role|aria-label)="[^"]*"', "", s)
+    return s.replace("<svg ", f'<svg aria-hidden="true" class="{cls}" ', 1)
+
+
+WORDMARK = svg("typoglot-wordmark-color.svg").replace('fill="#16181D"', 'fill="currentColor"')
+SYMBOL = svg("typoglot-symbol-color.svg").replace('fill="#FF5B2E"', 'class="mark-a"').replace('fill="#16181D"', 'class="mark-b"')
+APPICON = svg("typoglot-app-icon-small.svg", "app-icon")
+APPICON_BIG = svg("typoglot-app-icon.svg", "app-icon")
 
 
 def head(title, desc):
@@ -39,10 +57,7 @@ def head(title, desc):
 
 
 def logo(inverse_only=False):
-    if inverse_only:
-        return '<img src="assets/img/typoglot-wordmark-inverse.svg" alt="Typoglot" width="124" height="30">'
-    return ('<img class="logo--light" src="assets/img/typoglot-wordmark-color.svg" alt="Typoglot" width="124" height="30">'
-            '<img class="logo--dark" src="assets/img/typoglot-wordmark-inverse.svg" alt="Typoglot" width="124" height="30">')
+    return WORDMARK
 
 
 def header(current="", bare=False):
@@ -67,7 +82,7 @@ def closing(cta=True, soon=False):
     elif cta:
         block = f"""
   <div class="wrap closing__cta">
-    <img class="closing__mark" src="assets/img/typoglot-symbol-inverse.svg" alt="">
+    <div class="closing__mark">{SYMBOL}</div>
     <h2 class="h1">Stop retyping. Start typing.</h2>
     <p class="lead">Typoglot sits in the tray and keeps up with you. You won't notice it. That's the point.</p>
     <div class="cta-row">
@@ -88,7 +103,7 @@ def closing(cta=True, soon=False):
     return f"""<div class="closing">{mark}{block}
   <footer class="site-footer">
     <div class="wrap">
-      {logo(True)}{links}
+      <span class="logo">{logo(True)}</span>{links}
       <p class="small">© 2026 Typoglot. Type in any language. Never the wrong one.</p>
     </div>
   </footer>
@@ -242,7 +257,7 @@ def index():
     <div>
       <h2 class="h2">Wondering why? Typoglot will tell you.</h2>
       <div class="why" role="img" aria-label="The Why panel lists recent decisions, each with its reason.">
-        <div class="why__bar"><img src="assets/img/typoglot-app-icon-small.svg" alt="">Why panel</div>
+        <div class="why__bar">{APPICON}Why panel</div>
         <div class="why__row"><span class="why__tag why__tag--fixed">Fixed</span><span><code>ghbdtn</code> → <code>привет</code>: Russian dictionary match.</span></div>
         <div class="why__row"><span class="why__tag">Left</span><span><code>userId</code> as is: looks like code.</span></div>
         <div class="why__row"><span class="why__tag">Skipped</span><span><code>React</code>: looks like a name in English text.</span></div>
@@ -291,7 +306,7 @@ def download():
 <div class="wrap dl">
   <section class="dl__card" aria-labelledby="win">
     <div class="dl__top">
-      <img src="assets/img/typoglot-app-icon.svg" alt="">
+      {APPICON_BIG}
       <div>
         <h2 class="h2" id="win">Typoglot for Windows</h2>
         <p class="muted">Version 1.0.0, released March 2, 2027</p>
@@ -312,7 +327,7 @@ def download():
     <h2 class="h3" id="after">After the download</h2>
     <ol class="steps">
       <li><h3 class="h4">Run the installer</h3><p>It takes a few seconds and doesn't ask for administrator rights.</p></li>
-      <li><h3 class="h4">Find Typoglot in the tray</h3><p>The split “o” next to the clock means it's on.</p><span class="tray"><img src="assets/img/typoglot-app-icon-small.svg" alt="">Typoglot — on</span></li>
+      <li><h3 class="h4">Find Typoglot in the tray</h3><p>The split “o” next to the clock means it's on.</p><span class="tray">{APPICON}Typoglot — on</span></li>
       <li><h3 class="h4">Just type</h3><p>Press space after a word. Backspace right after undoes a fix.</p><span class="demo mini"><span class="wrong">ghbdtn</span><span class="arrow">→</span><span>привет</span></span></li>
     </ol>
   </section>
