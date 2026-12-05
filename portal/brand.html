@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Бренд — Language Switcher</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>.logo-row{display:flex;gap:16px;flex-wrap:wrap;align-items:center}.logo-row .card{display:flex;align-items:center;justify-content:center;min-height:120px;margin:0}.sw{display:inline-block;width:18px;height:18px;border-radius:4px;vertical-align:-4px;margin-right:6px;border:1px solid #0002}.demo{font-family:"JetBrains Mono",Consolas,monospace}</style></head>
+<body data-updated="5 декабря 2026">
+<main>
+<h1>Бренд</h1>
+<p class="lead">Имя, логотип и правила бренда для западного рынка. Полный бренд-бук — в артефакте «Typoglot — бренд-бук» (у владельца в Claude); файлы — в папке <code>brand/</code> репозитория.</p>
+<div class="warn"><b>Имя ждёт выбора владельца.</b> Предложено Typoglot (<a href="decisions.html#adr-029">ADR-029</a>). Пока имя не принято, в коде, путях и файлах программы остаётся рабочее название Language Switcher.</div>
+
+<h2>Имя</h2>
+<table>
+<tr><th style="width:160px">Вариант</th><th>Смысл</th><th style="width:160px">.com на 5 декабря</th><th>Риски</th></tr>
+<tr><td><b>Typoglot</b> (рекомендовано)</td><td>typo + polyglot: «опечатки полиглота»</td><td><span class="tag t-ok">свободен</span></td><td>В USPTO совпадений нет, в сети не найдено.</td></tr>
+<tr><td>Shiftglot</td><td>клавиша Shift + polyglot</td><td><span class="tag t-ok">свободен</span></td><td>Звучит жёстче.</td></tr>
+<tr><td>Lingodar</td><td>lingo + radar</td><td><span class="tag t-ok">свободен</span></td><td>Похоже на школу Lingoda.</td></tr>
+<tr><td>Pollytype</td><td>попугай Полли + poly</td><td><span class="tag t-ok">свободен</span></td><td>Пересечение с Amazon Polly.</td></tr>
+</table>
+<p class="muted">Домены проверены в реестре .com (Verisign RDAP): из ~400 вариантов свободны около 100, короткие слова вроде Keyshift, Polykey, Keyglot заняты. Проверка товарного знака — только поиск USPTO по точному слову; перед запуском нужна проверка поверенным (США, ЕС, Великобритания).</p>
+
+<h2>Логотип</h2>
+<p>Буква «o» одинакова в латинице, кириллице и греческом. Она разрезана пополам: левая половина — signal, правая — цвет текста, половинки сдвинуты, как слово не в той раскладке. Основа — Manrope ExtraBold.</p>
+<div class="logo-row">
+<div class="card" style="background:#F6F4EF;width:360px"><img src="../brand/logo/typoglot-wordmark-color.svg" alt="Typoglot" style="width:280px"></div>
+<div class="card" style="background:#16181D;width:360px"><img src="../brand/logo/typoglot-wordmark-inverse.svg" alt="Typoglot" style="width:280px"></div>
+<div class="card" style="width:140px"><img src="../brand/icon/typoglot-app-icon.svg" alt="Значок" style="width:96px"></div>
+<div class="card" style="width:140px;gap:10px"><img src="../brand/icon/typoglot-app-icon-32.png" alt="32"><img src="../brand/icon/typoglot-app-icon-16.png" alt="16"></div>
+</div>
+
+<h2>Коротко о бренде</h2>
+<table>
+<tr><th style="width:180px">Что</th><th>Решение</th></tr>
+<tr><td>Обещание</td><td><i>The right language, before the first letter.</i></td></tr>
+<tr><td>Слоган</td><td><i>Type in any language. Never the wrong one.</i></td></tr>
+<tr><td>Аудитория</td><td>Люди, которые каждый день пишут на двух алфавитах: эмигранты и их семьи, разработчики, переводчики, студенты (США, Канада, Великобритания, ЕС, Израиль).</td></tr>
+<tr><td>Опоры</td><td>Invisible · Private by design · You're in charge · Explains itself — совпадают с продуктовыми принципами из <a href="requirements.html">требований</a>.</td></tr>
+<tr><td>Цвета</td><td><span class="sw" style="background:#16181D"></span>Ink <code>#16181D</code> · <span class="sw" style="background:#F6F4EF"></span>Paper <code>#F6F4EF</code> · <span class="sw" style="background:#FF5B2E"></span>Signal <code>#FF5B2E</code>, пропорция 60 / 30 / 10</td></tr>
+<tr><td>Шрифты</td><td>Manrope (заголовки), Inter (текст и окна), JetBrains Mono (коды языков, примеры). Все OFL 1.1, есть кириллица с украинскими буквами и греческий.</td></tr>
+<tr><td>Голос</td><td>Английский, коротко и просто, показываем пример вместо похвалы (<span class="demo">ghbdtn → привет</span>). Без «AI-powered», «magic», «seamless». Языки — не флаги.</td></tr>
+<tr><td>Плашка раскладки</td><td>Ink-фон, paper-текст, рамка graphite, 2 буквы (EN, RU, UA). Форма и размер уже как в PR 2; цвета и шрифт JetBrains Mono — отдельная задача.</td></tr>
+</table>
+
+<h2>Что сделать владельцу</h2>
+<ul>
+<li>Выбрать имя (карточка в треде брендинга).</li>
+<li>Купить домен выбранного имени сразу после выбора (около 11 $ в год), по желанию — .app и .io.</li>
+<li>Перед расходами на запуск — проверка имени патентным поверенным.</li>
+</ul>
+</main>
+<script src="assets/nav.js"></script>
+</body></html>
