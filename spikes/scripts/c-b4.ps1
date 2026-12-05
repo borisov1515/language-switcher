@@ -32,6 +32,9 @@ $Defs = @{
          prep={ Key-CtrlE; Start-Sleep -Milliseconds 800 }; reset={ Sel-All-Del }; read={ (SpikeJ 'read').text }; how='ls-spike read (UIA значение поля) + ls-spike fg' }
  start = @{ app='Меню «Пуск» Windows 11 (26H2)'; field='поле поиска «Пуска»'; noLaunch=$true; win=''; proc=@(); post={ Key-Esc }
          prep={ Key-Esc; Start-Sleep -Milliseconds 500; Key-Win; Start-Sleep -Milliseconds 2000 }; reset={ Sel-All-Del }; read={ (SpikeJ 'read').text }; how='ls-spike read (UIA значение поля) + ls-spike fg' }
+ pytxt = @{ app='PyCharm 2025.3 (сборка 253.28294.336), режим LightEdit'; field='редактор файла py1.txt (Java/AWT, UIA без TextPattern)'; exe='C:\Program Files\JetBrains\PyCharm\bin\pycharm64.exe'; args='C:\ls\py1.txt'; win='py1.txt'; proc=@('pycharm64')
+         prep={ Start-Sleep 20; Key-Enter; Start-Sleep -Milliseconds 2500 }   # диалог «Open in Project» — по умолчанию «Stay in LightEdit»
+         reset={ Sel-All-Del }; read={ Key-Ctrl 's'; Start-Sleep -Milliseconds 1000; File-Text 'C:\ls\py1.txt' }; how='файл C:\ls\py1.txt после Ctrl+S + ls-spike fg' }
  vsjs = @{ app='VS Code 1.149.0'; field='редактор файла .js (автозакрытие скобок и кавычек, IntelliSense; в файле есть идентификатор ghbdtnabc)'; exe='C:\ls\apps\vscode\Code.exe'; args='--user-data-dir=C:\ls\vsc-ud --extensions-dir=C:\ls\vsc-ext --disable-extensions --skip-welcome C:\ls\vs-t.js'; win='vs-t.js'; proc=@('Code')
          prepfile=$true; reset={ Sel-All-Del; Type-Keys 'const ghbdtnabc = 1;' 40; Start-Sleep -Milliseconds 400; Key-Esc; Key-Enter; Start-Sleep -Milliseconds 400 }
          read={ Key-Ctrl 's'; Start-Sleep -Milliseconds 1000; Last-Line (File-Text 'C:\ls\vs-t.js') }; how='файл C:\ls\vs-t.js после Ctrl+S (последняя строка) + ls-spike fg'
@@ -59,7 +62,7 @@ foreach ($an in $Apps) {
   $d = $Defs[$an]
   if (-not $d) { "нет определения для $an"; continue }
   Stop-Procs $d.proc; Start-Sleep 2
-  $null = Guest { foreach ($f in 'n2.txt','s1.txt','k1.txt','vs-t.js') { [IO.File]::WriteAllText("C:\ls\$f", '', (New-Object Text.UTF8Encoding($false))) }; [IO.File]::WriteAllText('C:\ls\vault\note1.md', '', (New-Object Text.UTF8Encoding($false))) }
+  $null = Guest { foreach ($f in 'n2.txt','s1.txt','k1.txt','vs-t.js','py1.txt','py1.py') { [IO.File]::WriteAllText("C:\ls\$f", '', (New-Object Text.UTF8Encoding($false))) }; [IO.File]::WriteAllText('C:\ls\vault\note1.md', '', (New-Object Text.UTF8Encoding($false))) }
   if (-not $d.noLaunch) { & "$VmDir\guest-ui.ps1" -Exe $d.exe -Arguments $d.args; Start-Sleep 14 }
   if ($d.win) { $null = SpikeJ "activate $($d.win)"; Start-Sleep 1 }
   if ($d.prep) { & $d.prep }
