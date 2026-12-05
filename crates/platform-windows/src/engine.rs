@@ -271,6 +271,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         self.feed(InputEvent::FocusChanged { at });
         self.focus = focus;
         self.field = None;
+        self.gate.set_field_known(false);
         self.app = AppInfo::default();
         self.layout_ok = false;
         self.probe_sent = None;
@@ -337,6 +338,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             self.feed(InputEvent::FocusChanged { at });
             self.sync_layout(at, true);
         }
+        self.gate.set_field_known(probe.password.is_some());
         self.field = probe.password.map(|is_password| FieldInfo {
             app: self.app.name.clone(),
             window: f.top,

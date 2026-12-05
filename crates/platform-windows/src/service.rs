@@ -190,6 +190,11 @@ impl TypingService {
         self.send(Msg::UndoHotkey);
     }
 
+    /// Известно ли, что за поле в фокусе. Пока нет, исправления не будет (ADR-013).
+    pub fn field_known(&self) -> bool {
+        self.gate.field_known()
+    }
+
     pub fn stats(&self) -> GateStats {
         self.gate.stats()
     }

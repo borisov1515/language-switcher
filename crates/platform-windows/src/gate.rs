@@ -193,6 +193,8 @@ pub struct Gate {
     /// Какие клавиши-модификаторы физически нажаты (по собственным наблюдениям перехвата).
     phys: AtomicU8,
     caps: AtomicBool,
+    /// Контроллер знает, что за поле в фокусе (пароль или нет). Только для состояния и проверок.
+    field_known: AtomicBool,
     /// Чьи отпускания надо проглотить: скан-код (8 бит) | extended << 8.
     swallowed: [AtomicU64; 8],
     overflow: AtomicBool,
@@ -228,6 +230,7 @@ impl Gate {
             beat: AtomicU32::new(0),
             phys: AtomicU8::new(0),
             caps: AtomicBool::new(false),
+            field_known: AtomicBool::new(false),
             swallowed: Default::default(),
             overflow: AtomicBool::new(false),
             last_seen: AtomicU32::new(0),
@@ -522,6 +525,14 @@ impl Gate {
 
     pub fn caps_on(&self) -> bool {
         self.caps.load(O)
+    }
+
+    pub fn set_field_known(&self, known: bool) {
+        self.field_known.store(known, O);
+    }
+
+    pub fn field_known(&self) -> bool {
+        self.field_known.load(O)
     }
 
     pub fn last_seen(&self) -> u32 {

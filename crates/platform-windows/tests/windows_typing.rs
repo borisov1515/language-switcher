@@ -200,18 +200,24 @@ fn click(raw: isize) {
     wait_for("окно в фокусе", || unsafe {
         GetForegroundWindow() == hwnd(raw)
     });
-    // Программа узнаёт о новом поле не мгновенно: чтение поля идёт в фоне.
-    std::thread::sleep(Duration::from_millis(500));
+    std::thread::sleep(Duration::from_millis(100));
+}
+
+/// Программа узнаёт о поле не мгновенно: чтение поля идёт в фоне, а пока поле неизвестно,
+/// исправления нет (ADR-013). Первое обращение к UI Automation после запуска бывает долгим.
+fn field_ready(service: &TypingService) {
+    wait_for("программа знает поле в фокусе", || service.field_known());
 }
 
 /// Очистить поле и начать в нём с заданной раскладкой. Раскладка меняется, пока фокус в соседнем
 /// окне: смену раскладки в самом поле программа приняла бы за ручной выбор человека и перестала
 /// бы исправлять в нём (ADR-009).
-fn fresh(target: isize, other: isize, hkl: u32) {
+fn fresh(service: &TypingService, target: isize, other: isize, hkl: u32) {
     click(other);
     set_layout(target, hkl);
     unsafe { SetWindowTextW(hwnd(target), w!("")).expect("очистка поля") };
     click(target);
+    field_ready(service);
 }
 
 fn settled(raw: isize, want: &str) {
@@ -272,7 +278,7 @@ fn typing_is_fixed_undone_and_guarded_on_real_windows() {
         Some(log.clone()),
     )
     .expect("служба исправления");
-    fresh(plain, secret, EN);
+    fresh(&service, plain, secret, EN);
 
     // FR-01, FR-02: слово в неверной раскладке исправлено по пробелу, раскладка переключена.
     type_keys(&PRIVET);
@@ -293,13 +299,14 @@ fn typing_is_fixed_undone_and_guarded_on_real_windows() {
     settled(plain, "привет мир hello ");
     assert_eq!(layout_of(plain), EN);
 
-    // FR-12: Backspace сразу после исправления возвращает исходный текст и раскладку.
+    // FR-12: Backspace сразу после исправления возвращает исходный текст и раскладку. Разделитель
+    // остаётся на месте, как в сценарии симулятора `fr12_backspace_right_after_correction_undoes_it`.
     type_keys(&[BACKSPACE]);
-    settled(plain, "привет мир руддщ");
+    settled(plain, "привет мир руддщ ");
     assert_eq!(layout_of(plain), RU, "раскладка после отмены");
 
     // FR-13: после клика мышью отмены нет, Backspace стирает один знак.
-    fresh(plain, secret, EN);
+    fresh(&service, plain, secret, EN);
     type_keys(&PRIVET);
     type_keys(&[SPACE]);
     settled(plain, "привет ");
@@ -308,7 +315,7 @@ fn typing_is_fixed_undone_and_guarded_on_real_windows() {
     settled(plain, "привет");
 
     // FR-09: клавиши, нажатые во время исправления, не теряются и идут после слова.
-    fresh(plain, secret, EN);
+    fresh(&service, plain, secret, EN);
     type_keys(&PRIVET);
     let mut tail = vec![SPACE];
     tail.extend(MIR);
@@ -320,13 +327,14 @@ fn typing_is_fixed_undone_and_guarded_on_real_windows() {
     set_layout(plain, EN);
     unsafe { SetWindowTextW(hwnd(secret), w!("")).unwrap() };
     click(secret);
+    field_ready(&service);
     type_keys(&PRIVET);
     type_keys(&[SPACE]);
     settled(secret, "ghbdtn ");
     assert_eq!(layout_of(secret), EN, "раскладка в поле пароля");
 
     // Набор быстрее человека: либо исправлено, либо не тронуто, но никогда не испорчено.
-    fresh(plain, secret, EN);
+    fresh(&service, plain, secret, EN);
     let mut word = PRIVET.to_vec();
     word.push(SPACE);
     burst(&word);
@@ -344,7 +352,7 @@ fn typing_is_fixed_undone_and_guarded_on_real_windows() {
     std::thread::sleep(Duration::from_millis(1200));
     type_keys(&[SPACE, SPACE]);
     std::thread::sleep(Duration::from_millis(1500));
-    fresh(plain, secret, EN);
+    fresh(&service, plain, secret, EN);
     type_keys(&PRIVET);
     type_keys(&[SPACE]);
     settled(plain, "привет ");
