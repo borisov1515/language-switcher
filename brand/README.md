@@ -1,6 +1,6 @@
 # Бренд Typoglot
 
-Файлы бренда программы. Правила их применения — в бренд-буке (артефакт «Typoglot — бренд-бук») и кратко на странице портала `portal/brand.html`. Имя Typoglot принято владельцем 5 декабря (ADR-029).
+Файлы бренда программы. Правила их применения — в бренд-буке (артефакт «Typoglot — бренд-бук») и кратко на странице портала `portal/brand.html`. Имя Typoglot принято владельцем 5 декабря (ADR-029). Тёмный цвет ink — «синие чернила» `#1C2360` (ADR-030); значения цветов меняются только в `tokens.json` и константах скриптов `tools/`, после чего всё пересобирается.
 
 | Папка | Что внутри |
 |---|---|
@@ -20,5 +20,7 @@ pip install fonttools skia-pathops pillow
 python3 brand/tools/build.py typoglot       # SVG логотипа и значка
 python3 brand/tools/render_png.py typoglot  # PNG, ICO, соцкартинки (нужен Playwright для Node)
 ```
+
+После пересборки значок программы копируется в `app/icons/icon.ico` и `icon.png`, а логотипы и значок сайта — в `site/assets/img/`.
 
 Параметры (сдвиг половинок «o», зазор, трекинг) — в `tools/build.py`, функции `wordmark` и `symbol`.

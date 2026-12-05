@@ -16,12 +16,12 @@ const CSS = `
 @page{margin:0}
 *{box-sizing:border-box}
 html,body{margin:0}
-body{width:${W}px;background:#E4E1DA;color:#16181D;font:400 17px/27px Inter;-webkit-font-smoothing:antialiased}
+body{width:${W}px;background:#E4E1DA;color:#1C2360;font:400 17px/27px Inter;-webkit-font-smoothing:antialiased}
 .sheet{padding:64px 80px 80px}
 .head{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:48px;align-items:start;margin-bottom:48px}
-.num{font:700 15px/20px "JetBrains Mono";color:#5B606B}
+.num{font:700 15px/20px "JetBrains Mono";color:#565C7C}
 h1{font:800 44px/50px Manrope;letter-spacing:-.025em;margin:8px 0 0}
-.sub{color:#5B606B;margin-top:10px}
+.sub{color:#565C7C;margin-top:10px}
 ul.notes{margin:0;padding:0;list-style:none}
 ul.notes li{padding:10px 0;border-top:1px solid #C9C5BB}
 ul.notes li:last-child{border-bottom:1px solid #C9C5BB}
@@ -29,19 +29,19 @@ b{font-weight:600}
 code{font:500 15px/1 "JetBrains Mono"}
 .frames{display:flex;gap:32px;align-items:flex-start}
 .frame{flex:none;border:1px solid #BDB9AF;background:#fff;overflow:hidden}
-.frame--phone{border-radius:28px;border:6px solid #16181D}
+.frame--phone{border-radius:28px;border:6px solid #1C2360}
 .frame iframe{display:block;border:0}
-.cap{font:500 13px/18px Inter;color:#5B606B;margin:0 0 10px}
+.cap{font:500 13px/18px Inter;color:#565C7C;margin:0 0 10px}
 .col{flex:none}
 .stack>*+*{margin-top:48px}
 /* cover and text sheets */
-.dark{background:#16181D;color:#F6F4EF;height:900px;padding:96px 80px;position:relative}
+.dark{background:#1C2360;color:#F6F4EF;height:900px;padding:96px 80px;position:relative}
 .dark img.wm{width:300px;display:block}
 .dark h1{font:800 88px/92px Manrope;letter-spacing:-.03em;margin-top:150px}
-.dark .sub{color:#9AA0AA;font-size:20px;line-height:30px;margin-top:20px}
+.dark .sub{color:#B4BBE3;font-size:20px;line-height:30px;margin-top:20px}
 .dark ol{position:absolute;right:80px;top:96px;width:520px;margin:0;padding:0;list-style:none;counter-reset:n}
-.dark ol li{counter-increment:n;display:flex;gap:20px;padding:13px 0;border-top:1px solid #2E323A;font-size:18px}
-.dark ol li:last-child{border-bottom:1px solid #2E323A}
+.dark ol li{counter-increment:n;display:flex;gap:20px;padding:13px 0;border-top:1px solid #39448F;font-size:18px}
+.dark ol li:last-child{border-bottom:1px solid #39448F}
 .dark ol li::before{content:counter(n,decimal-leading-zero);font:700 15px/27px "JetBrains Mono";color:#FF5B2E}
 .text{min-height:900px}
 .cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:48px}
@@ -51,11 +51,16 @@ code{font:500 15px/1 "JetBrains Mono"}
 .map{display:flex;gap:16px;align-items:stretch;margin:8px 0 56px}
 .map div{flex:1;background:#F6F4EF;border:1px solid #BDB9AF;border-radius:16px;padding:20px 22px}
 .map div b{display:block;font:700 20px/28px Manrope}
-.map div span{display:block;font:500 13px/18px "JetBrains Mono";color:#5B606B;margin:2px 0 10px}
-.map div p{margin:0;font-size:15px;line-height:23px;color:#3A3F4A}
+.map div span{display:block;font:500 13px/18px "JetBrains Mono";color:#565C7C;margin:2px 0 10px}
+.map div p{margin:0;font-size:15px;line-height:23px;color:#3B4270}
 .q{counter-reset:q;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 64px;margin:0;padding:0;list-style:none}
+.brandrow{display:flex;gap:24px}
+.bcard{flex:1;height:220px;border:1px solid #BDB9AF;border-radius:16px;display:flex;align-items:center;justify-content:center}
+.swatches{display:flex;gap:24px;margin-top:36px}
+.swatches div{width:150px}.swatches i{display:block;height:72px;border-radius:12px;margin-bottom:10px}
+.swatches b{display:block;font:700 15px/20px Manrope}.swatches span{font:500 13px/18px "JetBrains Mono";color:#565C7C}
 .q li{counter-increment:q;position:relative;padding:16px 0 16px 52px;border-top:1px solid #C9C5BB}
-.q li::before{content:counter(q);position:absolute;left:0;top:16px;width:32px;height:32px;border-radius:50%;border:1px solid #7A7F88;display:grid;place-items:center;font:700 14px/1 "JetBrains Mono"}
+.q li::before{content:counter(q);position:absolute;left:0;top:16px;width:32px;height:32px;border-radius:50%;border:1px solid #757B9C;display:grid;place-items:center;font:700 14px/1 "JetBrains Mono"}
 .q b{display:block}
 `;
 
@@ -117,7 +122,7 @@ function frame(src, w, full, { offset = 0, h = full, phone = false } = {}) {
   sheets.push(page(`<div class="dark">
     <img class="wm" src="${SITE}/assets/img/typoglot-wordmark-inverse.svg">
     <h1>Макеты сайта</h1>
-    <p class="sub">typoglot.com, версия 1<br>5 декабря 2026</p>
+    <p class="sub">typoglot.com, версия 3, цвет «синие чернила»<br>5 декабря 2026</p>
     <ol>
       <li>Как устроен сайт</li>
       <li>Главная, компьютер</li>
@@ -127,6 +132,7 @@ function frame(src, w, full, { offset = 0, h = full, phone = false } = {}) {
       <li>Тёмная тема</li>
       <li>Заглушка до выхода программы</li>
       <li>Privacy и страница 404</li>
+      <li>Логотип и значок в новом цвете</li>
       <li>Что нужно решить</li>
     </ol></div>`));
 
@@ -141,7 +147,7 @@ function frame(src, w, full, { offset = 0, h = full, phone = false } = {}) {
     </div>
     <div class="cols">
       <div><h2>Из бренд-бука</h2><ul>
-        <li>Фон paper, блоки демонстраций ink. Signal только на главной кнопке, стрелках и зачёркивании.</li>
+        <li>Фон paper, блоки демонстраций ink. Ink теперь не чёрный, а «синие чернила» <code>#1C2360</code>. Signal только на главной кнопке, стрелках и зачёркивании.</li>
         <li>Manrope в заголовках, Inter в тексте, JetBrains Mono в примерах набора и кодах языков.</li>
         <li>Порядок сообщений как в разделе «Голос»: что это, как, почему можно доверять, контроль, призыв.</li>
         <li>Языки без флагов. В примерах только проверенные EN, RU, UA.</li>
@@ -193,7 +199,7 @@ function frame(src, w, full, { offset = 0, h = full, phone = false } = {}) {
   const darkCut = homeDark.tops.find(t => t > 2300) || 2700;
   sheets.push(page(`<div class="sheet">${head('06', 'Тёмная тема', 'Главная, 1440 px и 390 px, верхняя часть страницы', [
     'Включается сама, если в системе выбрана тёмная тема. Отдельного переключателя на сайте нет.',
-    'Цвета из тёмной темы бренд-бука: фон ink, текст paper, блоки демонстраций темнее фона, с тонкой рамкой.',
+    'Фон страницы в цвете синих чернил, текст paper, блоки демонстраций темнее фона, с тонкой рамкой.',
     'Кнопка и стрелки остаются signal, логотип берётся в светлом варианте.',
   ])}<div class="frames" style="gap:28px;flex-direction:column">${frame('index.html?theme=dark', D, homeDark.h, { h: darkCut })}
     ${phones(split(mHomeDark, 4).slice(0, 2).map(c => frame('index.html?theme=dark', M, mHomeDark.h, { ...c, phone: true })).join(''), split(mHomeDark, 4).slice(0, 2).map(c => c.h))}</div></div>`));
@@ -210,7 +216,26 @@ function frame(src, w, full, { offset = 0, h = full, phone = false } = {}) {
   ])}<div class="stack">${frame('privacy.html', D, priv.h)}${frame('404.html', D, Math.max(nf.h, 760))}</div></div>`));
 
   sheets.push(page(`<div class="sheet text">
-    <div class="num">09</div><h1>Что нужно решить</h1>
+    <div class="num">09</div><h1>Логотип и значок в новом цвете</h1>
+    <p class="sub" style="margin-bottom:36px;max-width:860px">Чёрный <code>#16181D</code> заменён синими чернилами <code>#1C2360</code> везде: в логотипе, значке программы, плашке раскладки и картинках для ссылок. Оранжевый и бумажный фон прежние. Текст на бумаге читается с запасом (контраст 13:1), текст на оранжевой кнопке проходит норму (4,7:1).</p>
+    <div class="brandrow">
+      <div class="bcard" style="background:#F6F4EF"><img src="${SITE}/assets/img/typoglot-wordmark-color.svg" style="width:340px"></div>
+      <div class="bcard" style="background:#1C2360;border-color:#1C2360"><img src="${SITE}/assets/img/typoglot-wordmark-inverse.svg" style="width:340px"></div>
+      <div class="bcard" style="background:#F6F4EF;gap:28px"><img src="${SITE}/assets/img/typoglot-app-icon.svg" style="width:128px"><img src="${SITE}/assets/img/typoglot-app-icon.svg" style="width:64px"><img src="${SITE}/assets/img/typoglot-app-icon-small.svg" style="width:32px"><img src="${SITE}/assets/img/typoglot-app-icon-small.svg" style="width:16px"></div>
+    </div>
+    <p class="cap" style="margin-top:36px">Картинка, которая показывается при отправке ссылки на сайт</p>
+    <img src="${SITE}/assets/img/typoglot-og-1200x630.png" style="width:760px;border-radius:16px;display:block">
+    <div class="swatches">
+      <div><i style="background:#1C2360"></i><b>Ink</b><span>#1C2360</span></div>
+      <div><i style="background:#2C3682"></i><b>Ink raised</b><span>#2C3682</span></div>
+      <div><i style="background:#4551A3"></i><b>Graphite</b><span>#4551A3</span></div>
+      <div><i style="background:#B4BBE3"></i><b>Stone</b><span>#B4BBE3</span></div>
+      <div><i style="background:#F6F4EF;border:1px solid #BDB9AF"></i><b>Paper</b><span>#F6F4EF</span></div>
+      <div><i style="background:#FF5B2E"></i><b>Signal</b><span>#FF5B2E</span></div>
+    </div></div>`));
+
+  sheets.push(page(`<div class="sheet text">
+    <div class="num">10</div><h1>Что нужно решить</h1>
     <p class="sub" style="margin-bottom:36px;max-width:820px">Макеты от этих ответов не ломаются, меняются отдельные строки. Можно ответить коротко по номерам.</p>
     <ol class="q">
       <li><b>Цена</b>На кнопке сейчас «Download for Windows» без слова free. Программа бесплатная, с пробным периодом или платная?</li>

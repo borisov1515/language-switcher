@@ -17,8 +17,7 @@ def icon(name):
 
 
 THEME_JS = ("<script>(function(){var q=new URLSearchParams(location.search),d=document.documentElement;"
-            "if(q.get('theme')==='dark')d.dataset.theme='dark';if(q.get('v'))d.dataset.variant=q.get('v');"
-            "if(q.get('short'))d.dataset.short='1'})()</script>")
+            "if(q.get('theme')==='dark')d.dataset.theme='dark'})()</script>")
 
 BRAND = pathlib.Path(sys.argv[3]) if len(sys.argv) > 3 else OUT / "assets" / "img"
 
@@ -31,8 +30,8 @@ def svg(name, cls=""):
     return s.replace("<svg ", f'<svg aria-hidden="true" class="{cls}" ', 1)
 
 
-WORDMARK = svg("typoglot-wordmark-color.svg").replace('fill="#16181D"', 'fill="currentColor"')
-SYMBOL = svg("typoglot-symbol-color.svg").replace('fill="#FF5B2E"', 'class="mark-a"').replace('fill="#16181D"', 'class="mark-b"')
+WORDMARK = svg("typoglot-wordmark-color.svg").replace('fill="#1C2360"', 'fill="currentColor"')
+SYMBOL = svg("typoglot-symbol-color.svg").replace('fill="#FF5B2E"', 'class="mark-a"').replace('fill="#1C2360"', 'class="mark-b"')
 APPICON = svg("typoglot-app-icon-small.svg", "app-icon")
 APPICON_BIG = svg("typoglot-app-icon.svg", "app-icon")
 
