@@ -38,6 +38,11 @@ $Defs = @{
  pypy = @{ app='PyCharm 2025.3 (сборка 253.28294.336), режим LightEdit'; field='редактор файла py1.py (тип Python, без проекта; полный режим проекта не открылся)'; exe='C:\Program Files\JetBrains\PyCharm\bin\pycharm64.exe'; args='C:\ls\py1.py'; win='py1.py'; proc=@('pycharm64')
          prep={ Start-Sleep 20; Key-Enter; Start-Sleep -Milliseconds 2500 }
          reset={ Sel-All-Del }; read={ Key-Ctrl 's'; Start-Sleep -Milliseconds 1000; File-Text 'C:\ls\py1.py' }; how='файл C:\ls\py1.py после Ctrl+S + ls-spike fg' }
+ kp = @{ app='KeePassXC 2.8.0'; field='поле поиска окна с новой локальной базой C:\ls\t.kdbx (база создана keepassxc-cli, тестовый пароль, вход в учётные записи не выполнялся)'; exe='C:\Program Files\KeePassXC\KeePassXC.exe'; args='C:\ls\t.kdbx'; win='KeePassXC'; proc=@('KeePassXC')
+         prep={ $null = SpikeJ "switch postfocus $EN"; Start-Sleep -Milliseconds 400; Type-Keys 'tp1' 60; Key-Enter; Start-Sleep 4; Key-Ctrl 'f'; Start-Sleep -Milliseconds 800 }
+         # зонд: после Ctrl+A+Backspace фокус уходит из поля (UIA: тип 50024), Ctrl+F возвращает фокус в поле и выделяет его текст. Сброс: Ctrl+F (до 3 раз, пока sel читается через TextPattern), Backspace, Ctrl+F.
+         reset={ foreach ($k in 1..3) { Key-Ctrl 'f'; Start-Sleep -Milliseconds 500; $s = SpikeJ 'sel'; if ($s.source -eq 'text_pattern') { break } }; Key-Backspace; Start-Sleep -Milliseconds 400; Key-Ctrl 'f'; Start-Sleep -Milliseconds 600 }
+         read={ (SpikeJ 'read').text }; how='ls-spike read (UIA значение поля поиска) + ls-spike fg + снимок' }
  vsjs = @{ app='VS Code 1.149.0'; field='редактор файла .js (автозакрытие скобок и кавычек, IntelliSense; в файле есть идентификатор ghbdtnabc)'; exe='C:\ls\apps\vscode\Code.exe'; args='--user-data-dir=C:\ls\vsc-ud --extensions-dir=C:\ls\vsc-ext --disable-extensions --skip-welcome C:\ls\vs-t.js'; win='vs-t.js'; proc=@('Code')
          prepfile=$true; reset={ Sel-All-Del; Type-Keys 'const ghbdtnabc = 1;' 40; Start-Sleep -Milliseconds 400; Key-Esc; Key-Enter; Start-Sleep -Milliseconds 400 }
          read={ Key-Ctrl 's'; Start-Sleep -Milliseconds 1000; Last-Line (File-Text 'C:\ls\vs-t.js') }; how='файл C:\ls\vs-t.js после Ctrl+S (последняя строка) + ls-spike fg'

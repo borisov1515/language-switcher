@@ -1,0 +1,4 @@
+﻿{"event":"start","method":"postfocus","layouts":"04090409:en 04190419:ru 04220422:uk"}
+{"event":"skip","exe":"KeePassXC.exe","reason":"password","typed_len":6,"selection_len":-1,"source":"password","guard_us":11246,"queued_keys":0}
+{"event":"skip","exe":"KeePassXC.exe","reason":"password","typed_len":6,"selection_len":-1,"source":"password","guard_us":3337,"queued_keys":0}
+{"event":"skip","exe":"KeePassXC.exe","reason":"password","typed_len":6,"selection_len":-1,"source":"password","guard_us":3399,"queued_keys":0}
