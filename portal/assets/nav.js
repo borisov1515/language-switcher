@@ -16,7 +16,7 @@ const PAGES=[
 (function(){
  const here=location.pathname.split("/").pop()||"index.html";
  const nav=document.createElement("nav");nav.id="side";
- let h='<div class="brand">Language Switcher</div><div class="sub">Портал проекта · локально, без интернета</div>';
+ let h='<div class="brand">Typoglot</div><div class="sub">Портал проекта · локально, без интернета</div>';
  h+='<input id="q" type="search" placeholder="Поиск по странице…">';
  for(const [f,t] of PAGES){h+=`<a href="${f}"${f===here?' class="active"':''}>${t}</a>`}
  h+='<div class="foot">Обновлено: <span id="upd"></span></div>';

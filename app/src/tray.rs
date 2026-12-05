@@ -42,7 +42,7 @@ pub fn build(app: &AppHandle, model: &Arc<Model>) -> tauri::Result<Tray> {
     )?;
     let model = model.clone();
     let mut builder = TrayIconBuilder::with_id("main")
-        .tooltip("Language Switcher")
+        .tooltip("Typoglot")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id().as_ref() {
