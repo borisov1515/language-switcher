@@ -315,6 +315,13 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         let cur = self.os.focus();
         if cur != self.focus {
             self.focus_changed(cur, at);
+            self.note(
+                "focus",
+                if cur.is_some() { "window" } else { "none" },
+                0,
+                0,
+                true,
+            );
         } else if let Some(f) = cur {
             // Окно то же: возможно, фокус перешёл на другой элемент внутри него (страница в
             // браузере). Решит ответ о поле.
@@ -325,10 +332,18 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
 
     /// Ответ о поле с фокусом.
     pub fn on_probe(&mut self, token: u64, probe: Probe) {
+        let at = self.os.now();
+        let waited = self.probe_sent.map_or(0, |t| at.saturating_sub(t));
         if token != self.token {
+            self.note("probe", "stale", 0, waited, false);
             return;
         }
-        let at = self.os.now();
+        let kind = match probe.password {
+            Some(true) => "password",
+            Some(false) => "plain",
+            None => "unknown",
+        };
+        self.note("probe", kind, 0, waited, probe.password.is_some());
         self.probe_sent = None;
         let Some(f) = self.focus else {
             return;
