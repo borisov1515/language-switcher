@@ -3,7 +3,7 @@
   Выполняет команду внутри ВМ через PowerShell Direct (без сети) или копирует файл в ВМ.
 .EXAMPLE
   .\guest.ps1 -Command { Get-WinUserLanguageList }
-  .\guest.ps1 -CopyFrom .\target\release\language-switcher.exe -CopyTo C:\ls\
+  .\guest.ps1 -CopyFrom .\target\release\typoglot.exe -CopyTo C:\ls\
 #>
 param([scriptblock]$Command, [string]$CopyFrom, [string]$CopyTo)
 . "$PSScriptRoot\common.ps1"

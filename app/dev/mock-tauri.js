@@ -18,7 +18,7 @@
     ],
     excluded_apps: ["windowsterminal"],
     autostart: { status: "disabled" },
-    settings_path: "C:\\Users\\User\\AppData\\Local\\LanguageSwitcher\\settings.json",
+    settings_path: "C:\\Users\\User\\AppData\\Local\\Typoglot\\settings.json",
     load_problem: null,
   };
   const calls = [];

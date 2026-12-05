@@ -72,7 +72,7 @@ fn running_apps_lists_only_executable_names() {
 
 #[test]
 fn autostart_roundtrip_uses_the_run_key_and_cleans_up() {
-    let name = format!("LanguageSwitcherTest{}", std::process::id());
+    let name = format!("TypoglotTest{}", std::process::id());
     let exe = std::env::current_exe().unwrap();
     let auto = RegistryAutostart::new(&name, &exe);
     // Путь тестовой программы в CI латинский; если нет — проверяем отказ.
@@ -91,6 +91,22 @@ fn autostart_roundtrip_uses_the_run_key_and_cleans_up() {
     auto.set(false).unwrap();
     assert_eq!(auto.state(), AutostartState::Disabled);
     auto.set(false).unwrap();
+}
+
+#[test]
+fn legacy_autostart_value_is_removed() {
+    let name = format!("TypoglotLegacyTest{}", std::process::id());
+    let exe = std::env::current_exe().unwrap();
+    if !exe.to_str().is_some_and(str::is_ascii) {
+        return;
+    }
+    let legacy = RegistryAutostart::new(&name, &exe);
+    legacy.set(true).unwrap();
+    assert_eq!(legacy.state(), AutostartState::Enabled);
+    RegistryAutostart::remove_legacy(&name);
+    assert_eq!(legacy.state(), AutostartState::Disabled);
+    // Повторно и без записи — не ошибка.
+    RegistryAutostart::remove_legacy(&name);
 }
 
 fn hk(text: &str) -> Hotkey {
