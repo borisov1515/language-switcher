@@ -21,6 +21,8 @@ struct World {
     app: AppInfo,
     /// Что отвечает чтение поля: пароль или нет; `None` — прочитать нельзя.
     password: Option<bool>,
+    /// Номер элемента с фокусом, который вернёт чтение поля.
+    element: u32,
     selection_readable: bool,
     switch_ok: bool,
     taps: usize,
@@ -217,6 +219,7 @@ impl Rig {
                 elevated: false,
             },
             password: Some(false),
+            element: 1,
             selection_readable: true,
             switch_ok: true,
             taps: 0,
@@ -235,18 +238,25 @@ impl Rig {
         let cfg = EngineConfig::new(Config::new(BuiltinLayouts.installed()));
         let e = Engine::new(FakeOs(w.clone()), BuiltinLayouts, classifier, gate, cfg);
         let mut rig = Rig { w, e };
-        rig.answer_probes(false);
+        rig.answer_probes();
         rig
     }
 
     /// Поток чтения поля ответил на все запросы.
-    fn answer_probes(&mut self, changed: bool) {
-        let (tokens, password) = {
+    fn answer_probes(&mut self) {
+        let (tokens, password, element) = {
             let mut w = self.w.borrow_mut();
-            (std::mem::take(&mut w.probes), w.password)
+            (std::mem::take(&mut w.probes), w.password, w.element)
         };
         for t in tokens {
-            self.e.on_probe(t, Probe { password, changed });
+            self.e.on_probe(
+                t,
+                Probe {
+                    password,
+                    element,
+                    kind: 50004,
+                },
+            );
         }
     }
 
@@ -458,7 +468,7 @@ fn unknown_field_is_not_touched_until_it_is_inspected() {
     r.w.borrow_mut().password = Some(false);
     r.w.borrow_mut().now += 1000;
     r.press(scan::SPACE, false);
-    r.answer_probes(false);
+    r.answer_probes();
     r.type_as("привет ", "ru");
     assert_eq!(r.doc(), "ghbdtn  привет ");
 }
@@ -481,7 +491,7 @@ fn unanswered_field_probe_is_repeated_while_idle() {
     r.e.idle();
     assert_eq!(r.w.borrow().probes.len(), 2, "запрос повторён");
     // Ответ на повторный запрос принят, исправление снова возможно.
-    r.answer_probes(false);
+    r.answer_probes();
     r.w.borrow_mut().now += 600;
     r.e.idle();
     assert!(
@@ -559,31 +569,110 @@ fn manual_layout_choice_is_respected_until_focus_changes() {
         w.doc.clear();
     }
     r.e.on_focus_hint();
-    r.answer_probes(true);
+    r.answer_probes();
     assert!(!r.e.controller().manual_lock());
     r.type_as("hello ", "en");
     assert_eq!(r.doc(), "hello ");
 }
 
 #[test]
-fn another_element_in_the_same_window_resets_the_word() {
+fn another_element_in_the_same_window_resets_the_word_once_focus_stays_there() {
     let mut r = Rig::new("en");
     r.type_as("при", "ru");
     assert_eq!(r.e.controller().buffer_len(), 3);
     // Наблюдатель сообщил о смене фокуса, окно то же; чтение поля говорит: элемент другой.
+    r.w.borrow_mut().element = 2;
     r.e.on_focus_hint();
+    r.answer_probes();
     assert_eq!(
         r.e.controller().buffer_len(),
         3,
-        "до ответа слово не трогаем"
+        "сразу слово не трогаем: фокус может вернуться"
     );
-    r.answer_probes(true);
+    assert_eq!(r.notes("focus").last(), Some(&"moved"));
+    // Фокус остался на новом элементе: проверка на холостом ходу это подтверждает.
+    r.w.borrow_mut().now += 250;
+    r.e.idle();
+    r.answer_probes();
     assert_eq!(r.e.controller().buffer_len(), 0);
-    // Тот же элемент (ложный сигнал): слово сохраняется.
-    r.type_as("при", "ru");
+    assert_eq!(r.notes("focus").last(), Some(&"element"));
+    // В новом элементе исправление работает как обычно.
+    r.type_as("ghbdtn ", "en");
+    assert_eq!(r.doc(), "ghbпривет ");
+}
+
+#[test]
+fn moving_to_another_element_between_words_takes_effect_at_once() {
+    let mut r = Rig::new("en");
+    r.type_as("ghbdtn ", "en");
+    assert_eq!(r.doc(), "привет ");
+    // Человек перешёл в соседнее поле клавишей Tab и сразу печатает.
+    r.press(0x0F, false);
+    r.w.borrow_mut().element = 2;
     r.e.on_focus_hint();
-    r.answer_probes(false);
+    r.answer_probes();
+    assert_eq!(r.notes("focus"), ["element"]);
+    // После исправления включена русская раскладка: английское слово набирается кириллицей.
+    r.type_as("hello ", "en");
+    assert!(r.doc().ends_with("hello "), "{}", r.doc());
+}
+
+#[test]
+fn same_element_reported_again_keeps_the_word() {
+    let mut r = Rig::new("en");
+    r.type_as("при", "ru");
+    // Ложный сигнал: элемент тот же.
+    r.e.on_focus_hint();
+    r.answer_probes();
     assert_eq!(r.e.controller().buffer_len(), 3);
+    assert!(r.notes("focus").is_empty());
+}
+
+#[test]
+fn focus_that_returns_to_the_element_keeps_the_word() {
+    // VS Code: посреди слова элементом с фокусом на десятки мс становится строка подсказки.
+    let mut r = Rig::new("en");
+    r.type_as("ghb", "en");
+    r.w.borrow_mut().element = 2;
+    r.e.on_focus_hint();
+    r.answer_probes();
+    r.w.borrow_mut().element = 1;
+    r.w.borrow_mut().now += 60;
+    r.e.on_focus_hint();
+    r.answer_probes();
+    assert_eq!(r.notes("focus"), ["moved", "returned"]);
+    r.type_as("dtn ", "en");
+    assert_eq!(r.doc(), "привет ");
+}
+
+#[test]
+fn nothing_is_fixed_while_focus_is_on_another_element() {
+    let mut r = Rig::new("en");
+    r.type_as("ghbdtn", "en");
+    r.w.borrow_mut().element = 2;
+    r.e.on_focus_hint();
+    r.answer_probes();
+    // Пробел пришёл, пока неясно, куда ушёл фокус: слово остаётся как набрано.
+    r.type_as(" ", "en");
+    assert_eq!(r.doc(), "ghbdtn ");
+    assert!(r.notes("fix").is_empty());
+}
+
+#[test]
+fn key_after_the_settle_time_asks_where_focus_is() {
+    let mut r = Rig::new("en");
+    r.type_as("gh", "en");
+    r.w.borrow_mut().element = 2;
+    r.e.on_focus_hint();
+    r.answer_probes();
+    assert!(r.w.borrow().probes.is_empty());
+    // Сигнала о возврате не было; следующая клавиша после срока сама спрашивает о поле.
+    r.w.borrow_mut().now += 250;
+    r.type_as("b", "en");
+    assert_eq!(r.w.borrow().probes.len(), 1);
+    r.answer_probes();
+    assert_eq!(r.notes("focus"), ["moved", "element"]);
+    assert_eq!(r.e.controller().buffer_len(), 0);
 }
 
 #[test]

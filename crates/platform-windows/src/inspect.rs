@@ -1,5 +1,5 @@
 //! Чтение сведений о поле с фокусом через UI Automation (ADR-013, ADR-027): пароль, выделение,
-//! сменился ли элемент. Отдельный поток: чужое окно может не отвечать, и тогда поток бросается, а
+//! номер элемента (чтобы заметить смену поля внутри окна). Отдельный поток: чужое окно может не отвечать, и тогда поток бросается, а
 //! вместо него создаётся новый (ADR-003). Текст поля отсюда никуда не передаётся: считается
 //! только длина выделения.
 
@@ -19,6 +19,9 @@ use windows::Win32::UI::Accessibility::{
 const STUCK_AFTER: Duration = Duration::from_millis(1000);
 /// Длина выделения считается не дальше этого числа знаков: нужен только ответ «есть или нет».
 const SELECTION_LIMIT: i32 = 500;
+/// Сколько последних элементов с фокусом помним, чтобы узнать элемент, на который фокус
+/// вернулся.
+const KNOWN_ELEMENTS: usize = 8;
 
 enum Request {
     Probe(u64),
@@ -39,6 +42,53 @@ pub struct Inspector {
 
 fn focused(uia: &IUIAutomation) -> Option<IUIAutomationElement> {
     unsafe { uia.GetFocusedElement().ok() }
+}
+
+/// Недавние элементы с фокусом и их номера; самый свежий — первый.
+struct Known {
+    items: Vec<(u32, IUIAutomationElement)>,
+    next: u32,
+}
+
+impl Known {
+    fn new() -> Known {
+        Known {
+            items: Vec::new(),
+            next: 1,
+        }
+    }
+
+    /// Номер элемента: прежний, если элемент уже встречался, иначе новый. 0 — элемента нет.
+    fn id(&mut self, uia: &IUIAutomation, el: Option<&IUIAutomationElement>) -> u32 {
+        let Some(el) = el else {
+            return 0;
+        };
+        let same = |known: &IUIAutomationElement| unsafe {
+            uia.CompareElements(known, el).map(|same| same.as_bool())
+        };
+        let mut found = self.items.iter().position(|(_, k)| same(k) == Ok(true));
+        if found.is_none() && self.items.first().is_some_and(|(_, k)| same(k).is_err()) {
+            // Сравнить с прошлым элементом не удалось: считаем его прежним. Лишний сброс слова
+            // хуже пропущенного.
+            found = Some(0);
+        }
+        let id = match found {
+            Some(i) => self.items.remove(i).0,
+            None => {
+                let id = self.next;
+                self.next = self.next.wrapping_add(1).max(1);
+                id
+            }
+        };
+        self.items.insert(0, (id, el.clone()));
+        self.items.truncate(KNOWN_ELEMENTS);
+        id
+    }
+}
+
+/// Тип элемента (число из UI Automation) для журнала.
+fn control_type(el: &IUIAutomationElement) -> u32 {
+    unsafe { el.CurrentControlType().map_or(0, |t| t.0 as u32) }
 }
 
 fn is_password(el: &IUIAutomationElement) -> Option<bool> {
@@ -66,7 +116,7 @@ fn worker(rx: Receiver<Request>, on_probe: OnProbe, busy_since: Arc<AtomicU64>, 
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()
     };
-    let mut last: Option<IUIAutomationElement> = None;
+    let mut known = Known::new();
     let mut queued: Option<Request> = None;
     loop {
         let req = match queued.take() {
@@ -99,19 +149,19 @@ fn worker(rx: Receiver<Request>, on_probe: OnProbe, busy_since: Arc<AtomicU64>, 
             Request::Probe(token) => {
                 let el = uia.as_ref().and_then(focused);
                 let password = el.as_ref().and_then(is_password);
-                let changed = match (&uia, &last, &el) {
-                    (Some(uia), Some(a), Some(b)) => unsafe {
-                        // Если сравнить не удалось, считаем элемент прежним: лишний сброс слова
-                        // хуже пропущенного.
-                        !uia.CompareElements(a, b)
-                            .map(|same| same.as_bool())
-                            .unwrap_or(true)
-                    },
-                    (_, None, None) => false,
-                    _ => true,
+                let element = match &uia {
+                    Some(uia) => known.id(uia, el.as_ref()),
+                    None => 0,
                 };
-                last = el;
-                on_probe(token, Probe { password, changed });
+                let kind = el.as_ref().map_or(0, control_type);
+                on_probe(
+                    token,
+                    Probe {
+                        password,
+                        element,
+                        kind,
+                    },
+                );
             }
             Request::Guard(reply) => {
                 let el = uia.as_ref().and_then(focused);

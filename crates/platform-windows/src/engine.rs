@@ -69,8 +69,11 @@ pub struct Guard {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Probe {
     pub password: Option<bool>,
-    /// Фокус перешёл на другой элемент по сравнению с прошлым чтением.
-    pub changed: bool,
+    /// Номер элемента с фокусом: у одного и того же элемента он один и тот же, пока поток
+    /// чтения его помнит. 0 — элемент прочитать не удалось.
+    pub element: u32,
+    /// Тип элемента по UI Automation (число, для журнала); 0 — неизвестен.
+    pub kind: u32,
 }
 
 /// Сочетание клавиш, занятое горячей клавишей программы.
@@ -99,10 +102,11 @@ pub struct DiagEvent {
     /// `decision` — решение ядра; `fix`, `undo` — перенабор; остальное — служебные случаи.
     pub what: &'static str,
     pub reason: Option<Reason>,
-    /// Длина слова в клавишах.
+    /// Длина слова в клавишах. В записях `focus` о другом элементе того же окна (`moved`,
+    /// `returned`, `element`) — тип элемента по UI Automation.
     pub keys: usize,
     pub app: String,
-    /// Длительность перенабора, мс.
+    /// Длительность перенабора, мс; в записях `probe` и `focus` — сколько ждали.
     pub ms: u64,
     pub ok: bool,
     pub note: &'static str,
@@ -158,6 +162,10 @@ const REINSTALL_EVERY_MS: Millis = 10_000;
 const HOOK_LAG_MS: u32 = 1_000;
 /// Через сколько мс без ответа сведения о поле запрашиваются снова.
 const PROBE_RETRY_MS: Millis = 500;
+/// Сколько мс фокус должен пробыть на другом элементе того же окна, чтобы слово было сброшено.
+/// Программы на Chromium (VS Code) посреди слова на десятки мс объявляют элементом с фокусом
+/// строку своей подсказки и тут же возвращают его в редактор: это не смена поля.
+const ELEMENT_SETTLE_MS: Millis = 200;
 
 pub struct Engine<O: Os, C: LayoutCatalog> {
     ctl: Controller<C>,
@@ -169,6 +177,11 @@ pub struct Engine<O: Os, C: LayoutCatalog> {
     field: Option<FieldInfo>,
     /// Раскладку окна удалось прочитать; иначе поле считается неизвестным.
     layout_ok: bool,
+    /// Элемент, к которому относятся поле и набранное слово (номер из `Probe`).
+    element: u32,
+    /// С какого момента фокус замечен на другом элементе того же окна. Пока это не решилось
+    /// (вернулся или остался), исправления не делаются.
+    moved: Option<Millis>,
     token: u64,
     probe_sent: Option<Millis>,
     last_seq: u64,
@@ -194,6 +207,8 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             app: AppInfo::default(),
             field: None,
             layout_ok: false,
+            element: 0,
+            moved: None,
             token: 0,
             probe_sent: None,
             last_seq: 0,
@@ -224,7 +239,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
     /// Передать событие ядру и выписать его новые решения в диагностику.
     fn feed(&mut self, ev: InputEvent) -> Option<Action> {
         let seen = self.ctl.diag().total();
-        let field = if self.layout_ok {
+        let field = if self.layout_ok && self.moved.is_none() {
             self.field.as_ref()
         } else {
             None
@@ -258,7 +273,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
 
     /// Опубликовать для перехвата список клавиш, которые сейчас запустят действие.
     fn rearm(&mut self) {
-        let field = if self.layout_ok {
+        let field = if self.layout_ok && self.moved.is_none() {
             self.field.as_ref()
         } else {
             None
@@ -271,6 +286,8 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         self.feed(InputEvent::FocusChanged { at });
         self.focus = focus;
         self.field = None;
+        self.element = 0;
+        self.moved = None;
         self.gate.set_field_known(false);
         self.app = AppInfo::default();
         self.layout_ok = false;
@@ -348,12 +365,40 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         let Some(f) = self.focus else {
             return;
         };
-        if probe.changed && self.field.is_some() {
-            // Другой элемент в том же окне: слово и отмена к нему не относятся (FR-13).
+        if self.field.is_some() && probe.element != self.element {
+            // Другой элемент в том же окне. Если слово уже начато, сразу его не сбрасываем:
+            // фокус может тут же вернуться (ELEMENT_SETTLE_MS); до тех пор поле считается
+            // неизвестным. Если слова нет, терять нечего: человек перешёл в другое поле сам
+            // (мышью или клавишей), и первое слово в нём должно исправляться сразу.
+            let since = *self.moved.get_or_insert(at);
+            if self.ctl.buffer_len() > 0 && at.saturating_sub(since) < ELEMENT_SETTLE_MS {
+                self.note("focus", "moved", probe.kind as usize, 0, true);
+                self.gate.set_field_known(false);
+                self.rearm();
+                return;
+            }
+            // Фокус остался на новом элементе: слово и отмена к нему не относятся (FR-13).
+            self.moved = None;
             self.feed(InputEvent::FocusChanged { at });
-            self.note("focus", "element", 0, 0, true);
+            self.note(
+                "focus",
+                "element",
+                probe.kind as usize,
+                at.saturating_sub(since),
+                true,
+            );
             self.sync_layout(at, true);
+        } else if let Some(since) = self.moved.take() {
+            // Фокус вернулся на прежний элемент: слово продолжается.
+            self.note(
+                "focus",
+                "returned",
+                probe.kind as usize,
+                at.saturating_sub(since),
+                true,
+            );
         }
+        self.element = probe.element;
         self.gate.set_field_known(probe.password.is_some());
         self.field = probe.password.map(|is_password| FieldInfo {
             app: self.app.name.clone(),
@@ -419,7 +464,10 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             self.focus_changed(cur, at);
         } else {
             self.sync_layout(at, false);
-            if self.field.is_none() {
+            let unsettled = self
+                .moved
+                .is_some_and(|t| at.saturating_sub(t) >= ELEMENT_SETTLE_MS);
+            if self.field.is_none() || unsettled {
                 if let (Some(f), true) = (
                     cur,
                     self.probe_sent
@@ -601,6 +649,13 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         if let (Some(f), None, Some(sent)) = (self.focus, &self.field, self.probe_sent) {
             if now.saturating_sub(sent) > PROBE_RETRY_MS {
                 self.note("probe", "retry", 0, now.saturating_sub(sent), false);
+                self.request_probe(&f, now);
+            }
+        }
+        // Фокус замечен на другом элементе и с тех пор не вернулся: пора решить, остался ли он
+        // там.
+        if let (Some(f), Some(since), None) = (self.focus, self.moved, self.probe_sent) {
+            if now.saturating_sub(since) >= ELEMENT_SETTLE_MS {
                 self.request_probe(&f, now);
             }
         }
