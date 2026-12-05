@@ -22,10 +22,30 @@ impl RegistryAutostart {
         }
     }
 
+    /// Имя значения в разделе Run.
+    pub const VALUE_NAME: &'static str = "Typoglot";
+    /// Имя значения до переименования программы (ADR-029).
+    pub const LEGACY_VALUE_NAME: &'static str = "LanguageSwitcher";
+
     /// Для запущенной программы: её собственный файл.
     pub fn for_current_exe() -> Result<Self, String> {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        Ok(Self::new("LanguageSwitcher", exe))
+        Ok(Self::new(Self::VALUE_NAME, exe))
+    }
+
+    /// Убрать запись автозапуска под старым именем, вместе с отметкой «выключено» из диспетчера
+    /// задач. Ошибки не мешают запуску программы.
+    pub fn remove_legacy(value_name: &str) {
+        if let Some(run) = Key::open(Hive::CurrentUser, RUN) {
+            if run.string(value_name).is_some() {
+                if let Ok(run) = Key::create(Hive::CurrentUser, RUN) {
+                    let _ = run.delete_value(value_name);
+                }
+                if let Ok(approved) = Key::create(Hive::CurrentUser, APPROVED) {
+                    let _ = approved.delete_value(value_name);
+                }
+            }
+        }
     }
 }
 

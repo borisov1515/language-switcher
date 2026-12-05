@@ -213,7 +213,7 @@
     const typedValue = typed ? typed.value : "";
     const scroll = window.scrollY;
     root.replaceChildren(...[
-      h("h1", null, "Language Switcher"),
+      h("h1", null, "Typoglot"),
       h("p", { class: "lead" }, "Настройки применяются сразу и сохраняются сами."),
       state.load_problem ? h("div", { class: "banner error", role: "alert" },
         "Файл настроек не удалось прочитать, поэтому взяты значения по умолчанию. Испорченный файл сохранён рядом с расширением .bad. Причина: " + state.load_problem) : null,

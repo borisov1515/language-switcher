@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Общее ядро Language Switcher: без вызовов ОС (ADR-021)"
+description = "Общее ядро Typoglot: без вызовов ОС (ADR-021)"
 
 [dependencies]
 fst = "0.4.7"
