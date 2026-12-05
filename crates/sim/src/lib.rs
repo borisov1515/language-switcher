@@ -82,7 +82,7 @@ impl Sim {
             return;
         }
         let at = self.tick(60);
-        // Перехват в Windows задерживает клавишу по списку `armed`, не спрашивая ядро (ADR-029):
+        // Перехват в Windows задерживает клавишу по списку `armed`, не спрашивая ядро (ADR-033):
         // список обязан совпадать с тем, что ядро решит на самом деле.
         let expected = self.ctl.armed(at, self.field.as_ref()).contains(pos, mods);
         let act = self.ctl.handle(

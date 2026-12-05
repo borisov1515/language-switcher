@@ -1,10 +1,10 @@
 [package]
-name = "language-switcher"
+name = "typoglot"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Language Switcher: фоновая программа, трей, плашка и окно настроек"
+description = "Typoglot: фоновая программа, трей, плашка и окно настроек"
 build = "build.rs"
 
 [dependencies]

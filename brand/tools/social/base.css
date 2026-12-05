@@ -1,0 +1,10 @@
+@font-face{font-family:Manrope;src:url(../../fonts/Manrope-VF.ttf);font-weight:200 800}
+@font-face{font-family:Inter;src:url(../../fonts/Inter-VF.ttf);font-weight:100 900}
+@font-face{font-family:'JetBrains Mono';src:url(../../fonts/JetBrainsMono-VF.ttf);font-weight:100 800}
+:root{--ink:#1C2360;--ink-2:#2C3682;--paper:#F6F4EF;--signal:#FF5B2E;--stone:#B4BBE3;--graphite:#4551A3}
+*{box-sizing:border-box}html,body{margin:0}
+body{font-family:Inter;-webkit-font-smoothing:antialiased}
+.demo{font-family:'JetBrains Mono';font-weight:600;display:grid;grid-template-columns:auto auto auto;gap:18px 22px;align-items:center}
+.wrong{color:var(--stone);text-decoration:line-through;text-decoration-color:rgba(255,91,46,.85);text-decoration-thickness:3px}
+.arrow{color:var(--signal)}
+.right{color:var(--paper)}

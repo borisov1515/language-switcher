@@ -27,12 +27,12 @@ jobs:
       - run: cargo build --workspace
       # Сквозная проверка набора двигает фокус и мышь: тестовые файлы идут по одному.
       - run: cargo test --workspace -- --nocapture
-      - run: cargo build --release -p language-switcher
+      - run: cargo build --release -p typoglot
       - run: cargo build --release -p ls-platform-windows --example ls-agent
       - uses: actions/upload-artifact@v4
         with:
-          name: language-switcher-windows-x64
+          name: typoglot-windows-x64
           path: |
-            target/release/language-switcher.exe
+            target/release/typoglot.exe
             target/release/examples/ls-agent.exe
           if-no-files-found: error

@@ -1,0 +1,142 @@
+{
+  "domain": "https://typoglot.com",
+  "languages": [
+    "en",
+    "es",
+    "uk",
+    "ru",
+    "fr",
+    "it",
+    "pt",
+    "tr"
+  ],
+  "released": false,
+  "ga_id": "",
+  "publisher": "Andrii Borysov",
+  "email": "hello@typoglot.com",
+  "year": "2026",
+  "prices": {
+    "once": "19.99",
+    "month": "4.99"
+  },
+  "default_currency": {
+    "en": "usd",
+    "es": "eur",
+    "uk": "usd",
+    "ru": "usd",
+    "fr": "eur",
+    "it": "eur",
+    "pt": "eur",
+    "tr": "usd"
+  },
+  "buy_url_once": "#",
+  "buy_url_month": "#",
+  "release": {
+    "version": "1.0.0",
+    "date": "",
+    "url": "#",
+    "file": "TypoglotSetup-1.0.0.exe",
+    "size": "",
+    "sha256": ""
+  },
+  "demo_examples": [
+    {
+      "keys": [
+        [
+          "G",
+          "п"
+        ],
+        [
+          "H",
+          "р"
+        ],
+        [
+          "B",
+          "и"
+        ],
+        [
+          "D",
+          "в"
+        ],
+        [
+          "T",
+          "е"
+        ],
+        [
+          "N",
+          "т"
+        ]
+      ],
+      "got": "ghbdtn",
+      "fixed": "привет",
+      "code": "RU"
+    },
+    {
+      "keys": [
+        [
+          "H",
+          "р"
+        ],
+        [
+          "E",
+          "у"
+        ],
+        [
+          "L",
+          "д"
+        ],
+        [
+          "L",
+          "д"
+        ],
+        [
+          "O",
+          "щ"
+        ]
+      ],
+      "got": "руддщ",
+      "fixed": "hello",
+      "code": "EN"
+    },
+    {
+      "keys": [
+        [
+          "L",
+          "д"
+        ],
+        [
+          "Z",
+          "я"
+        ],
+        [
+          "R",
+          "к"
+        ],
+        [
+          "E",
+          "у"
+        ],
+        [
+          ".",
+          "ю"
+        ]
+      ],
+      "got": "lzre.",
+      "fixed": "дякую",
+      "code": "UA"
+    }
+  ],
+  "hero_size": {
+    "en": 72,
+    "es": 56,
+    "uk": 58,
+    "ru": 62,
+    "fr": 60,
+    "it": 64,
+    "pt": 56,
+    "tr": 72
+  },
+  "hero_wrong_size": {
+    "fr": 32
+  }
+}

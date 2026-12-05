@@ -34,7 +34,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
-const CLASS_NAME: &str = "LanguageSwitcherBadge";
+const CLASS_NAME: &str = "TypoglotBadge";
 const TIMER: usize = 1;
 /// Общая прозрачность плашки: чуть проницаемая, чтобы не быть тяжёлой.
 const OPACITY: u8 = 240;

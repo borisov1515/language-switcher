@@ -25,7 +25,7 @@ pub fn open_settings(app: &AppHandle) {
     }
     let model = app.state::<Arc<Model>>().inner().clone();
     let built = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("index.html".into()))
-        .title("Language Switcher — настройки")
+        .title("Typoglot — настройки")
         .inner_size(560.0, 760.0)
         .min_inner_size(440.0, 520.0)
         .center()

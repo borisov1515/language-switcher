@@ -54,12 +54,12 @@ mod tests {
     #[test]
     fn command_is_quoted_and_marked_background() {
         let cmd = run_command(&PathBuf::from(
-            r"C:\Users\Test User\AppData\Local\LanguageSwitcher\ls.exe",
+            r"C:\Users\Test User\AppData\Local\Typoglot\typoglot.exe",
         ))
         .unwrap();
         assert_eq!(
             cmd,
-            r#""C:\Users\Test User\AppData\Local\LanguageSwitcher\ls.exe" --background"#
+            r#""C:\Users\Test User\AppData\Local\Typoglot\typoglot.exe" --background"#
         );
     }
 
