@@ -227,6 +227,18 @@ fn settled(raw: isize, want: &str) {
     assert_eq!(text(raw), want);
 }
 
+/// При провале проверки печатает журнал диагностики: в нём причина каждого решения (без текста).
+struct JournalOnPanic(std::path::PathBuf);
+
+impl Drop for JournalOnPanic {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            let journal = std::fs::read_to_string(&self.0).unwrap_or_default();
+            println!("журнал диагностики к моменту провала:\n{journal}");
+        }
+    }
+}
+
 #[test]
 fn typing_is_fixed_undone_and_guarded_on_real_windows() {
     // Русская раскладка на чистой системе не установлена: загружаем на время сеанса.
@@ -253,6 +265,7 @@ fn typing_is_fixed_undone_and_guarded_on_real_windows() {
     hook::accept_injected_for_test(true);
     let log = std::env::temp_dir().join(format!("ls-typing-test-{}.log", std::process::id()));
     let _ = std::fs::remove_file(&log);
+    let _journal = JournalOnPanic(log.clone());
     let service = TypingService::start(
         Arc::new(ls_langdata::builtin_classifier()),
         cfg,
