@@ -35,6 +35,9 @@ $Defs = @{
  pytxt = @{ app='PyCharm 2025.3 (сборка 253.28294.336), режим LightEdit'; field='редактор файла py1.txt (Java/AWT, UIA без TextPattern)'; exe='C:\Program Files\JetBrains\PyCharm\bin\pycharm64.exe'; args='C:\ls\py1.txt'; win='py1.txt'; proc=@('pycharm64')
          prep={ Start-Sleep 20; Key-Enter; Start-Sleep -Milliseconds 2500 }   # диалог «Open in Project» — по умолчанию «Stay in LightEdit»
          reset={ Sel-All-Del }; read={ Key-Ctrl 's'; Start-Sleep -Milliseconds 1000; File-Text 'C:\ls\py1.txt' }; how='файл C:\ls\py1.txt после Ctrl+S + ls-spike fg' }
+ pypy = @{ app='PyCharm 2025.3 (сборка 253.28294.336), режим LightEdit'; field='редактор файла py1.py (тип Python, без проекта; полный режим проекта не открылся)'; exe='C:\Program Files\JetBrains\PyCharm\bin\pycharm64.exe'; args='C:\ls\py1.py'; win='py1.py'; proc=@('pycharm64')
+         prep={ Start-Sleep 20; Key-Enter; Start-Sleep -Milliseconds 2500 }
+         reset={ Sel-All-Del }; read={ Key-Ctrl 's'; Start-Sleep -Milliseconds 1000; File-Text 'C:\ls\py1.py' }; how='файл C:\ls\py1.py после Ctrl+S + ls-spike fg' }
  vsjs = @{ app='VS Code 1.149.0'; field='редактор файла .js (автозакрытие скобок и кавычек, IntelliSense; в файле есть идентификатор ghbdtnabc)'; exe='C:\ls\apps\vscode\Code.exe'; args='--user-data-dir=C:\ls\vsc-ud --extensions-dir=C:\ls\vsc-ext --disable-extensions --skip-welcome C:\ls\vs-t.js'; win='vs-t.js'; proc=@('Code')
          prepfile=$true; reset={ Sel-All-Del; Type-Keys 'const ghbdtnabc = 1;' 40; Start-Sleep -Milliseconds 400; Key-Esc; Key-Enter; Start-Sleep -Milliseconds 400 }
          read={ Key-Ctrl 's'; Start-Sleep -Milliseconds 1000; Last-Line (File-Text 'C:\ls\vs-t.js') }; how='файл C:\ls\vs-t.js после Ctrl+S (последняя строка) + ls-spike fg'
