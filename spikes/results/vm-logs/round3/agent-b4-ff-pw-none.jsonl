@@ -1,0 +1,4 @@
+﻿{"event":"start","method":"postfocus","layouts":"04090409:en 04190419:ru 04220422:uk"}
+{"event":"fix","exe":"firefox.exe","focus_class":"MozillaWindowClass","typed":"ghbdtn","fixed":"привет","from":"04090409","to":"04190419","inputs_sent":26,"send_us":58231,"switch_method":"postfocus","switch_ok":true,"switch_ms":5,"queued_keys":0,"total_ms":58,"mode":"scan","pace_ms":3}
+{"event":"fix","exe":"firefox.exe","focus_class":"MozillaWindowClass","typed":"ghbdtn","fixed":"привет","from":"04090409","to":"04190419","inputs_sent":26,"send_us":57386,"switch_method":"postfocus","switch_ok":true,"switch_ms":5,"queued_keys":0,"total_ms":57,"mode":"scan","pace_ms":3}
+{"event":"fix","exe":"firefox.exe","focus_class":"MozillaWindowClass","typed":"ghbdtn","fixed":"привет","from":"04090409","to":"04190419","inputs_sent":26,"send_us":57303,"switch_method":"postfocus","switch_ok":true,"switch_ms":5,"queued_keys":0,"total_ms":57,"mode":"scan","pace_ms":3}
