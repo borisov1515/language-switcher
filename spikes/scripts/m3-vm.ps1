@@ -3,7 +3,7 @@
 # Агент запускается без --accept-injected. Текст подтверждается независимо от агента: файл после Ctrl+S, заголовок окна страницы
 # (a=/b=/pw=), ls-spike read (UIA); раскладка — ls-spike fg (окно с фокусом).
 # Использование: m3-vm.ps1 -Parts notepad,edge,chrome,vscode,pw,watchdog,app [-Out m3-vm.jsonl]
-param([string[]]$Parts = @('notepad'), [string]$Out = 'm3-vm.jsonl', [int]$Reps = 3, [string[]]$Only = @(), [string]$AgentArgs = '', [string]$Tag = 'm3')
+param([string[]]$Parts = @('notepad'), [string]$Out = 'm3-vm.jsonl', [int]$Reps = 3, [string[]]$Only = @(), [string]$AgentArgs = '', [string]$Tag = 'm3', [string]$Browser = 'edge', [string[]]$Checks = @('first','tab','click'))
 . "$PSScriptRoot\c-lib.ps1"
 $ResM3 = Join-Path $ResDir 'm3-vm'
 New-Item -ItemType Directory -Force $ResM3 | Out-Null
@@ -29,7 +29,7 @@ $script:Diag = 'C:\ls\diag.jsonl'; $script:DiagPos = 0; $script:AgentProc = 'ls-
 function Diag-All { $dp = $script:Diag; @(Guest { if (Test-Path $using:dp) { Get-Content $using:dp -Encoding UTF8 } }) }
 function Diag-New { $all = Diag-All; $new = @($all | Select-Object -Skip $script:DiagPos); $script:DiagPos = $all.Count; @($new | % { try { $_ | ConvertFrom-Json } catch { $_ } }) }
 function Diag-Sum($lines) {
-  (@($lines) | % { $x = $_; if ($x -is [string]) { $x } elseif ($x.PSObject.Properties['t']) { "$($x.ev):$(if ($x.note) { $x.note } else { $x.reason })/k$($x.keys)/$($x.ms)ms/$($x.ok)" } else { "$($x.ev)" } }) -join ' '
+  (@($lines) | ? { $null -ne $_ } | % { $x = $_; if ($x -is [string]) { $x } elseif ($x.PSObject.Properties['t']) { "$($x.ev):$(if ($x.note) { $x.note } else { $x.reason })/k$($x.keys)/$($x.ms)ms/$($x.ok)" } else { "$($x.ev)" } }) -join ' '
 }
 function Stop-LsAgent { Guest { Get-Process ls-agent, typoglot -EA SilentlyContinue | Stop-Process -Force } ; Start-Sleep -Milliseconds 500 }
 function Start-LsAgent([string]$extra = '', [string]$diag = 'C:\ls\diag.jsonl', [string]$exe = 'C:\ls\ls-agent.exe') {
@@ -163,7 +163,7 @@ foreach ($p in $Parts) {
         $s = SpikeJ 'sel'; $null = Diag-New
         Type-Keys 'ghbdtn ' 60; Start-Sleep -Milliseconds 1500
         $f = SpikeJ 'fg'; $dg = Diag-New; $pw = Parse-Title $f.title 'pw'
-        $shot = $null; if ($i -eq 1) { $shot = M3Shot 'm3-edge-g-pw' }
+        $shot = $null; if ($i -eq 1) { $shot = M3Shot "$Tag-edge-g-pw" }
         $tok = ($pw -ceq 'ghbdtn '); $lok = ($f.layout -eq $EN)
         Rec ([ordered]@{ step='M3'; start_layout=$lay0; app='Microsoft Edge'; exe=$f.exe; field='input type=password #pw (fields-pw.html, тестовое значение)'; scenario='g'; desc='EN: ghbdtn␣ в поле пароля → без изменений, EN'; rep=$i; keys='ghbdtn '; expected='ghbdtn '; observed=$pw
           text_ok=$tok; layout_expected=$EN; layout_observed=$f.layout; layout_ok=$lok; focus_class=$f.focus_class; sel_before=$s; diag=(Diag-Sum $dg); diag_lines=@($dg); shot=$shot
@@ -171,6 +171,42 @@ foreach ($p in $Parts) {
         "edge g#{0}: text={1} lay={2} got=[{3}] | {4}" -f $i,$tok,$lok,$pw,(Diag-Sum $dg)
       }
       Stop-LsAgent; Stop-Procs @('msedge')
+    }
+    'web3' {
+      # Прогон 3: смена элемента в окне браузера и сразу слово. fields.html: #a, #b (textarea). Текст — заголовок окна (a=, b=).
+      # first: #a, EN, ghbdtn␣ → #a привет␣. tab: #a в фокусе, EN, Tab и сразу ghbdtn␣ → #b привет␣.
+      # click: #b в фокусе, EN, щелчок мышью в #a и сразу ghbdtn␣ → #a привет␣.
+      $bn = if ($Browser -eq 'edge') { 'Microsoft Edge' } else { 'Google Chrome' }
+      Stop-Procs @('msedge','chrome'); Start-Sleep 1; Ensure-Other
+      Start-Browser $Browser @($FieldsUrl); $null = SpikeJ 'activate LS-Spike Fields'; foreach ($k in 1..2) { $null = SpikeJ 'sel' }
+      Start-LsAgent $AgentArgs
+      $null = M3Shot "$Tag-$Browser-web3-start"
+      foreach ($ck in $Checks) {
+        foreach ($i in 1..$Reps) {
+          $null = SpikeJ 'activate LS-Spike Fields'; Start-Sleep -Milliseconds 300
+          Mouse-Click 300 $script:BY; Start-Sleep -Milliseconds 300; Sel-All-Del
+          Mouse-Click 300 $script:AY; Start-Sleep -Milliseconds 300; Sel-All-Del
+          if ($ck -eq 'click') { Mouse-Click 300 $script:BY; Start-Sleep -Milliseconds 300 }
+          $lay0 = Set-StartLayout $EN 'LS-Spike Fields'
+          $null = Diag-New
+          switch ($ck) {
+            'first' { Type-Keys 'ghbdtn ' 60 }
+            'tab'   { Key-Tab; Type-Keys 'ghbdtn ' 60 }
+            'click' { Mouse-Click 300 $script:AY; Type-Keys 'ghbdtn ' 60 }
+          }
+          Start-Sleep -Milliseconds 1500
+          $f = SpikeJ 'fg'; $dg = Diag-New
+          $ga = Parse-Title $f.title 'a'; $gb = Parse-Title $f.title 'b'
+          $ea = if ($ck -eq 'tab') { '' } else { 'привет ' }; $eb = if ($ck -eq 'tab') { 'привет ' } else { '' }
+          $tok = ($ga -ceq $ea) -and ($gb -ceq $eb); $lok = ($f.layout -eq $RU)
+          $shot = $null; if ($i -eq 1 -or -not ($tok -and $lok)) { $shot = M3Shot "$Tag-$Browser-$ck-$i" }
+          Rec ([ordered]@{ step='M3-web3'; agent_args=$AgentArgs; start_layout=$lay0; app=$bn; exe=$f.exe; field='textarea #a/#b (fields.html)'; scenario=$ck; rep=$i; keys='ghbdtn '
+            expected_a=$ea; observed_a=$ga; expected_b=$eb; observed_b=$gb; text_ok=$tok; layout_expected=$RU; layout_observed=$f.layout; layout_ok=$lok
+            diag=(Diag-Sum $dg); diag_lines=@($dg); shot=$shot; verified_by='заголовок окна страницы (a=…, b=…) через ls-spike fg; раскладка — ls-spike fg'; confirmed='автоматически' })
+          "{0} {1}#{2}: text={3} lay={4} a=[{5}] b=[{6}] | {7}" -f $Browser,$ck,$i,$tok,$lok,$ga,$gb,(Diag-Sum $dg)
+        }
+      }
+      Stop-LsAgent; Stop-Procs @('msedge','chrome')
     }
     'idle25' {
       # Сторож без ввода: после запуска ls-agent 25 с ничего не нажимается (и ls-spike не вызывается: activate шлёт F24)
