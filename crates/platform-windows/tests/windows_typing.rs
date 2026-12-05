@@ -377,8 +377,8 @@ fn typing_is_fixed_undone_and_guarded_on_real_windows() {
         "в журнале нет исправлений"
     );
     assert!(
-        journal.contains("hooks_reinstalled"),
-        "сторож не переустановил перехват"
+        journal.contains("\"hook_reinstalls\":1,"),
+        "перехват должен быть переустановлен ровно один раз: после снятия"
     );
     let _ = std::fs::remove_file(&log);
 }

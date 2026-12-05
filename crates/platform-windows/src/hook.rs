@@ -210,6 +210,14 @@ impl HookThread {
                         ready_tx.send(Err("Windows не дала поставить перехват клавиатуры".into()));
                     return;
                 }
+                // Сторож сравнивает время ввода в системе с последним событием перехвата: отсчёт
+                // начинается с установки, иначе до первой клавиши перехват выглядел бы потерянным.
+                let seen_now = || {
+                    if let Some(gate) = GATE.get() {
+                        gate.touch(GetTickCount());
+                    }
+                };
+                seen_now();
                 let _ = ready_tx.send(Ok(GetCurrentThreadId()));
                 loop {
                     let got = GetMessageW(&mut msg, None, 0, 0);
@@ -220,6 +228,7 @@ impl HookThread {
                         WM_REINSTALL => {
                             hooks.remove();
                             hooks = Hooks::install();
+                            seen_now();
                         }
                         WM_DROP => hooks.remove(),
                         _ => {}

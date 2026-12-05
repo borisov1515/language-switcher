@@ -351,6 +351,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         if probe.changed && self.field.is_some() {
             // Другой элемент в том же окне: слово и отмена к нему не относятся (FR-13).
             self.feed(InputEvent::FocusChanged { at });
+            self.note("focus", "element", 0, 0, true);
             self.sync_layout(at, true);
         }
         self.gate.set_field_known(probe.password.is_some());

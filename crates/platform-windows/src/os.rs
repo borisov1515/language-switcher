@@ -118,21 +118,27 @@ impl Os for WinOs {
                 return None;
             }
             let mut pid = 0u32;
-            let thread = GetWindowThreadProcessId(top, Some(&mut pid));
-            if thread == 0 {
+            let top_thread = GetWindowThreadProcessId(top, Some(&mut pid));
+            if top_thread == 0 {
                 return None;
             }
-            let mut info = GUITHREADINFO {
-                cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
-                ..Default::default()
+            let focus_of = |thread: u32| {
+                let mut info = GUITHREADINFO {
+                    cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+                    ..Default::default()
+                };
+                (GetGUIThreadInfo(thread, &mut info).is_ok() && !info.hwndFocus.is_invalid())
+                    .then_some(info.hwndFocus)
             };
             // Запрос раскладки отправляется окну с фокусом, а не окну верхнего уровня (опыт S1).
-            let field =
-                if GetGUIThreadInfo(thread, &mut info).is_ok() && !info.hwndFocus.is_invalid() {
-                    info.hwndFocus
-                } else {
-                    top
-                };
+            // Окно с фокусом может жить в другом потоке, чем окно верхнего уровня (встроенный
+            // браузер, составные окна): поток 0 означает «тот, в котором сейчас фокус ввода».
+            let field = focus_of(0).or_else(|| focus_of(top_thread)).unwrap_or(top);
+            // Раскладка принадлежит потоку окна с фокусом: её читаем и подтверждаем по нему.
+            let thread = match GetWindowThreadProcessId(field, None) {
+                0 => top_thread,
+                t => t,
+            };
             Some(Focus {
                 top: top.0 as usize as u64,
                 field: field.0 as usize as u64,
