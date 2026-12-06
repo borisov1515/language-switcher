@@ -3,6 +3,10 @@
 # сравнивается с задуманным текстом (text) и с результатом симулятора (sim).
 #
 #   accuracy-vm.ps1 -Apps notepad,edge,chrome,vscode [-Sets ru,en,uk] [-Tag run1] [-Max 0] [-From 0]
+#                   [-Suffix -after40] [-Repeat 20] [-AgentArgs '--after-switch 40'] [-NoShots]
+# Файлы: <Tag>-<программа><Suffix>.jsonl и diag-<Tag>-<программа><Suffix>.jsonl. -Repeat N набирает каждое выбранное
+# сообщение N раз с разным зерном пауз. В конце набора стенд ждёт очередную строку stats журнала (раз в 60 с):
+# агент останавливается принудительно и строку stop не пишет, а в stats лежат счётчики (mod_settles и другие).
 #
 # Нажатия — только Msvm_Keyboard.TypeScancodes (для гостя это аппаратная клавиатура): клавиша — нажатие и
 # отпускание одним вызовом, Shift — отдельные нажатие и отпускание вокруг клавиши, пауза между клавишами
@@ -12,11 +16,12 @@
 # Чтение: Блокнот и VS Code — файл после Ctrl+S; Edge и Chrome — заголовок окна страницы fields.html (a=…).
 # Вызовы ls-spike идут через помощника в сессии пользователя ВМ (C:\ls\acc\acc-helper.ps1) и постоянное
 # соединение PowerShell Direct: guest-ui.ps1 тратит 3–5 с на вызов, помощник — около 0,1 с.
-param([string[]]$Apps = @('notepad'), [string[]]$Sets = @('ru','en','uk'), [string]$Tag = 'run1', [int]$Max = 0, [int]$From = 0, [string]$AgentArgs = '', [int]$SettleMs = 1000, [switch]$NoRun)
+param([string[]]$Apps = @('notepad'), [string[]]$Sets = @('ru','en','uk'), [string]$Tag = 'run1', [int]$Max = 0, [int]$From = 0, [string]$AgentArgs = '', [int]$SettleMs = 1000, [switch]$NoRun, [string]$Suffix = '', [int]$Repeat = 1, [int]$StatsWaitSec = 65, [switch]$NoShots, [string]$BuildCommit = '')
 . "$PSScriptRoot\c-lib.ps1"
 $ResAcc = Join-Path $ResDir 'accuracy-vm'
 New-Item -ItemType Directory -Force $ResAcc | Out-Null
-$Commit = (& git -C $Repo rev-parse HEAD).Trim()
+# Коммит исходников, из которых собран агент: после коммитов с данными HEAD уже другой, поэтому его можно задать явно.
+$Commit = if ($BuildCommit) { $BuildCommit } else { (& git -C $Repo rev-parse HEAD).Trim() }
 $Utf8 = New-Object Text.UTF8Encoding($false)
 $SetDef = @{
   ru = @{ file='messages-ru-start-en.jsonl'; lang='ru'; start='en' }
@@ -151,7 +156,7 @@ $AppDef = @{
 }
 
 function Run-App([string]$an) {
-  $d = $AppDef[$an]; $out = Join-Path $ResAcc "$Tag-$an.jsonl"
+  $d = $AppDef[$an]; $out = Join-Path $ResAcc "$Tag-$an$Suffix.jsonl"
   $t0 = Get-Date
   Stop-LsAgent; Stop-Procs ($d.proc + @('KeePassXC')); Start-Sleep 2
   if ($d.file) { G { param($f) [IO.File]::WriteAllText($f, '', (New-Object Text.UTF8Encoding($false))) } @($d.file) }
@@ -160,10 +165,10 @@ function Run-App([string]$an) {
   $fg0 = (Ui @("activate $($d.win)", 'sleep 800', 'fg'))[-1]
   "{0}: окно {1} [{2}] фокус {3}" -f $an, $fg0.exe, $fg0.title, $fg0.focus_class
   if ($fg0.title -notlike "*$($d.win)*") { throw "$an`: окно программы не на переднем плане" }
-  $script:Diag = "C:\ls\diag-acc-$Tag-$an.jsonl"; $script:DiagPos = [long]0
+  $script:Diag = "C:\ls\diag-acc-$Tag-$an$Suffix.jsonl"; $script:DiagPos = [long]0
   G { param($p) Remove-Item $p -EA SilentlyContinue } @($script:Diag)
   $agentSha = [string](G { (Get-FileHash C:\ls\ls-agent.exe).Hash })
-  $null = AccShot "$Tag-$an-start"
+  if (-not $NoShots) { $null = AccShot "$Tag-$an$Suffix-start" }
   foreach ($sn in $Sets) {
     $sd = $SetDef[$sn]
     $msgs = @(Get-Content (Join-Path $ResAcc $sd.file) -Encoding UTF8 | % { $_ | ConvertFrom-Json })
@@ -174,12 +179,13 @@ function Run-App([string]$an) {
     foreach ($m in $msgs) {
       if ($m.n -lt $From) { continue }
       if ($Max -gt 0 -and $m.n -ge $From + $Max) { break }
+     foreach ($rp in 0..($Repeat - 1)) {
       $tries = 0
       do { $tries++; $f0 = Set-StartLayout $startKlid $d.win } while (($f0.layout -ne $startKlid -or $f0.title -notlike "*$($d.win)*") -and $tries -lt 3)
       if ($f0.layout -ne $startKlid -or $f0.title -notlike "*$($d.win)*") { throw "стенд: начальная раскладка $startKlid не установлена за 3 попытки ($an $sn#$($m.n): раскладка $($f0.layout), окно [$($f0.title)])" }
       Sel-All-Del
       $pre = Diag-New   # всё, что было до сообщения (смена фокуса, очистка), к сообщению не относится
-      $seed = 100000 * ([array]::IndexOf(@('notepad','edge','chrome','vscode'), $an) + 1) + 1000 * ([array]::IndexOf(@('ru','en','uk'), $sn)) + $m.n
+      $seed = 100000 * ([array]::IndexOf(@('notepad','edge','chrome','vscode'), $an) + 1) + 1000 * ([array]::IndexOf(@('ru','en','uk'), $sn)) + $m.n + 1000000 * $rp
       $gapMs = Type-Stream $m.keys (New-Object Random $seed)
       Start-Sleep -Milliseconds $SettleMs
       $got = [string](& $d.read)
@@ -189,20 +195,24 @@ function Run-App([string]$an) {
       $rec = [ordered]@{ app=$an; set="$($sd.lang)-start-$($sd.start)"; n=$m.n; lang=$sd.lang; start=$sd.start
         start_layout=$f0.layout; start_tries=$tries; ok_text=$okText; ok_sim=$okSim; sim_ok=($m.sim -ceq $m.text) }
       if (-not ($okText -and $okSim)) { $rec['got'] = $got; $rec['text'] = $m.text; $rec['sim'] = $m.sim }
-      $rec['layout_end'] = $f1.layout; $rec['fg_exe'] = $f1.exe; $rec['keys'] = $m.keys.Count; $rec['gap_ms'] = $gapMs; $rec['seed'] = $seed
+      $rec['layout_end'] = $f1.layout; $rec['fg_exe'] = $f1.exe; $rec['keys'] = $m.keys.Count; $rec['gap_ms'] = $gapMs; $rec['seed'] = $seed; if ($Repeat -gt 1) { $rec['rep'] = $rp }; if ($AgentArgs) { $rec['agent_args'] = $AgentArgs }
       $rec['diag'] = @($dg | % { Diag-Code $_ }); $rec['diag_before'] = @($pre | % { Diag-Code $_ } | ? { $_ -ne 'stats' })
       $rec['app_name'] = $d.app; $rec['field'] = $d.field; $rec['commit'] = $Commit; $rec['agent_sha256'] = $agentSha
       $rec['input'] = 'Hyper-V Msvm_Keyboard.TypeScancodes'; $rec['verified_by'] = $d.how; $rec['confirmed'] = 'автоматически'
       [IO.File]::AppendAllText($out, (($rec | ConvertTo-Json -Compress -Depth 6) + "`n"), $Utf8)
-      if (-not $okText) { $bad++; if ($bad -le 3) { $null = AccShot "$Tag-$an-$sn-$($m.n)-mismatch" } }
-      "{0} {1}#{2}: text={3} sim={4}{5} | {6}" -f $an, $sn, $m.n, $okText, $okSim, $(if (-not ($okText -and $okSim)) { " exp=[$($m.text)] sim=[$($m.sim)] got=[$got]" } else { '' }), (($rec['diag'] | ? { $_ -ne 'stats' }) -join ' ')
+      if (-not $okText) { $bad++; if ($bad -le 3 -and -not $NoShots) { $null = AccShot "$Tag-$an$Suffix-$sn-$($m.n)-mismatch" } }
+      "{0} {1}#{2}{7}: text={3} sim={4}{5} | {6}" -f $an, $sn, $m.n, $okText, $okSim, $(if (-not ($okText -and $okSim)) { " exp=[$($m.text)] sim=[$($m.sim)] got=[$got]" } else { '' }), (($rec['diag'] | ? { $_ -ne 'stats' }) -join ' '), $(if ($Repeat -gt 1) { "/r$rp" } else { '' })
+     }
     }
-    Start-Sleep 1; $null = Diag-New
+    # Счётчики набора: ждём очередную строку stats
+    $tw = Get-Date; $stLine = ''
+    while (-not $stLine -and ((Get-Date) - $tw).TotalSeconds -lt $StatsWaitSec) { Start-Sleep 2; $stLine = @(Diag-New | ? { $_ -like '*"ev":"stats"*' }) | Select-Object -Last 1 }
+    "  набор $sn, счётчики: $stLine"
   }
   Stop-LsAgent
   # Журнал агента целиком (без текста) — в данные прогона
   $all = [string](G { param($p) if (Test-Path $p) { [IO.File]::ReadAllText($p, [Text.Encoding]::UTF8) } else { '' } } @($script:Diag))
-  [IO.File]::WriteAllText((Join-Path $ResAcc "diag-$Tag-$an.jsonl"), ($all -replace "`r", ''), $Utf8)
+  [IO.File]::WriteAllText((Join-Path $ResAcc "diag-$Tag-$an$Suffix.jsonl"), ($all -replace "`r", ''), $Utf8)
   Stop-Procs $d.proc
   "{0}: готово за {1:n1} мин" -f $an, ((Get-Date) - $t0).TotalMinutes
 }
