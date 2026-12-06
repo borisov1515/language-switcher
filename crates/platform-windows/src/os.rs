@@ -350,6 +350,10 @@ impl Os for WinOs {
         self.inspector.guard(GUARD_TIMEOUT)
     }
 
+    fn focused_element(&mut self, _focus: &Focus) -> u32 {
+        self.inspector.element(GUARD_TIMEOUT)
+    }
+
     fn inspect(&mut self, _focus: &Focus, token: u64) {
         self.inspector.probe(token);
     }

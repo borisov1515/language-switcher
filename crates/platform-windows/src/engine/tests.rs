@@ -23,6 +23,10 @@ struct World {
     password: Option<bool>,
     /// Номер элемента с фокусом, который вернёт чтение поля.
     element: u32,
+    /// С этого момента в фокусе окажется этот элемент (новость об этом не приходит).
+    element_later: Option<(Millis, u32)>,
+    /// Сколько раз контроллер спросил элемент с фокусом напрямую.
+    element_asks: usize,
     selection_readable: bool,
     switch_ok: bool,
     taps: usize,
@@ -219,6 +223,17 @@ impl Os for FakeOs {
             selection: w.selection_readable.then(|| w.tail.chars().count()),
         }
     }
+    fn focused_element(&mut self, _: &Focus) -> u32 {
+        let mut w = self.0.borrow_mut();
+        w.element_asks += 1;
+        if let Some((at, element)) = w.element_later {
+            if w.now >= at {
+                w.element = element;
+                w.element_later = None;
+            }
+        }
+        w.element
+    }
     fn inspect(&mut self, _: &Focus, token: u64) {
         self.0.borrow_mut().probes.push(token);
     }
@@ -270,6 +285,8 @@ impl Rig {
             },
             password: Some(false),
             element: 1,
+            element_later: None,
+            element_asks: 0,
             selection_readable: true,
             switch_ok: true,
             taps: 0,
@@ -886,6 +903,60 @@ fn nothing_is_fixed_while_focus_is_on_another_element() {
     r.type_as(" ", "en");
     assert_eq!(r.doc(), "ghbdtn ");
     assert!(r.notes("fix").is_empty());
+}
+
+#[test]
+fn separator_while_focus_is_away_is_fixed_when_focus_is_already_back() {
+    // VS Code: фокус на миг ушёл на строку подсказки и вернулся, а новость о возврате ещё в пути.
+    let mut r = Rig::new("en");
+    r.type_as("ghbdtn", "en");
+    r.w.borrow_mut().element = 2;
+    r.e.on_focus_hint();
+    r.answer_probes();
+    assert_eq!(r.notes("focus"), ["moved"]);
+    r.w.borrow_mut().element = 1;
+    r.type_as(" ", "en");
+    assert_eq!(r.doc(), "привет ");
+    assert_eq!(r.notes("focus"), ["moved", "returned"]);
+    assert_eq!(r.w.borrow().element_asks, 1);
+}
+
+#[test]
+fn separator_while_focus_is_away_waits_a_little_for_it_to_return() {
+    let mut r = Rig::new("en");
+    r.type_as("ghbdtn", "en");
+    r.w.borrow_mut().element = 2;
+    r.e.on_focus_hint();
+    r.answer_probes();
+    // Фокус вернётся через 40 мс: это вторая или третья проверка.
+    let back = r.w.borrow().now + 40;
+    r.w.borrow_mut().element_later = Some((back, 1));
+    r.type_as(" ", "en");
+    assert_eq!(r.doc(), "привет ");
+    assert_eq!(r.notes("focus"), ["moved", "returned"]);
+}
+
+#[test]
+fn separator_while_focus_stays_away_is_passed_on_after_the_checks() {
+    let mut r = Rig::new("en");
+    r.type_as("ghbdtn", "en");
+    r.w.borrow_mut().element = 2;
+    r.e.on_focus_hint();
+    r.answer_probes();
+    let before = r.w.borrow().now;
+    r.type_as(" ", "en");
+    assert_eq!(r.doc(), "ghbdtn ");
+    assert_eq!(r.w.borrow().element_asks, 3);
+    assert!(r.w.borrow().now - before < 100, "пробел задержан надолго");
+    // Ответ о поле не читается: тоже не исправляем.
+    let mut r = Rig::new("en");
+    r.type_as("ghbdtn", "en");
+    r.w.borrow_mut().element = 2;
+    r.e.on_focus_hint();
+    r.answer_probes();
+    r.w.borrow_mut().element = 0;
+    r.type_as(" ", "en");
+    assert_eq!(r.doc(), "ghbdtn ");
 }
 
 #[test]
