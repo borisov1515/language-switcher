@@ -30,6 +30,12 @@ struct World {
     selection_readable: bool,
     switch_ok: bool,
     taps: usize,
+    /// Время каждого нажатия исполнителя.
+    tap_at: Vec<Millis>,
+    /// Сколько всего исполнитель простоял в паузах.
+    paused: Millis,
+    /// Сколько раз исполнителю пришлось снимать Shift вокруг клавиши без Shift.
+    unshifted: usize,
     /// После нажатия номер N исполнителя человек нажимает клавишу (скан-код, Shift, Ctrl).
     script: Vec<(usize, u16, bool, bool)>,
     /// После нажатия номер N исполнителя человек нажимает (`true`) или отпускает Shift.
@@ -178,6 +184,9 @@ impl Os for FakeOs {
             w.shift_sys,
             "исполнитель и программа расходятся в том, нажат ли Shift"
         );
+        if !stroke.shift && w.shift_sys {
+            w.unshifted += 1;
+        }
         if stroke.ctrl {
             let at = w.doc.chars().count();
             w.chords.push((at, stroke.pos.scan));
@@ -185,6 +194,8 @@ impl Os for FakeOs {
             w.apply(stroke.pos, stroke.shift);
         }
         w.taps += 1;
+        let at = w.now;
+        w.tap_at.push(at);
         let n = w.taps;
         let due: Vec<_> = w.script.iter().filter(|s| s.0 == n).copied().collect();
         for (_, scan, shift, ctrl) in due {
@@ -213,7 +224,9 @@ impl Os for FakeOs {
         w.shift_settled += ((press | lift) & bit).count_ones() as usize;
     }
     fn pause(&mut self, ms: u32) {
-        self.0.borrow_mut().now += Millis::from(ms);
+        let mut w = self.0.borrow_mut();
+        w.now += Millis::from(ms);
+        w.paused += Millis::from(ms);
     }
     fn guard(&mut self, _: &Focus) -> Guard {
         let mut w = self.0.borrow_mut();
@@ -290,6 +303,9 @@ impl Rig {
             selection_readable: true,
             switch_ok: true,
             taps: 0,
+            tap_at: Vec::new(),
+            paused: 0,
+            unshifted: 0,
             script: Vec::new(),
             shift_script: Vec::new(),
             shift_sys: false,
@@ -486,6 +502,65 @@ fn keys_typed_during_the_retype_come_after_it_in_order() {
     assert_eq!(r.doc(), "привет мир");
     assert_eq!(r.slipped(), 0, "ни одна клавиша не обогнала перенабор");
     assert!(!r.w.borrow().gate.holding(), "задержка снята");
+}
+
+#[test]
+fn keys_typed_during_the_retype_are_given_back_at_the_retype_pace() {
+    // Третий прогон в ВМ: клавиши человека, поданные пачкой сразу за перенабором, пропадали
+    // в Блокноте. Между любыми двумя нашими нажатиями проходит не меньше шага перенабора.
+    let v = keys_of("мир", "ru");
+    let mut r = Rig::with("en", |w| {
+        w.script = vec![
+            (2, v[0].0, false, false),
+            (7, v[1].0, false, false),
+            (12, v[2].0, false, false),
+        ];
+    });
+    r.type_as("привет ", "ru");
+    assert_eq!(r.doc(), "привет мир");
+    let at = r.w.borrow().tap_at.clone();
+    // 6 стираний, 6 букв, пробел и три клавиши человека.
+    assert_eq!(at.len(), 16);
+    for pair in at.windows(2) {
+        assert!(pair[1] - pair[0] >= 10, "нажатия идут пачкой: {at:?}");
+    }
+    assert!(!r.w.borrow().gate.holding());
+}
+
+#[test]
+fn shift_pressed_after_keys_typed_during_the_retype_does_not_reach_them() {
+    // «созвон в Zoom»: «в» и пробел нажаты во время перенабора, потом человек нажал Shift для
+    // следующей буквы. Shift подаётся программе после этих клавиш, а не до них.
+    let v = keys_of("в ", "ru");
+    let mut r = Rig::with("en", |w| {
+        w.script = vec![(3, v[0].0, false, false), (6, v[1].0, false, false)];
+        w.shift_script = vec![(9, true)];
+    });
+    r.type_as("привет ", "ru");
+    assert_eq!(r.doc(), "привет в ");
+    assert_eq!(r.w.borrow().shift_held_back, 1);
+    assert_eq!(
+        r.w.borrow().unshifted,
+        0,
+        "Shift подан раньше клавиш, нажатых до него"
+    );
+    assert!(
+        r.w.borrow().shift_sys,
+        "Shift человека не дошёл до программы"
+    );
+    assert!(!r.w.borrow().gate.holding());
+}
+
+#[test]
+fn key_held_long_after_a_retype_is_given_back_at_once() {
+    let mut r = Rig::new("en");
+    r.type_as("привет ", "ru");
+    r.w.borrow_mut().now += 2_000;
+    let before = r.w.borrow().paused;
+    // Слово в своей раскладке: пробел задержан перехватом и отдан без исправления и без паузы.
+    r.type_as("мир ", "ru");
+    assert_eq!(r.doc(), "привет мир ");
+    assert_eq!(r.w.borrow().paused, before);
 }
 
 #[test]
