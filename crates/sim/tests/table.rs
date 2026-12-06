@@ -108,6 +108,10 @@ fn elevated(s: &mut Sim) {
 fn unknown_field(s: &mut Sim) {
     s.field = None;
 }
+fn strict_cursor(s: &mut Sim) {
+    s.ctl.config.strict_apps = vec!["cursor".into()];
+}
+
 fn allow_unknown(s: &mut Sim) {
     s.field = None;
     s.ctl.config.allow_unknown_field = true;
@@ -268,7 +272,9 @@ scenarios! {
     unknown_field_allowed_by_setting: "en", [Setup(allow_unknown), T("привет ", "ru")] => "привет ", "ru";
     function_disabled: "en", [Setup(disabled), T("привет ", "ru")] => "ghbdtn ", "en";
     code_editor_fixes_long_word: "en", [Focus("cursor"), T("привет ", "ru")] => "привет ", "ru";
-    code_editor_keeps_short_word: "en", [Focus("cursor"), T("нет ", "ru")] => "ytn ", "en";
+    code_editor_fixes_short_word: "en", [Focus("cursor"), T("нет ", "ru")] => "нет ", "ru";
+    strict_app_fixes_long_word: "en", [Setup(strict_cursor), Focus("cursor"), T("привет ", "ru")] => "привет ", "ru";
+    strict_app_keeps_short_word: "en", [Setup(strict_cursor), Focus("cursor"), T("нет ", "ru")] => "ytn ", "en";
 
     // --- ручной выбор раскладки и сброс слова ---
     manual_choice_wins: "ru", [Sw("en"), T("привет ", "ru")] => "ghbdtn ", "en";
