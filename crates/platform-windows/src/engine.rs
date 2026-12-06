@@ -127,6 +127,14 @@ pub trait Os {
     /// Подать Shift и Ctrl, которые человек нажал или отпустил во время перенабора: перехват их
     /// задержал (`Gate::modifier`).
     fn settle_mods(&mut self) {}
+    /// Дождаться, пока поток окна с фокусом вернётся к разбору сообщений; не дольше `limit_ms`.
+    /// Для опытов (`EngineConfig::sync_ms`).
+    fn sync(&mut self, _focus: &Focus, _limit_ms: u32) {}
+    /// То же, что `tap`, но модификаторы подаются отдельно от клавиши, и после каждой части
+    /// ожидается `sync`. Для опытов (`EngineConfig::sync_split`).
+    fn tap_split(&mut self, stroke: Stroke, _focus: &Focus, _limit_ms: u32) {
+        self.tap(stroke);
+    }
     fn pause(&mut self, ms: u32);
     /// Прочитать пароль и выделение в поле с фокусом; ждать не дольше 30 мс.
     fn guard(&mut self, focus: &Focus) -> Guard;
@@ -155,6 +163,12 @@ pub struct EngineConfig {
     /// опытов: запрос раскладки приходит в окно в обход очереди ввода и может обогнать
     /// последний Backspace.
     pub before_switch_ms: u32,
+    /// После каждого нажатия при перенаборе и после смены раскладки ждать, пока поток окна
+    /// вернётся к разбору сообщений, но не дольше стольких мс. 0 — не ждать. Для опытов: Блокнот
+    /// не успевает за пачкой нажатий, а запрос раскладки обгоняет очередь ввода.
+    pub sync_ms: u32,
+    /// Вместе с `sync_ms`: Shift и Ctrl подаются отдельно от клавиши, с ожиданием между ними.
+    pub sync_split: bool,
 }
 
 impl EngineConfig {
@@ -165,6 +179,8 @@ impl EngineConfig {
             pace_ms: 3,
             after_switch_ms: 0,
             before_switch_ms: 0,
+            sync_ms: 0,
+            sync_split: false,
         }
     }
 }
@@ -642,9 +658,21 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         }
     }
 
-    fn tap_paced(&mut self, stroke: Stroke) {
-        self.tap(stroke);
-        self.os.pause(self.cfg.pace_ms);
+    /// Нажатие при перенаборе в поле `focus`: с ожиданием окна, если оно включено.
+    fn tap_in(&mut self, stroke: Stroke, focus: &Focus, paced: bool) {
+        let limit = self.cfg.sync_ms;
+        if limit > 0 && self.cfg.sync_split {
+            self.os.tap_split(stroke, focus, limit);
+        } else {
+            self.os.tap(stroke);
+            if limit > 0 {
+                self.os.sync(focus, limit);
+            }
+        }
+        self.gate.beat(self.tick32());
+        if paced {
+            self.os.pause(self.cfg.pace_ms);
+        }
     }
 
     /// Выполнить действие ядра: стереть, сменить раскладку с подтверждением, нажать те же
@@ -690,10 +718,10 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             return;
         }
         if guard.selection.is_some_and(|len| len > 0) {
-            self.tap_paced(Stroke::plain(scan::DELETE, true));
+            self.tap_in(Stroke::plain(scan::DELETE, true), &focus, true);
         }
         for _ in 0..backspaces {
-            self.tap_paced(Stroke::plain(scan::BACKSPACE, false));
+            self.tap_in(Stroke::plain(scan::BACKSPACE, false), &focus, true);
         }
         if self.cfg.before_switch_ms > 0 {
             self.os.pause(self.cfg.before_switch_ms);
@@ -705,15 +733,19 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             self.os.pause(self.cfg.after_switch_ms);
             self.gate.beat(self.tick32());
         }
+        if self.cfg.sync_ms > 0 {
+            self.os.sync(&focus, self.cfg.sync_ms);
+            self.gate.beat(self.tick32());
+        }
         // Если раскладка не подтвердилась, те же клавиши вернут в поле исходный текст: слово
         // останется таким, каким его набрал человек.
         for k in &keys {
             let s = self.stroke_of(*k, &set_layout);
-            self.tap_paced(s);
+            self.tap_in(s, &focus, true);
         }
         if let Some(a) = after {
             let s = self.stroke_of(a, &set_layout);
-            self.tap(s);
+            self.tap_in(s, &focus, false);
         }
         let at = self.os.now();
         self.feed(InputEvent::RetypeDone {
