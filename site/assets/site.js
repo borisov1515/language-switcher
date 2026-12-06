@@ -1,4 +1,4 @@
-/* Typoglot site: language menu, currency, keys demo, analytics consent. No dependencies. */
+/* Typoglot site: language menu, currency, keys demo, waitlist form, analytics consent. No dependencies. */
 (function () {
   var doc = document, root = doc.documentElement;
   function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
@@ -11,22 +11,29 @@
     if (e.key === 'Escape') doc.querySelectorAll('details.langmenu[open]').forEach(function (d) { d.open = false; });
   });
 
-  // Currency: the visitor's choice, else euro for euro-area time zones, else the page default.
-  var EURO = /^(Europe\/(Paris|Berlin|Busingen|Madrid|Rome|Amsterdam|Brussels|Vienna|Lisbon|Dublin|Helsinki|Mariehamn|Athens|Luxembourg|Malta|Ljubljana|Bratislava|Tallinn|Riga|Vilnius|Zagreb|Sofia|Monaco|Andorra|San_Marino|Vatican|Podgorica)|Asia\/(Nicosia|Famagusta)|Atlantic\/(Canary|Madeira|Azores)|Africa\/Ceuta)$/;
+  // Currency: by the visitor's country, which the host works out from the IP address (/api/geo).
+  // Euro in euro-area countries, US dollars elsewhere. Until the answer comes, or if it never does,
+  // the page keeps its own default. The answer is remembered for the browser session only.
   function setCur(c) {
     root.dataset.cur = c;
     doc.querySelectorAll('.price').forEach(function (p) { p.textContent = p.dataset[c]; });
-    doc.querySelectorAll('.cur button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.cur === c)); });
   }
-  var cur = store('tg-cur');
-  if (cur !== 'usd' && cur !== 'eur') {
-    cur = null;
-    try { var tz = Intl.DateTimeFormat().resolvedOptions().timeZone; if (tz) cur = EURO.test(tz) ? 'eur' : (root.lang === 'en' ? 'usd' : null); } catch (e) {}
+  function session(k, v) { try { if (v === undefined) return sessionStorage.getItem(k); sessionStorage.setItem(k, v); } catch (e) { return null; } }
+  if (doc.querySelector('.price')) {
+    var cur = session('tg-geo-cur');
+    if (cur === 'usd' || cur === 'eur') setCur(cur);
+    else if (window.fetch) {
+      root.classList.add('cur-wait');
+      var shown = function () { root.classList.remove('cur-wait'); };
+      var wait = setTimeout(shown, 1500);
+      fetch('/api/geo', { headers: { 'Accept': 'application/json' } })
+        .then(function (r) { return r.ok ? r.json() : {}; })
+        .then(function (j) { if (j.cur === 'usd' || j.cur === 'eur') { setCur(j.cur); session('tg-geo-cur', j.cur); } })
+        .catch(function () {})
+        .then(function () { clearTimeout(wait); shown(); });
+    }
   }
-  if (cur && cur !== root.dataset.cur) setCur(cur);
-  doc.querySelectorAll('.cur button').forEach(function (b) {
-    b.addEventListener('click', function () { setCur(b.dataset.cur); store('tg-cur', b.dataset.cur); });
-  });
+  try { localStorage.removeItem('tg-cur'); } catch (e) {}   // the old manual choice
 
   // Keys panel: plays the three examples in turn. Still for people who ask for less motion.
   var demo = doc.querySelector('.hero-demo[data-examples]');
@@ -46,6 +53,27 @@
       }, 320);
     }, 4200);
   }
+
+  // Waitlist: sends the address to /api/subscribe and shows the answer in place.
+  doc.querySelectorAll('form[data-waitlist]').forEach(function (f) {
+    var el = f.elements, msg = f.querySelector('.waitlist__msg'), btn = f.querySelector('button');
+    f.noValidate = true;
+    function say(kind, key) { msg.hidden = false; msg.className = 'waitlist__msg is-' + kind; msg.textContent = msg.dataset[key]; }
+    f.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var email = el.email.value.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { say('bad', 'bad'); el.email.focus(); return; }
+      btn.disabled = true;
+      fetch(f.action, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email, lang: el.lang.value, src: el.src.value, company: el.company.value }) })
+        .then(function (r) {
+          if (r.ok) { f.classList.add('is-done'); say('ok', 'ok'); }
+          else say('bad', r.status === 400 ? 'bad' : 'err');
+        })
+        .catch(function () { say('bad', 'err'); })
+        .then(function () { btn.disabled = false; });
+    });
+  });
 
   // Google Analytics loads only after the visitor allows it.
   var ga = doc.body.dataset.ga, box = doc.querySelector('.consent');

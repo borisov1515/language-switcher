@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Typoglot: пишите на любом языке, всегда на нужном</title>
-<meta name="description" content="Typoglot исправляет слова, набранные не в той раскладке, и включает нужный язык ещё до первой буквы. Для Windows. Работает без интернета.">
+<meta name="description" content="Typoglot исправляет слова, набранные не в той раскладке, и включает нужный язык ещё до первой буквы. Для Windows. Без моделей ИИ и без облака, работает без интернета.">
 <link rel="canonical" href="https://typoglot.com/ru">
 <link rel="alternate" hreflang="en" href="https://typoglot.com/">
 <link rel="alternate" hreflang="es" href="https://typoglot.com/es">
@@ -17,16 +17,16 @@
 <link rel="alternate" hreflang="x-default" href="https://typoglot.com/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Typoglot: пишите на любом языке, всегда на нужном">
-<meta property="og:description" content="Typoglot исправляет слова, набранные не в той раскладке, и включает нужный язык ещё до первой буквы. Для Windows. Работает без интернета.">
+<meta property="og:description" content="Typoglot исправляет слова, набранные не в той раскладке, и включает нужный язык ещё до первой буквы. Для Windows. Без моделей ИИ и без облака, работает без интернета.">
 <meta property="og:url" content="https://typoglot.com/ru">
 <meta property="og:image" content="https://typoglot.com/assets/img/typoglot-og-1200x630.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/assets/img/typoglot-app-icon-small.svg" type="image/svg+xml">
 <link rel="preload" href="/assets/fonts/Manrope-VF.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/Inter-VF.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="/assets/site.css?v=6dfa3ac7">
 <script>(function(){var q=new URLSearchParams(location.search),t=q.get('theme'),d=document.documentElement;if(t==='dark'||t==='light')d.dataset.theme=t;if(q.get('still')==='1')d.dataset.still='1'})()</script>
-<script src="/assets/site.js" defer></script>
+<script src="/assets/site.js?v=85cb85c1" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -54,7 +54,19 @@
         <span class="soon-tag"><i></i>Скоро для Windows</span>
         <a class="btn btn--quiet" href="#fix">Как это работает</a>
       </div>
-      <p class="small muted hero__meta">Для Windows 10 и 11. Работает без интернета и без аккаунта.</p>
+      <form class="waitlist" id="waitlist-hero" action="/api/subscribe" method="post" data-waitlist>
+      <p class="waitlist__h">Оставьте почту и получите месяц Typoglot в подарок, когда он выйдет.</p>
+      <div class="waitlist__row">
+        <label class="sr-only" for="wl-hero">Электронная почта</label>
+        <input class="waitlist__input" id="wl-hero" type="email" name="email" required maxlength="254" autocomplete="email" inputmode="email" placeholder="you@example.com">
+        <input class="waitlist__hp" type="text" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <input type="hidden" name="lang" value="ru"><input type="hidden" name="src" value="hero">
+        <button class="btn btn--primary btn--lg" type="submit">Сообщить мне</button>
+      </div>
+      <p class="small waitlist__note">Одно письмо в день запуска, с вашим кодом. Никаких рассылок. <a href="/ru/privacy">Приватность</a></p>
+      <p class="waitlist__msg" role="status" aria-live="polite" hidden data-ok="Готово. Напишем в день запуска." data-bad="Проверьте адрес почты." data-err="Не получилось отправить. Попробуйте чуть позже."></p>
+    </form>
+      <p class="small muted hero__meta">Для Windows 10 и 11. Без моделей ИИ, без облака.</p>
     </div>
     <div class="demo hero-demo" role="img" aria-label="Вы нажали G, H, B, D, T, N и пробел в английской раскладке и получили ghbdtn. Typoglot исправил слово на «привет» и включил русскую раскладку." data-examples="[{&quot;keys&quot;: [[&quot;G&quot;, &quot;п&quot;], [&quot;H&quot;, &quot;р&quot;], [&quot;B&quot;, &quot;и&quot;], [&quot;D&quot;, &quot;в&quot;], [&quot;T&quot;, &quot;е&quot;], [&quot;N&quot;, &quot;т&quot;]], &quot;got&quot;: &quot;ghbdtn&quot;, &quot;fixed&quot;: &quot;привет&quot;, &quot;code&quot;: &quot;RU&quot;}, {&quot;keys&quot;: [[&quot;H&quot;, &quot;р&quot;], [&quot;E&quot;, &quot;у&quot;], [&quot;L&quot;, &quot;д&quot;], [&quot;L&quot;, &quot;д&quot;], [&quot;O&quot;, &quot;щ&quot;]], &quot;got&quot;: &quot;руддщ&quot;, &quot;fixed&quot;: &quot;hello&quot;, &quot;code&quot;: &quot;EN&quot;}, {&quot;keys&quot;: [[&quot;L&quot;, &quot;д&quot;], [&quot;Z&quot;, &quot;я&quot;], [&quot;R&quot;, &quot;к&quot;], [&quot;E&quot;, &quot;у&quot;], [&quot;.&quot;, &quot;ю&quot;]], &quot;got&quot;: &quot;lzre.&quot;, &quot;fixed&quot;: &quot;дякую&quot;, &quot;code&quot;: &quot;UA&quot;}]">
       <p class="demo__label">Вы нажали</p>
@@ -125,8 +137,8 @@
   <div class="wrap">
     <h2 class="h1">То, что вы печатаете, не покидает компьютер.<br>Даже к нам не попадает.</h2>
     <div class="facts">
+      <div class="fact"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 7v14" /> <path d="M16 12h2" /> <path d="M16 8h2" /> <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" /> <path d="M6 12h2" /> <path d="M6 8h2" /> </svg><h3 class="h4">Без моделей ИИ</h3><p>Typoglot сверяет слова со словарями и статистикой букв. Ни модели, ни облака.</p></div>
       <div class="fact"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 20h.01" /> <path d="M8.5 16.429a5 5 0 0 1 7 0" /> <path d="M5 12.859a10 10 0 0 1 5.17-2.69" /> <path d="M19 12.859a10 10 0 0 0-2.007-1.523" /> <path d="M2 8.82a15 15 0 0 1 4.177-2.643" /> <path d="M22 8.82a15 15 0 0 0-11.288-3.764" /> <path d="m2 2 20 20" /> </svg><h3 class="h4">Работает без интернета</h3><p>В Typoglot нет сетевого кода. Выключите Wi-Fi, и ничего не изменится.</p></div>
-      <div class="fact"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="M2 21a8 8 0 0 1 11.873-7" /> <circle cx="10" cy="8" r="5" /> <path d="m17 17 5 5" /> <path d="m22 17-5 5" /> </svg><h3 class="h4">Без аккаунта</h3><p>Не нужно регистрироваться и некуда входить.</p></div>
       <div class="fact"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <line x1="22" x2="2" y1="12" y2="12" /> <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /> <line x1="6" x2="6.01" y1="16" y2="16" /> <line x1="10" x2="10.01" y1="16" y2="16" /> </svg><h3 class="h4">Ничего не хранит</h3><p>То, что вы печатаете, и то, что на экране, не сохраняется и не попадает в журналы.</p></div>
       <div class="fact"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /> <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /> </svg><h3 class="h4">Пароли остаются вашими</h3><p>В полях для паролей Typoglot ничего не делает и ничего не запоминает.</p></div>
     </div>
@@ -181,10 +193,7 @@
     <div class="pricing__text">
       <h2 class="h2">Купить один раз или платить помесячно</h2>
       <p>Typoglot в обоих случаях один и тот же. Выберите, как удобнее.</p>
-      <div class="cur" role="group" aria-label="Валюта">
-        <button type="button" data-cur="usd" aria-pressed="true">USD</button>
-        <button type="button" data-cur="eur" aria-pressed="false">EUR</button>
-      </div>
+      <p class="muted cur-note">В странах еврозоны цена в евро, в остальных странах в долларах США.</p>
     </div>
     <div class="pricing__plans">
       <div class="plan">
@@ -208,7 +217,7 @@
       <h2 class="h2">Честные вопросы, простые ответы</h2>
       <p>В основном о приватности: об этом спрашивают первым делом.</p>
     </div>
-    <div class="faq__list"><details open><summary>Typoglot записывает то, что я печатаю?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Нет. Он держит в памяти слово, которое вы набираете, ровно столько, сколько нужно для проверки, и тут же забывает. Ничего из набранного не пишется на диск и никуда не отправляется.</p></details><details><summary>Ему нужен интернет?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Нет. В Typoglot нет сетевого кода, поэтому с выключенным Wi-Fi он работает так же. Отправить набранное он не может, потому что не может отправить вообще ничего.</p></details><details><summary>Как он понимает, на каком языке чат?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Когда вы открываете чат, Typoglot читает видимые в окне сообщения прямо на вашем компьютере и определяет язык. Текст не сохраняется.</p></details><details><summary>Что происходит в полях для паролей?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Ничего. Typoglot не исправляет и не запоминает то, что набрано в поле пароля.</p></details><details><summary>А если он исправит слово, которое я так и хотел набрать?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Нажмите Backspace сразу после исправления, и слово вернётся ровно таким, каким вы его набрали. До конца сеанса Typoglot это слово не тронет.</p></details><details><summary>Сколько это стоит?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p><span class="price" data-usd="19,99 $" data-eur="19,99 €">19,99 $</span> один раз или <span class="price" data-usd="4,99 $" data-eur="4,99 €">4,99 $</span> в месяц. В обоих случаях вы получаете программу целиком.</p></details><details><summary>Нужен ли аккаунт?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Нет. Аккаунта нет, входить никуда не нужно.</p></details><details><summary>Есть версия для Mac?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Сначала Windows. Версия для macOS следующая.</p></details></div>
+    <div class="faq__list"><details open><summary>Typoglot записывает то, что я печатаю?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Нет. Он держит в памяти слово, которое вы набираете, ровно столько, сколько нужно для проверки, и тут же забывает. Ничего из набранного не пишется на диск и никуда не отправляется.</p></details><details><summary>Ему нужен интернет?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Нет. В Typoglot нет сетевого кода, поэтому с выключенным Wi-Fi он работает так же. Отправить набранное он не может, потому что не может отправить вообще ничего.</p></details><details><summary>Typoglot использует ИИ?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Нет. В Typoglot нет моделей ИИ, и ничего не работает в облаке. Каждое слово он сверяет со словарями и статистикой букв прямо на вашем компьютере.</p></details><details><summary>Как он понимает, на каком языке чат?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Когда вы открываете чат, Typoglot читает видимые в окне сообщения прямо на вашем компьютере и определяет язык. Текст не сохраняется.</p></details><details><summary>Что происходит в полях для паролей?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Ничего. Typoglot не исправляет и не запоминает то, что набрано в поле пароля.</p></details><details><summary>А если он исправит слово, которое я так и хотел набрать?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Нажмите Backspace сразу после исправления, и слово вернётся ровно таким, каким вы его набрали. До конца сеанса Typoglot это слово не тронет.</p></details><details><summary>Сколько это стоит?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p><span class="price" data-usd="19,99 $" data-eur="19,99 €">19,99 $</span> один раз или <span class="price" data-usd="4,99 $" data-eur="4,99 €">4,99 $</span> в месяц. В обоих случаях вы получаете программу целиком.</p></details><details><summary>Есть версия для Mac?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Сначала Windows. Версия для macOS следующая.</p></details></div>
   </div>
 </section>
 </main>
@@ -219,7 +228,19 @@
     <h2 class="h1">Хватит перепечатывать. Просто печатайте.</h2>
     <p class="lead">Typoglot сидит в трее и успевает за вами. Вы его не заметите. В этом и смысл.</p>
     <div class="cta-row"><span class="soon-tag"><i></i>Скоро для Windows</span></div>
-    <p class="small hero__meta">Для Windows 10 и 11. Работает без интернета и без аккаунта.</p>
+    <form class="waitlist" id="waitlist-closing" action="/api/subscribe" method="post" data-waitlist>
+      <p class="waitlist__h">Оставьте почту и получите месяц Typoglot в подарок, когда он выйдет.</p>
+      <div class="waitlist__row">
+        <label class="sr-only" for="wl-closing">Электронная почта</label>
+        <input class="waitlist__input" id="wl-closing" type="email" name="email" required maxlength="254" autocomplete="email" inputmode="email" placeholder="you@example.com">
+        <input class="waitlist__hp" type="text" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <input type="hidden" name="lang" value="ru"><input type="hidden" name="src" value="closing">
+        <button class="btn btn--primary btn--lg" type="submit">Сообщить мне</button>
+      </div>
+      <p class="small waitlist__note">Одно письмо в день запуска, с вашим кодом. Никаких рассылок. <a href="/ru/privacy">Приватность</a></p>
+      <p class="waitlist__msg" role="status" aria-live="polite" hidden data-ok="Готово. Напишем в день запуска." data-bad="Проверьте адрес почты." data-err="Не получилось отправить. Попробуйте чуть позже."></p>
+    </form>
+    <p class="small hero__meta">Для Windows 10 и 11. Без моделей ИИ, без облака.</p>
   </div>
   <footer class="site-footer">
     <div class="wrap">

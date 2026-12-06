@@ -22,6 +22,10 @@ GA = CFG["ga_id"]
 DOMAIN = CFG["domain"]
 LANGS = CFG["languages"]          # order of the language menu, as on buildeya.com
 BRAND = OUT / "assets" / "img"
+# Browsers and the CDN in front of the site keep the style sheet and the script for hours.
+# A short hash of the file in the link makes every page load the current one.
+import hashlib
+ASSET_V = {n: hashlib.sha256((OUT / "assets" / n).read_bytes()).hexdigest()[:8] for n in ("site.css", "site.js")}
 
 STR = {l: json.loads((HERE / "i18n" / f"{l}.json").read_text(encoding="utf-8")) for l in LANGS}
 MISSING = {}
@@ -119,9 +123,9 @@ class Page:
 <link rel="icon" href="/assets/img/typoglot-app-icon-small.svg" type="image/svg+xml">
 <link rel="preload" href="/assets/fonts/Manrope-VF.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/Inter-VF.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="/assets/site.css?v={ASSET_V["site.css"]}">
 {THEME_JS}
-<script src="/assets/site.js" defer></script>
+<script src="/assets/site.js?v={ASSET_V["site.js"]}" defer></script>
 </head>
 <body{f' data-ga="{GA}"' if GA else ''}>
 """
@@ -160,6 +164,24 @@ class Page:
                     f'{icon("download")}{self.t("cta_download")}</a>')
         return f'<span class="soon-tag"><i></i>{self.t("cta_soon")}</span>'
 
+    def waitlist(self, where):
+        """Email form shown until release. Posts to /api/subscribe (site/api/subscribe.js)."""
+        if RELEASED:
+            return ""
+        t, q = self.t, lambda k: html.escape(self.t(k), quote=True)
+        return f"""<form class="waitlist" id="waitlist-{where}" action="/api/subscribe" method="post" data-waitlist>
+      <p class="waitlist__h">{t('wl_h')}</p>
+      <div class="waitlist__row">
+        <label class="sr-only" for="wl-{where}">{t('wl_label')}</label>
+        <input class="waitlist__input" id="wl-{where}" type="email" name="email" required maxlength="254" autocomplete="email" inputmode="email" placeholder="{q('wl_ph')}">
+        <input class="waitlist__hp" type="text" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <input type="hidden" name="lang" value="{self.lang}"><input type="hidden" name="src" value="{where}">
+        <button class="btn btn--primary btn--lg" type="submit">{t('wl_btn')}</button>
+      </div>
+      <p class="small waitlist__note">{t('wl_note')} <a href="{self.url('privacy')}">{t('nav_privacy')}</a></p>
+      <p class="waitlist__msg" role="status" aria-live="polite" hidden data-ok="{q('wl_ok')}" data-bad="{q('wl_bad')}" data-err="{q('wl_err')}"></p>
+    </form>"""
+
     def closing(self, page="", cta=True):
         block = ""
         if cta:
@@ -169,6 +191,7 @@ class Page:
     <h2 class="h1">{self.t('close_h')}</h2>
     <p class="lead">{self.t('close_lead')}</p>
     <div class="cta-row">{self.cta()}</div>
+    {self.waitlist('closing')}
     <p class="small hero__meta">{self.t('hero_meta')}</p>
   </div>"""
         notes = f'\n        <a href="{self.url("download")}#releases">{self.t("foot_notes")}</a>' if RELEASED else ""
@@ -232,6 +255,7 @@ class Page:
         {self.cta()}
         <a class="btn btn--quiet" href="#fix">{self.t('cta_how')}</a>
       </div>
+      {self.waitlist('hero')}
       <p class="small muted hero__meta">{self.t('hero_meta')}</p>
     </div>
     {self.hero_demo()}
@@ -252,10 +276,7 @@ class Page:
     <div class="pricing__text">
       <h2 class="h2">{self.t('price_h')}</h2>
       <p>{self.t('price_lead')}</p>
-      <div class="cur" role="group" aria-label="{self.t('cur_label')}">
-        <button type="button" data-cur="usd" aria-pressed="{'true' if self.cur == 'usd' else 'false'}">USD</button>
-        <button type="button" data-cur="eur" aria-pressed="{'true' if self.cur == 'eur' else 'false'}">EUR</button>
-      </div>
+      <p class="muted cur-note">{self.t('cur_note')}</p>
     </div>
     <div class="pricing__plans">
       <div class="plan">
@@ -284,7 +305,7 @@ class Page:
         money = dict(once=self.money(CFG["prices"]["once"]), month=self.money(CFG["prices"]["month"]))
         faq_html = "".join(
             f'<details{" open" if i == 1 else ""}><summary>{t(f"faq{i}_q")}{icon("chevron-down")}</summary>'
-            f'<p>{t(f"faq{i}_a").format(**money)}</p></details>' for i in range(1, 9))
+            f'<p>{t(f"faq{i}_a").format(**money)}</p></details>' for i in [1, 2, 9, 3, 4, 5, 6, 8])
         return self.head(t("title_home"), t("desc_home")) + self.header() + f"""<main>
 {self.hero()}
 
@@ -345,8 +366,8 @@ class Page:
   <div class="wrap">
     <h2 class="h1">{t('band_h')}</h2>
     <div class="facts">
+      <div class="fact">{icon('book-open-text')}<h3 class="h4">{t('fact5_h')}</h3><p>{t('fact5')}</p></div>
       <div class="fact">{icon('wifi-off')}<h3 class="h4">{t('fact1_h')}</h3><p>{t('fact1')}</p></div>
-      <div class="fact">{icon('user-round-x')}<h3 class="h4">{t('fact2_h')}</h3><p>{t('fact2')}</p></div>
       <div class="fact">{icon('hard-drive')}<h3 class="h4">{t('fact3_h')}</h3><p>{t('fact3')}</p></div>
       <div class="fact">{icon('key-round')}<h3 class="h4">{t('fact4_h')}</h3><p>{t('fact4')}</p></div>
     </div>
@@ -424,7 +445,7 @@ class Page:
     </div>"""
         else:
             sub = t("dl_soon_p")
-            actions = self.cta()
+            actions = self.cta() + self.waitlist('download')
             sha = releases = ""
         return self.head(t("dl_title"), t("dl_desc"), "download") + self.header("download") + f"""<main>
 <div class="wrap page-head">
@@ -473,6 +494,7 @@ class Page:
         t = self.t
         site = t("priv5_ga") if GA else t("priv5_none")
         body = "".join(f'\n  <h2 class="h3">{t(f"priv{i}_h")}</h2>\n  <p>{t(f"priv{i}")}</p>' for i in range(1, 5))
+        launch = "" if RELEASED else f'\n  <h2 class="h3">{t("priv7_h")}</h2>\n  <p>{t("priv7")}</p>'
         return self.head(t("priv_title"), t("priv_desc"), "privacy") + self.header("privacy") + f"""<main>
 <div class="wrap page-head">
   <h1 class="display">{t('priv_h1')}</h1>
@@ -480,7 +502,7 @@ class Page:
 </div>
 <div class="wrap prose">{body}
   <h2 class="h3">{t('priv5_h')}</h2>
-  <p>{site}</p>
+  <p>{site} {t('priv5_geo')}</p>{launch}
   <h2 class="h3">{t('priv6_h')}</h2>
   <p>{t('priv6')}</p>
 </div>

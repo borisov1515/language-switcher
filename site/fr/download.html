@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Télécharger Typoglot pour Windows</title>
-<meta name="description" content="Téléchargez Typoglot pour Windows 10 et 11. Un petit installeur, sans compte, fonctionne hors ligne.">
+<meta name="description" content="Téléchargez Typoglot pour Windows 10 et 11. Un petit installeur, fonctionne hors ligne.">
 <link rel="canonical" href="https://typoglot.com/fr/download">
 <link rel="alternate" hreflang="en" href="https://typoglot.com/download">
 <link rel="alternate" hreflang="es" href="https://typoglot.com/es/download">
@@ -17,16 +17,16 @@
 <link rel="alternate" hreflang="x-default" href="https://typoglot.com/download">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Télécharger Typoglot pour Windows">
-<meta property="og:description" content="Téléchargez Typoglot pour Windows 10 et 11. Un petit installeur, sans compte, fonctionne hors ligne.">
+<meta property="og:description" content="Téléchargez Typoglot pour Windows 10 et 11. Un petit installeur, fonctionne hors ligne.">
 <meta property="og:url" content="https://typoglot.com/fr/download">
 <meta property="og:image" content="https://typoglot.com/assets/img/typoglot-og-1200x630.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/assets/img/typoglot-app-icon-small.svg" type="image/svg+xml">
 <link rel="preload" href="/assets/fonts/Manrope-VF.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/Inter-VF.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="/assets/site.css?v=6dfa3ac7">
 <script>(function(){var q=new URLSearchParams(location.search),t=q.get('theme'),d=document.documentElement;if(t==='dark'||t==='light')d.dataset.theme=t;if(q.get('still')==='1')d.dataset.still='1'})()</script>
-<script src="/assets/site.js" defer></script>
+<script src="/assets/site.js?v=85cb85c1" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -46,7 +46,7 @@
 <main>
 <div class="wrap page-head">
   <h1 class="display">Télécharger Typoglot</h1>
-  <p class="lead">Un petit installeur. Sans compte, et sans internet une fois sur votre ordinateur.</p>
+  <p class="lead">Un petit installeur. Une fois configuré, il fonctionne hors ligne.</p>
 </div>
 <div class="wrap dl">
   <section class="dl__card" aria-labelledby="win">
@@ -58,7 +58,18 @@
         <p class="muted">Typoglot n'est pas encore sorti. Le téléchargement apparaîtra sur cette page.</p>
       </div>
     </div>
-    <div class="dl__actions"><span class="soon-tag"><i></i>Bientôt pour Windows</span></div>
+    <div class="dl__actions"><span class="soon-tag"><i></i>Bientôt pour Windows</span><form class="waitlist" id="waitlist-download" action="/api/subscribe" method="post" data-waitlist>
+      <p class="waitlist__h">Laissez votre e-mail et recevez un mois de Typoglot offert à sa sortie.</p>
+      <div class="waitlist__row">
+        <label class="sr-only" for="wl-download">E-mail</label>
+        <input class="waitlist__input" id="wl-download" type="email" name="email" required maxlength="254" autocomplete="email" inputmode="email" placeholder="vous@exemple.com">
+        <input class="waitlist__hp" type="text" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <input type="hidden" name="lang" value="fr"><input type="hidden" name="src" value="download">
+        <button class="btn btn--primary btn--lg" type="submit">Me prévenir</button>
+      </div>
+      <p class="small waitlist__note">Un seul e-mail le jour de la sortie, avec votre code. Pas de newsletter. <a href="/fr/privacy">Confidentialité</a></p>
+      <p class="waitlist__msg" role="status" aria-live="polite" hidden data-ok="C&#x27;est noté. Nous vous écrirons le jour de la sortie." data-bad="Vérifiez l&#x27;adresse e-mail." data-err="L&#x27;envoi n&#x27;a pas abouti. Réessayez un peu plus tard."></p>
+    </form></div>
     <dl class="specs">
       <div><dt>Fonctionne sur</dt><dd>Windows 10 (22H2) et Windows 11</dd></div>
       <div><dt>Droits d'installation</dt><dd>Aucun droit d'administrateur requis</dd></div>

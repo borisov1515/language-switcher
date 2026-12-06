@@ -1,0 +1,8 @@
+{
+  "name": "typoglot-site",
+  "private": true,
+  "description": "typoglot.com: static pages plus the waitlist functions in api/",
+  "dependencies": {
+    "@vercel/blob": "2.9.0"
+  }
+}

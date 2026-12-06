@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Маркетинг — Typoglot</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+.post{display:grid;grid-template-columns:270px minmax(0,1fr);gap:24px;align-items:start}
+.post video,.post img{width:270px;border-radius:12px;border:1px solid var(--line);background:#1C2360;display:block}
+.post.wide{grid-template-columns:minmax(0,1fr)}
+.post.wide .media{display:flex;gap:16px;flex-wrap:wrap}
+.post.wide video,.post.wide img{width:440px;max-width:100%}
+pre.copy{white-space:pre-wrap;background:#f0f2f5;border:1px solid var(--line);border-radius:8px;padding:12px 14px;font:13px/1.5 Consolas,"JetBrains Mono",monospace;margin:8px 0}
+.fit td:last-child{width:34%}
+.cap{color:var(--muted);font-size:13px;margin:6px 0 0}
+@media (max-width:800px){.post{grid-template-columns:minmax(0,1fr)}}
+</style></head>
+<body data-updated="6 декабря 2026">
+<main>
+<h1>Маркетинг</h1>
+<p class="lead">Позиционирование, план по каналам, три пробных поста для соцсетей и сбор адресов почты до выпуска. Тексты постов — на английском, как всё публичное; здесь рядом пояснения по-русски.</p>
+<div class="note"><b>Состояние на 6 декабря.</b> Посты — черновики, ничего не опубликовано: публикует бот владельца после его слова. Ролики собраны из фирменных шаблонов, это не запись экрана программы. Форма сбора адресов работает на typoglot.com: проверена 6 декабря настоящей отправкой с главной страницы. Аккаунты в X, YouTube, Instagram и Threads заведены.</div>
+<p class="muted">На странице: <a href="#positioning">позиционирование</a> · <a href="#channels">план по каналам</a> · <a href="#posts">три поста</a> · <a href="#waitlist">сбор адресов</a> · <a href="#decide">что решить</a> · <a href="#files">файлы</a></p>
+
+<h2 id="positioning">Позиционирование: «No AI models. No cloud.»</h2>
+<p>Решение владельца от 6 декабря (<a href="decisions.html#adr-036">ADR-036</a>): главное отличие программы — в ней нет моделей AI и она не выходит в сеть. Строка стоит в каждом посте, в конце каждого ролика, на сайте и в бренд-ките.</p>
+<table>
+<tr><th style="width:240px">Что заявляем</th><th>На чём это держится</th></tr>
+<tr><td>No AI models</td><td>Слова проверяются словарями, статистикой букв и правилами (<a href="decisions.html#adr-007">ADR-007</a>). Язык чата — текст программы или распознавание текста Windows, затем детектор по статистике букв (<a href="decisions.html#adr-011">ADR-011</a>). Модель Qwen в поставку не входит (<a href="decisions.html#adr-022">ADR-022</a>).</td></tr>
+<tr><td>No cloud</td><td>В программе нет сетевого кода, это проверяется сборкой (NFR-05).</td></tr>
+</table>
+<div class="warn"><b>Границы заявления.</b>
+<ul class="tight">
+<li>Говорим про то, что внутри программы. «Мы не используем AI» писать нельзя: код, сайт и эти посты делаются с помощью AI.</li>
+<li>Распознавание текста, встроенное в Windows, остаётся запасным путём для программ, которые не отдают свой текст. Если спросят — отвечаем прямо, готовый ответ лежит в <code>brand/kit/copy/faq.md</code>.</li>
+<li>Пока заявление действует, модели в программу не добавляем: FR-18 (Qwen) заморожен.</li>
+<li>Программа должна как-то подтверждать оплату (слово владельца от 6 декабря), поэтому «No account» из роликов, картинок и текстов убрано. Способ активации решает, останется ли «No cloud» буквальной правдой: четыре варианта разобраны в <a href="decisions.html#adr-037">ADR-037</a>.</li>
+</ul></div>
+
+<h2 id="channels">План по каналам</h2>
+<p>Основа — документ со стратегией по каналам, который 6 декабря подготовил бот владельца (лежит на Google Drive владельца, папка «Buildeya &amp; Typoglot / Promotion»; здесь учтён только раздел Typoglot). Ниже — его таблицы, рядом то, что у нас уже готово, и места, где документ расходится с бренд-китом.</p>
+
+<h3>Соцсети</h3>
+<table class="fit">
+<tr><th style="width:110px">Площадка</th><th style="width:210px">Аккаунт</th><th style="width:90px">Приоритет</th><th>Ритм по документу</th><th>Что у нас готово</th></tr>
+<tr><td>X</td><td><a href="https://x.com/typoglot">x.com/typoglot</a></td><td><span class="tag t-ok">высокий</span></td><td>3–5 постов в неделю, короткие демо «ghbdtn → привет»</td><td>Пост «No AI models. No cloud.» с картинкой, клип 9,6 с, запасной вариант текста, ответ про почту</td></tr>
+<tr><td>YouTube</td><td><a href="https://www.youtube.com/@typoglot">youtube.com/@typoglot</a></td><td><span class="tag t-ok">высокий</span></td><td>Демо на 30–60 с и один Short в неделю</td><td>Short «язык чата», 16 с. Демо на 30–60 с ещё нет</td></tr>
+<tr><td>Instagram</td><td><a href="https://www.instagram.com/typoglot/">instagram.com/typoglot</a></td><td><span class="tag t-info">средний</span></td><td>Reels два раза в неделю, запись экрана</td><td>Reel «исправление слова», 14,4 с, из шаблона, не запись экрана</td></tr>
+<tr><td>Threads</td><td><a href="https://www.threads.com/@typoglot">threads.com/@typoglot</a></td><td><span class="tag t-info">средний</span></td><td>Рассказ о ходе работы вместе с X</td><td>Текст поста для X подходит без правок</td></tr>
+<tr><td>TikTok, Telegram, Bluesky, LinkedIn</td><td>не заведены</td><td><span class="tag t-gray">позже</span></td><td>TikTok — после выпуска, канал в Telegram — ближе к выпуску</td><td>Вертикальные ролики подойдут TikTok без переделки</td></tr>
+</table>
+
+<h3>Сообщества</h3>
+<table>
+<tr><th style="width:260px">Где</th><th>Когда и как, по документу</th></tr>
+<tr><td><a href="https://www.indiehackers.com/andrewborysov">Indie Hackers</a> (профиль готов)</td><td>Уже сейчас: рассказ о ходе работы, вместе с X и Threads.</td></tr>
+<tr><td>Show HN</td><td>В день выпуска: программу должно быть можно сразу попробовать.</td></tr>
+<tr><td>Reddit: r/SideProject, r/indiehackers, r/software (по средам), r/Windows11 (воскресная тема Software Showoff), r/alphaandbetausers</td><td>Через одну-две недели после выпуска, с учётом правил каждого раздела.</td></tr>
+<tr><td>Хабр, DOU</td><td>Через одну-две недели после выпуска. Нужны тексты на русском и украинском: сейчас все наши тексты английские.</td></tr>
+</table>
+
+<h3>Каталоги</h3>
+<table>
+<tr><th style="width:260px">Где</th><th>Условие</th></tr>
+<tr><td>BetaList</td><td>Берёт продукты до выпуска, если на сайте есть форма записи. <b>Форма теперь есть, подавать можно.</b></td></tr>
+<tr><td><a href="https://www.producthunt.com/@andrewborysov">Product Hunt</a> (профиль готов)</td><td>Страниц «скоро» там больше нет. Запуск в день выпуска в 00:01 по тихоокеанскому времени (09:01 по Мадриду), с аккаунта основателя.</td></tr>
+<tr><td><a href="https://alternativeto.net/user/typoglot/">AlternativeTo</a> (профиль готов)</td><td>Программы до выпуска не принимает: в день выпуска.</td></tr>
+<tr><td>Microsoft Store, winget, Softpedia</td><td>Подготовка к выпуску; нужен подписанный установщик.</td></tr>
+<tr><td>Uneed, SaaSHub, Launching Next</td><td>В день выпуска и в первые недели после.</td></tr>
+</table>
+
+<h3>Что публикуем первым</h3>
+<table>
+<tr><th style="width:40px">№</th><th style="width:300px">Шаг по документу</th><th>Что у нас есть</th><th style="width:130px">Состояние</th></tr>
+<tr><td>1</td><td>Демо на 30–60 с с тремя сценариями: исправление слова, язык чата, работа без сети</td><td>Два сценария готовы отдельными роликами по 14–16 с. Третьего (выключили Wi-Fi, всё работает) нет. Можно собрать один ролик на 35–45 с из готовых сцен и новой сцены «без сети»; запись настоящей программы — после слияния ветки точности.</td><td><span class="tag t-warn">частично</span></td></tr>
+<tr><td>2</td><td>Рассказ о ходе работы в Indie Hackers, X и Threads, 3–5 постов в неделю</td><td>Три пробных поста и 12 заготовок в <code>brand/kit/copy/launch-posts.md</code>. На такой ритм нужно ещё: темы из работы (как меряем точность, тесты в виртуальной машине, почему без моделей AI).</td><td><span class="tag t-warn">частично</span></td></tr>
+<tr><td>3</td><td>Подготовка выпуска: Microsoft Store, подписанный установщик, winget; BetaList, когда на сайте появится форма</td><td>Форма работает, BetaList можно подавать. Подпись кода и магазин — открытые вопросы владельца.</td><td><span class="tag t-info">BetaList готов</span></td></tr>
+<tr><td>4</td><td>День выпуска: Product Hunt, Show HN, каталоги</td><td>Тексты дня выпуска и черновик пресс-релиза лежат в бренд-ките.</td><td><span class="tag t-gray">к выпуску</span></td></tr>
+<tr><td>5</td><td>Через одну-две недели: Reddit, Uneed, Хабр и DOU</td><td>Нет текстов на русском и украинском.</td><td><span class="tag t-gray">после выпуска</span></td></tr>
+</table>
+
+<h3>Где пробные посты совпадают с документом и где расходятся</h3>
+<table>
+<tr><th style="width:240px">Тема</th><th>Документ</th><th>У нас</th><th style="width:260px">Что предлагаю</th></tr>
+<tr><td>Главный пример</td><td>«ghbdtn → привет»</td><td>Он же в Reel, в клипе и в тексте для X</td><td>Совпадает.</td></tr>
+<tr><td>X — отдельный формат</td><td>Короткие посты с демо</td><td>Текст на первом месте, картинка или клип</td><td>Совпадает.</td></tr>
+<tr><td>Reels</td><td>Запись экрана</td><td>Ролик из фирменного шаблона</td><td>Шаблонные ролики публиковать сейчас как анонс; запись настоящей программы снять в тестовой ВМ, когда сборка будет готова.</td></tr>
+<tr><td>Строка «No AI models. No cloud.»</td><td>Работа без сети — один из трёх сценариев демо</td><td>Строка стоит в каждом посте и ролике (<a href="decisions.html#adr-036">ADR-036</a>)</td><td>Добавить строку во все будущие посты плана. На Show HN и Reddit заявление будут проверять: ответы готовы в <code>brand/kit/copy/faq.md</code>.</td></tr>
+<tr><td>Предложение «месяц в подарок»</td><td>Документ писался, когда формы на сайте ещё не было</td><td>Есть в каждом посте, форма на сайте</td><td>До выпуска каждый пост ведёт на форму typoglot.com.</td></tr>
+<tr><td>Имена конкурентов</td><td>Документ называет две программы-конкурента</td><td>Бренд-кит запрещает имена конкурентов в публичных текстах</td><td>В постах не называть. Отдельно решить про каталоги: AlternativeTo сам просит указать, чему программа служит заменой.</td></tr>
+<tr><td>Подпись</td><td>Andrew Borysov</td><td>На сайте издатель — Andrii Borysov</td><td>Посты от первого лица подписывать «Andrew Borysov», в юридических местах (сайт, магазины) оставить «Andrii Borysov». Нужно подтверждение владельца.</td></tr>
+<tr><td>Кто утверждает</td><td>Каждый пост утверждает основатель; голоса не выпрашиваем</td><td>Ни один из трёх постов не опубликован</td><td>Совпадает. Правило внесено в <code>AI_BRIEF.md</code>.</td></tr>
+</table>
+
+<h2 id="posts">Три пробных поста</h2>
+<table>
+<tr><th style="width:150px">Площадка</th><th style="width:200px">Тема</th><th>Формат</th><th style="width:140px">Состояние</th></tr>
+<tr><td>Instagram Reels</td><td>Исправление слова при наборе</td><td>Вертикальный ролик 1080×1920, 14,4 с, обложка, подпись, 5 хэштегов</td><td><span class="tag t-warn">черновик</span></td></tr>
+<tr><td>YouTube Shorts</td><td>Язык чата до первой буквы</td><td>Вертикальный ролик 1080×1920, 16 с, обложка, заголовок, описание, теги</td><td><span class="tag t-warn">черновик</span></td></tr>
+<tr><td>X</td><td>«No AI models. No cloud.»</td><td>Текст на первом месте, картинка 1600×900 или клип 9,6 с, ответ с предложением оставить почту</td><td><span class="tag t-warn">черновик</span></td></tr>
+</table>
+<p class="muted">Во всех роликах подписи на английском вшиты в картинку (многие смотрят без звука), звуковая дорожка тихая: музыку можно добавить на площадке. Верхние 250 и нижние 340 точек свободны от текста под кнопки площадок.</p>
+
+<h3>1. Instagram Reels: исправление слова</h3>
+<div class="card post">
+<div><video controls loop muted playsinline preload="metadata" poster="../brand/social/video/typoglot-reel-fix-cover-1080x1920.png" src="../brand/social/video/typoglot-reel-fix-1080x1920.mp4"></video><p class="cap">typoglot-reel-fix-1080x1920.mp4</p></div>
+<div>
+<p><b>Раскадровка.</b></p>
+<table>
+<tr><th style="width:90px">Время</th><th>На экране</th><th style="width:240px">Надпись</th></tr>
+<tr><td>0–2,7 с</td><td>В поле набирается <code>ghbdtn</code>, плашка показывает EN</td><td>Typed it in the wrong layout?</td></tr>
+<tr><td>2,7–6 с</td><td>Нажат пробел: слово стало «привет», плашка RU, дальше «как дела?» набирается уже правильно</td><td>Just press space.</td></tr>
+<tr><td>6–8,5 с</td><td><code>руддщ</code> → hello, плашка EN</td><td>Works both ways.</td></tr>
+<tr><td>8,5–11 с</td><td><code>lzre.</code> → дякую, плашка UA; внизу собралась карточка из трёх пар</td><td>English, Russian, Ukrainian.</td></tr>
+<tr><td>11–14,4 с</td><td>Логотип, половинки «o» сходятся и расходятся</td><td>Type in any language. Never the wrong one. · No AI models · No cloud · Nothing stored · Coming soon for Windows</td></tr>
+</table>
+<p><b>Подпись к ролику.</b></p>
+<pre class="copy">ghbdtn → привет
+
+Typed a word in the wrong layout? Just press space. Typoglot retypes it in the right one and switches the layout, so the next word comes out right too.
+
+No AI models. No cloud. Dictionaries and letter statistics, right on your computer.
+
+Coming soon for Windows. Leave your email at typoglot.com (link in bio) and get a month of Typoglot free at launch.
+
+#typoglot #bilingual #multilingual #keyboard #windows</pre>
+<p class="muted">Ссылка в подписи Instagram не нажимается, поэтому «link in bio»: в профиле должна стоять typoglot.com.</p>
+</div></div>
+
+<h3>2. YouTube Shorts: язык чата</h3>
+<div class="card post">
+<div><video controls loop muted playsinline preload="metadata" poster="../brand/social/video/typoglot-short-match-cover-1080x1920.png" src="../brand/social/video/typoglot-short-match-1080x1920.mp4"></video><p class="cap">typoglot-short-match-1080x1920.mp4</p></div>
+<div>
+<p><b>Раскадровка.</b></p>
+<table>
+<tr><th style="width:90px">Время</th><th>На экране</th><th style="width:240px">Надпись</th></tr>
+<tr><td>0–2,8 с</td><td>Мессенджер с двумя чатами: «Мама» и Team. Открыт английский, плашка EN</td><td>Two chats. Two languages.</td></tr>
+<tr><td>2,8–7,9 с</td><td>Щелчок по чату «Мама»: плашка сразу UA, ответ «Вже їду, буду за годину» набирается правильно с первой буквы</td><td>Open the Ukrainian chat. Your keyboard is already in Ukrainian.</td></tr>
+<tr><td>7,9–12,6 с</td><td>Щелчок по Team: плашка EN, ответ по-английски</td><td>Switch to the English one. So does your keyboard.</td></tr>
+<tr><td>12,6–16 с</td><td>Логотип с движением «o»</td><td>The right language, before the first letter. · No AI models · No cloud · Nothing stored</td></tr>
+</table>
+<p><b>Заголовок.</b></p>
+<pre class="copy">Two chats, two languages, one keyboard | Typoglot #Shorts</pre>
+<p><b>Описание.</b></p>
+<pre class="copy">Open a chat in Ukrainian and your keyboard is already in Ukrainian, before the first letter. Switch to the English chat, and so does your keyboard.
+
+When you open a chat, Typoglot reads the messages visible in that window, right on your computer, and works out the language. The text is never saved.
+
+No AI models. No cloud. Typoglot has no network code.
+
+Coming soon for Windows. Leave your email and get a month of Typoglot free at launch: https://typoglot.com
+
+#typoglot #bilingual #keyboard #windows #Shorts</pre>
+<p><b>Теги:</b> typoglot, keyboard layout, wrong keyboard layout, language switcher, bilingual typing, windows app, ukrainian keyboard. Категория Science &amp; Technology, «не для детей».</p>
+<div class="warn">Определение языка чата ещё в работе (веха M4). Ролик годится как анонс с «Coming soon», но выдавать его за запись программы нельзя.</div>
+</div></div>
+
+<h3>3. X: текст на первом месте</h3>
+<div class="card post wide">
+<div class="media">
+<div><img src="../brand/social/posts/typoglot-post-noai-1600x900.png" alt="Карточка No AI models. No cloud."><p class="cap">Основной вариант: картинка typoglot-post-noai-1600x900.png</p></div>
+<div><video controls loop muted playsinline preload="metadata" poster="../brand/social/video/typoglot-x-fix-poster-1600x900.png" src="../brand/social/video/typoglot-x-fix-1600x900.mp4"></video><p class="cap">Запасной вариант и вариант Б: клип typoglot-x-fix-1600x900.mp4</p></div>
+</div>
+<div>
+<p>В X пост должен читаться без картинки, поэтому здесь не показ, а заявление: чем программа отличается. Хэштегов нет.</p>
+<p><b>Пост</b> (239 из 280 знаков по счёту X).</p>
+<pre class="copy">No AI models. No cloud.
+
+Typoglot fixes words typed in the wrong layout with dictionaries and letter statistics, right on your computer. Turn off Wi-Fi and nothing changes.
+
+ghbdtn → привет
+
+Coming soon for Windows. typoglot.com</pre>
+<p><b>Ответ под постом</b> (141 из 280).</p>
+<pre class="copy">Leave your email and get a month of Typoglot free at launch. One email on launch day, with your code. No newsletter.
+
+typoglot.com</pre>
+<p><b>Вариант Б, с клипом</b> (243 из 280): легче по тону, для сравнения отклика.</p>
+<pre class="copy">Everyone who types in two alphabets has sent &quot;ghbdtn&quot; at least once.
+
+Typoglot fixes it when you press space. No AI models, no cloud: dictionaries and letter statistics, right on your computer.
+
+Coming soon for Windows. typoglot.com</pre>
+</div></div>
+
+<h3>Проверка по правилам бренда</h3>
+<table>
+<tr><th>Правило</th><th style="width:120px">Итог</th></tr>
+<tr><td>Не вышла: «Coming soon for Windows», без «download» и «available»</td><td><span class="tag t-ok">соблюдено</span></td></tr>
+<tr><td>Только английский, русский и украинский; в серии видны хотя бы два языка</td><td><span class="tag t-ok">соблюдено</span></td></tr>
+<tr><td>Без чисел о скорости и точности, без имён других программ, без флагов</td><td><span class="tag t-ok">соблюдено</span></td></tr>
+<tr><td>Слова о приватности взяты из FAQ дословно</td><td><span class="tag t-ok">соблюдено</span></td></tr>
+<tr><td>«Free» только в предложении месяца в подарок за адрес почты</td><td><span class="tag t-ok">соблюдено</span></td></tr>
+<tr><td>Плашка раскладки не анимируется, движение знака по бренд-буку (240 / 400 / 240 мс)</td><td><span class="tag t-ok">соблюдено</span></td></tr>
+<tr><td>Настоящие снимки и запись программы</td><td><span class="tag t-warn">пока нет</span></td></tr>
+</table>
+
+<h2 id="waitlist">Сбор адресов почты до выпуска</h2>
+<p>Решение — <a href="decisions.html#adr-035">ADR-035</a>. Предложение: «Leave your email and get a month of Typoglot free at launch». Одно письмо в день выпуска, с кодом; рассылки нет.</p>
+<table>
+<tr><th style="width:240px">Вопрос</th><th>Ответ</th></tr>
+<tr><td>Всплывающее окно или блок на странице</td><td><b>Блок на странице.</b> Форма стоит в первом экране главной на месте главного действия, повторяется в конце страницы и на странице скачивания. Окно поверх страницы спорит с характером бренда и с будущей плашкой согласия на счётчик; его можно попробовать позже как опыт, когда появится счётчик и будет с чем сравнивать.</td></tr>
+<tr><td>Языки</td><td>Все 8 языков сайта.</td></tr>
+<tr><td>Где хранятся адреса</td><td>Закрытое хранилище Vercel Blob <code>typoglot-waitlist</code>, Франкфурт. По одной записи на адрес: адрес, язык страницы, место формы, время. IP-адрес не хранится.</td></tr>
+<tr><td>Как посмотреть список</td><td>В панели Vercel: Storage → typoglot-waitlist. Выгрузка одним файлом — функция <code>/api/waitlist</code>, включается ключом <code>WAITLIST_EXPORT_KEY</code> в настройках проекта.</td></tr>
+<tr><td>Проверка</td><td>6 декабря, typoglot.com, главная страница, форма в первом экране: неверный адрес отклонён с подсказкой, адрес hello@typoglot.com принят, страница показала «Done. We'll write on launch day.». Эта пробная запись лежит в хранилище; проверял Claude через браузер на компьютере владельца.</td></tr>
+<tr><td>Приватность</td><td>На странице приватности сайта добавлен раздел «Launch email»: что хранится, зачем, где, как удалить адрес.</td></tr>
+</table>
+<div class="warn"><b>Чего пока нет.</b> Письма с подтверждением адреса (сайту нечем отправлять почту). Способа выдать подарочный месяц: нужен продавец и решение, как программа проверяет код без сети. Сервиса для рассылки в день выпуска. Защиты от массовой отправки мусорных адресов, кроме скрытого поля и проверки источника.</div>
+
+<h2 id="decide">Что решить владельцу</h2>
+<table>
+<tr><th style="width:40px">№</th><th>Вопрос</th><th>Предложение</th></tr>
+<tr><td>1</td><td>Публиковать ли эти три поста как есть</td><td>Да, после просмотра роликов. Порядок: X (и тот же текст в Threads), через день Reels, ещё через день Shorts.</td></tr>
+<tr><td>2</td><td>Подавать ли сайт в BetaList уже сейчас</td><td>Да: форма работает, а до выпуска это единственный каталог, который нас берёт.</td></tr>
+<tr><td>3</td><td>Демо на 30–60 с: собрать сейчас из шаблонов или ждать записи программы</td><td>Собрать сейчас из готовых сцен плюс сцена «без сети»; заменить записью, когда сборка будет готова.</td></tr>
+<tr><td>4</td><td>Звук в роликах</td><td>Сейчас тишина. Варианты: музыка площадки при публикации или негромкие щелчки клавиш, добавлю за один проход.</td></tr>
+<tr><td>5</td><td>Подпись в постах</td><td>«Andrew Borysov» в постах от первого лица, «Andrii Borysov» как издатель на сайте и в магазинах.</td></tr>
+<tr><td>6</td><td>Имена конкурентов</td><td>В постах не называть. В каталогах, где это поле формы (AlternativeTo), разрешить.</td></tr>
+<tr><td>7</td><td>Язык постов</td><td>Английский. Для Хабра и DOU после выпуска понадобятся русский и украинский тексты.</td></tr>
+<tr><td>8</td><td>Как программа активируется и проверяет оплату</td><td>Ключ с подписью, который программа проверяет сама, без сети: так обе половины «No AI models. No cloud.» остаются правдой, и месяц в подарок выдаётся таким же ключом. Все варианты — <a href="decisions.html#adr-037">ADR-037</a>.</td></tr>
+<tr><td>9</td><td>Письма записавшимся</td><td>Сейчас сайт ничего не отправляет. К выпуску выбрать сервис рассылки; тогда же добавить письмо с подтверждением адреса.</td></tr>
+</table>
+
+<h2 id="files">Где что лежит</h2>
+<table>
+<tr><th style="width:330px">Путь в репозитории</th><th>Что это</th></tr>
+<tr><td><code>brand/social/video/</code></td><td>Три ролика и их обложки</td></tr>
+<tr><td><code>brand/social/posts/typoglot-post-noai-1600x900.png</code></td><td>Картинка для X</td></tr>
+<tr><td><code>brand/kit/campaigns/2026-12-trial-posts/</code></td><td>Бриф, тексты (<code>posts.md</code>) и то же для бота (<code>posts.json</code>)</td></tr>
+<tr><td><code>brand/kit/AI_BRIEF.md</code>, раздел 3a</td><td>Правила формулировки «No AI models. No cloud.» для ботов</td></tr>
+<tr><td><code>brand/tools/video/</code></td><td>Сцены роликов (HTML) и сборка: <code>node render_video.js fix.html выход.mp4 1080 1920</code>; нужны Playwright и ffmpeg</td></tr>
+<tr><td><code>site/api/</code>, <code>tools/site/</code></td><td>Форма и функции сбора адресов</td></tr>
+</table>
+<p class="muted">Копия для ботов — папка «Typoglot» на Google Drive владельца: <code>09_Video</code>, <code>04_Social/posts</code>, <code>12_Campaigns/2026-12-trial-posts</code>.</p>
+</main>
+<script src="assets/nav.js"></script>
+</body></html>

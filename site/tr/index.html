@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Typoglot: her dilde yazın, yanlış dilde asla</title>
-<meta name="description" content="Typoglot, yanlış klavye düzeninde yazılan kelimeleri düzeltir ve siz yazmaya başlamadan doğru dile geçer. Windows için. Çevrimdışı çalışır.">
+<meta name="description" content="Typoglot, yanlış klavye düzeninde yazılan kelimeleri düzeltir ve siz yazmaya başlamadan doğru dile geçer. Windows için. Yapay zekâ modeli ve bulut yok, çevrimdışı çalışır.">
 <link rel="canonical" href="https://typoglot.com/tr">
 <link rel="alternate" hreflang="en" href="https://typoglot.com/">
 <link rel="alternate" hreflang="es" href="https://typoglot.com/es">
@@ -17,16 +17,16 @@
 <link rel="alternate" hreflang="x-default" href="https://typoglot.com/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Typoglot: her dilde yazın, yanlış dilde asla">
-<meta property="og:description" content="Typoglot, yanlış klavye düzeninde yazılan kelimeleri düzeltir ve siz yazmaya başlamadan doğru dile geçer. Windows için. Çevrimdışı çalışır.">
+<meta property="og:description" content="Typoglot, yanlış klavye düzeninde yazılan kelimeleri düzeltir ve siz yazmaya başlamadan doğru dile geçer. Windows için. Yapay zekâ modeli ve bulut yok, çevrimdışı çalışır.">
 <meta property="og:url" content="https://typoglot.com/tr">
 <meta property="og:image" content="https://typoglot.com/assets/img/typoglot-og-1200x630.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/assets/img/typoglot-app-icon-small.svg" type="image/svg+xml">
 <link rel="preload" href="/assets/fonts/Manrope-VF.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/Inter-VF.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="/assets/site.css?v=6dfa3ac7">
 <script>(function(){var q=new URLSearchParams(location.search),t=q.get('theme'),d=document.documentElement;if(t==='dark'||t==='light')d.dataset.theme=t;if(q.get('still')==='1')d.dataset.still='1'})()</script>
-<script src="/assets/site.js" defer></script>
+<script src="/assets/site.js?v=85cb85c1" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -54,7 +54,19 @@
         <span class="soon-tag"><i></i>Yakında Windows'ta</span>
         <a class="btn btn--quiet" href="#fix">Nasıl çalıştığını görün</a>
       </div>
-      <p class="small muted hero__meta">Windows 10 ve 11 için. Çevrimdışı çalışır, hesap gerekmez.</p>
+      <form class="waitlist" id="waitlist-hero" action="/api/subscribe" method="post" data-waitlist>
+      <p class="waitlist__h">E-postanızı bırakın, Typoglot çıktığında bir ay hediye edelim.</p>
+      <div class="waitlist__row">
+        <label class="sr-only" for="wl-hero">E-posta</label>
+        <input class="waitlist__input" id="wl-hero" type="email" name="email" required maxlength="254" autocomplete="email" inputmode="email" placeholder="siz@ornek.com">
+        <input class="waitlist__hp" type="text" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <input type="hidden" name="lang" value="tr"><input type="hidden" name="src" value="hero">
+        <button class="btn btn--primary btn--lg" type="submit">Haber ver</button>
+      </div>
+      <p class="small waitlist__note">Çıkış günü, kodunuzla birlikte tek bir e-posta. Bülten yok. <a href="/tr/privacy">Gizlilik</a></p>
+      <p class="waitlist__msg" role="status" aria-live="polite" hidden data-ok="Tamam. Çıkış günü yazacağız." data-bad="E-posta adresini kontrol edin." data-err="Gönderilemedi. Biraz sonra yeniden deneyin."></p>
+    </form>
+      <p class="small muted hero__meta">Windows 10 ve 11 için. Yapay zekâ modeli yok, bulut yok.</p>
     </div>
     <div class="demo hero-demo" role="img" aria-label="İngilizce düzende G, H, B, D, T, N ve boşluk tuşlarına bastınız ve ghbdtn çıktı. Typoglot bunu привет olarak düzeltti ve düzeni Rusçaya çevirdi." data-examples="[{&quot;keys&quot;: [[&quot;G&quot;, &quot;п&quot;], [&quot;H&quot;, &quot;р&quot;], [&quot;B&quot;, &quot;и&quot;], [&quot;D&quot;, &quot;в&quot;], [&quot;T&quot;, &quot;е&quot;], [&quot;N&quot;, &quot;т&quot;]], &quot;got&quot;: &quot;ghbdtn&quot;, &quot;fixed&quot;: &quot;привет&quot;, &quot;code&quot;: &quot;RU&quot;}, {&quot;keys&quot;: [[&quot;H&quot;, &quot;р&quot;], [&quot;E&quot;, &quot;у&quot;], [&quot;L&quot;, &quot;д&quot;], [&quot;L&quot;, &quot;д&quot;], [&quot;O&quot;, &quot;щ&quot;]], &quot;got&quot;: &quot;руддщ&quot;, &quot;fixed&quot;: &quot;hello&quot;, &quot;code&quot;: &quot;EN&quot;}, {&quot;keys&quot;: [[&quot;L&quot;, &quot;д&quot;], [&quot;Z&quot;, &quot;я&quot;], [&quot;R&quot;, &quot;к&quot;], [&quot;E&quot;, &quot;у&quot;], [&quot;.&quot;, &quot;ю&quot;]], &quot;got&quot;: &quot;lzre.&quot;, &quot;fixed&quot;: &quot;дякую&quot;, &quot;code&quot;: &quot;UA&quot;}]">
       <p class="demo__label">Bastığınız tuşlar</p>
@@ -125,8 +137,8 @@
   <div class="wrap">
     <h2 class="h1">Yazdığınız hiçbir şey bilgisayarınızdan çıkmaz.<br>Bize bile ulaşmaz.</h2>
     <div class="facts">
+      <div class="fact"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 7v14" /> <path d="M16 12h2" /> <path d="M16 8h2" /> <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" /> <path d="M6 12h2" /> <path d="M6 8h2" /> </svg><h3 class="h4">Yapay zekâ modeli yok</h3><p>Typoglot kelimeleri sözlüklerle ve harf istatistikleriyle karşılaştırır. Model yok, bulut yok.</p></div>
       <div class="fact"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 20h.01" /> <path d="M8.5 16.429a5 5 0 0 1 7 0" /> <path d="M5 12.859a10 10 0 0 1 5.17-2.69" /> <path d="M19 12.859a10 10 0 0 0-2.007-1.523" /> <path d="M2 8.82a15 15 0 0 1 4.177-2.643" /> <path d="M22 8.82a15 15 0 0 0-11.288-3.764" /> <path d="m2 2 20 20" /> </svg><h3 class="h4">Çevrimdışı çalışır</h3><p>Typoglot'ta ağ kodu yoktur. Wi-Fi'ı kapatın, hiçbir şey değişmez.</p></div>
-      <div class="fact"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="M2 21a8 8 0 0 1 11.873-7" /> <circle cx="10" cy="8" r="5" /> <path d="m17 17 5 5" /> <path d="m22 17-5 5" /> </svg><h3 class="h4">Hesap yok</h3><p>Kayıt yok, oturum açılacak bir yer yok.</p></div>
       <div class="fact"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <line x1="22" x2="2" y1="12" y2="12" /> <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /> <line x1="6" x2="6.01" y1="16" y2="16" /> <line x1="10" x2="10.01" y1="16" y2="16" /> </svg><h3 class="h4">Hiçbir şey saklanmaz</h3><p>Yazdıklarınız ve ekranınızdakiler asla kaydedilmez, günlüğe yazılmaz.</p></div>
       <div class="fact"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /> <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /> </svg><h3 class="h4">Parolalarınız sizde kalır</h3><p>Parola alanlarında Typoglot hiçbir şey yapmaz ve hiçbir şeyi hatırlamaz.</p></div>
     </div>
@@ -181,10 +193,7 @@ Why paneli</div>
     <div class="pricing__text">
       <h2 class="h2">Bir kez ödeyin ya da aylık ödeyin</h2>
       <p>İkisinde de aynı Typoglot. Size uyanı seçin.</p>
-      <div class="cur" role="group" aria-label="Para birimi">
-        <button type="button" data-cur="usd" aria-pressed="true">USD</button>
-        <button type="button" data-cur="eur" aria-pressed="false">EUR</button>
-      </div>
+      <p class="muted cur-note">Avro bölgesi ülkelerinde avro, diğer ülkelerde ABD doları olarak gösterilir.</p>
     </div>
     <div class="pricing__plans">
       <div class="plan">
@@ -208,7 +217,7 @@ Why paneli</div>
       <h2 class="h2">Yerinde sorular, açık cevaplar</h2>
       <p>Çoğu gizlilikle ilgili, çünkü ilk sorulan bu.</p>
     </div>
-    <div class="faq__list"><details open><summary>Typoglot yazdıklarımı kaydediyor mu?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Hayır. Yazdığınız kelimeyi yalnızca kontrol edecek kadar bellekte tutar, sonra bırakır. Yazdığınız hiçbir şey diske yazılmaz ve hiçbir yere gönderilmez.</p></details><details><summary>İnternete ihtiyacı var mı?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Hayır. Typoglot'ta ağ kodu yoktur, bu yüzden Wi-Fi kapalıyken de aynı şekilde çalışır. Yazdıklarınızı hiçbir yere gönderemez, çünkü hiçbir şey gönderemez.</p></details><details><summary>Bir sohbetin hangi dilde olduğunu nasıl anlıyor?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Bir sohbet açtığınızda Typoglot o pencerede görünen mesajları doğrudan bilgisayarınızda okur ve dili belirler. Metin asla kaydedilmez.</p></details><details><summary>Parola alanlarında ne olur?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Hiçbir şey. Typoglot parola alanına yazılan hiçbir şeyi düzeltmez ve hatırlamaz.</p></details><details><summary>Bilerek yazdığım bir kelimeyi düzeltirse?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Düzeltmeden hemen sonra Backspace'e basın; kelime tam yazdığınız haliyle geri gelir. Typoglot oturumun sonuna kadar o kelimeye dokunmaz.</p></details><details><summary>Fiyatı ne kadar?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Tek seferlik <span class="price" data-usd="19,99 $" data-eur="19,99 €">19,99 $</span> ya da aylık <span class="price" data-usd="4,99 $" data-eur="4,99 €">4,99 $</span>. İkisinde de programın tamamını alırsınız.</p></details><details><summary>Hesap gerekiyor mu?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Hayır. Hesap yok, oturum açmak da gerekmiyor.</p></details><details><summary>Mac sürümü var mı?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Önce Windows. Sırada macOS sürümü var.</p></details></div>
+    <div class="faq__list"><details open><summary>Typoglot yazdıklarımı kaydediyor mu?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Hayır. Yazdığınız kelimeyi yalnızca kontrol edecek kadar bellekte tutar, sonra bırakır. Yazdığınız hiçbir şey diske yazılmaz ve hiçbir yere gönderilmez.</p></details><details><summary>İnternete ihtiyacı var mı?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Hayır. Typoglot'ta ağ kodu yoktur, bu yüzden Wi-Fi kapalıyken de aynı şekilde çalışır. Yazdıklarınızı hiçbir yere gönderemez, çünkü hiçbir şey gönderemez.</p></details><details><summary>Typoglot yapay zekâ kullanıyor mu?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Hayır. Typoglot'ta yapay zekâ modeli yoktur ve hiçbir şey bulutta çalışmaz. Her kelimeyi doğrudan bilgisayarınızda sözlüklerle ve harf istatistikleriyle karşılaştırır.</p></details><details><summary>Bir sohbetin hangi dilde olduğunu nasıl anlıyor?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Bir sohbet açtığınızda Typoglot o pencerede görünen mesajları doğrudan bilgisayarınızda okur ve dili belirler. Metin asla kaydedilmez.</p></details><details><summary>Parola alanlarında ne olur?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Hiçbir şey. Typoglot parola alanına yazılan hiçbir şeyi düzeltmez ve hatırlamaz.</p></details><details><summary>Bilerek yazdığım bir kelimeyi düzeltirse?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Düzeltmeden hemen sonra Backspace'e basın; kelime tam yazdığınız haliyle geri gelir. Typoglot oturumun sonuna kadar o kelimeye dokunmaz.</p></details><details><summary>Fiyatı ne kadar?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Tek seferlik <span class="price" data-usd="19,99 $" data-eur="19,99 €">19,99 $</span> ya da aylık <span class="price" data-usd="4,99 $" data-eur="4,99 €">4,99 $</span>. İkisinde de programın tamamını alırsınız.</p></details><details><summary>Mac sürümü var mı?<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></summary><p>Önce Windows. Sırada macOS sürümü var.</p></details></div>
   </div>
 </section>
 </main>
@@ -219,7 +228,19 @@ Why paneli</div>
     <h2 class="h1">Yeniden yazmayı bırakın. Sadece yazın.</h2>
     <p class="lead">Typoglot sistem tepsisinde durur ve size yetişir. Onu fark etmezsiniz. Amaç da bu.</p>
     <div class="cta-row"><span class="soon-tag"><i></i>Yakında Windows'ta</span></div>
-    <p class="small hero__meta">Windows 10 ve 11 için. Çevrimdışı çalışır, hesap gerekmez.</p>
+    <form class="waitlist" id="waitlist-closing" action="/api/subscribe" method="post" data-waitlist>
+      <p class="waitlist__h">E-postanızı bırakın, Typoglot çıktığında bir ay hediye edelim.</p>
+      <div class="waitlist__row">
+        <label class="sr-only" for="wl-closing">E-posta</label>
+        <input class="waitlist__input" id="wl-closing" type="email" name="email" required maxlength="254" autocomplete="email" inputmode="email" placeholder="siz@ornek.com">
+        <input class="waitlist__hp" type="text" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <input type="hidden" name="lang" value="tr"><input type="hidden" name="src" value="closing">
+        <button class="btn btn--primary btn--lg" type="submit">Haber ver</button>
+      </div>
+      <p class="small waitlist__note">Çıkış günü, kodunuzla birlikte tek bir e-posta. Bülten yok. <a href="/tr/privacy">Gizlilik</a></p>
+      <p class="waitlist__msg" role="status" aria-live="polite" hidden data-ok="Tamam. Çıkış günü yazacağız." data-bad="E-posta adresini kontrol edin." data-err="Gönderilemedi. Biraz sonra yeniden deneyin."></p>
+    </form>
+    <p class="small hero__meta">Windows 10 ve 11 için. Yapay zekâ modeli yok, bulut yok.</p>
   </div>
   <footer class="site-footer">
     <div class="wrap">
