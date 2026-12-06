@@ -148,8 +148,23 @@
       "pt",
       "tr"
     ],
-    "social_handle_wanted": "@typoglot",
-    "social_accounts": "registered by the owner (2026-12-06); handles and links in 11_Accounts/Typoglot-accounts (Google Sheet)"
+    "social_accounts": {
+      "status": "registered by the owner; links from the channel strategy of 2026-12-06",
+      "x": "https://x.com/typoglot",
+      "youtube": "https://www.youtube.com/@typoglot",
+      "instagram": "https://www.instagram.com/typoglot/",
+      "threads": "https://www.threads.com/@typoglot",
+      "indie_hackers": "https://www.indiehackers.com/andrewborysov",
+      "product_hunt": "https://www.producthunt.com/@andrewborysov",
+      "alternativeto": "https://alternativeto.net/user/typoglot/",
+      "not_created": [
+        "TikTok (after release)",
+        "Telegram channel (near release)",
+        "Bluesky",
+        "LinkedIn"
+      ]
+    },
+    "social_handle": "@typoglot"
   },
   "audience": {
     "who": "People who type in more than one alphabet every day.",
@@ -419,5 +434,26 @@
     "where": "https://typoglot.com (home page, top and bottom) and https://typoglot.com/download",
     "do_not_promise": "A date, a discount on the one-time purchase, more than one month, anything not written here.",
     "data": "Address, page language and date, stored with Vercel (the site's host). Deleted on request: hello@typoglot.com."
+  },
+  "publishing_rules": {
+    "approval": "The owner approves every post before it goes out.",
+    "never": [
+      "ask for upvotes, likes or reviews",
+      "name competitors in posts",
+      "publish on Product Hunt, Show HN, AlternativeTo or Reddit before release"
+    ],
+    "before_release_cta": "Leave your email at typoglot.com and get a month of Typoglot free at launch.",
+    "allowed_before_release": [
+      "X",
+      "Threads",
+      "Instagram Reels",
+      "YouTube Shorts",
+      "Indie Hackers",
+      "BetaList"
+    ],
+    "signature": {
+      "posts_in_first_person": "Andrew Borysov (pending owner's confirmation)",
+      "legal_publisher": "Andrii Borysov"
+    }
   }
 }

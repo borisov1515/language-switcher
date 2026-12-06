@@ -22,7 +22,8 @@ A Windows app that fixes words typed in the wrong keyboard layout and switches t
 | Waitlist | typoglot.com collects emails: "Leave your email and get a month of Typoglot free at launch." One email on launch day, with a code. Use this exact offer; promise nothing more. |
 | Languages | English, Russian, Ukrainian only. Others are "on the way"; never list Greek, German etc. as supported. |
 | macOS | "Next", no date. |
-| Social accounts | Registered by the owner (he said so on 2026-12-06). Handles and links: `11_Accounts`; if a row is empty, ask the owner. |
+| Social accounts | Live: X `x.com/typoglot`, YouTube `youtube.com/@typoglot`, Instagram `instagram.com/typoglot`, Threads `threads.com/@typoglot`. Founder profiles: Indie Hackers and Product Hunt `andrewborysov`, AlternativeTo `typoglot`. Not created: TikTok, Telegram, Bluesky, LinkedIn. Full list: `11_Accounts`. |
+| Who approves | **The owner approves every post before it goes out.** A draft in `12_Campaigns` is not an approval. Never ask for upvotes, likes or reviews. |
 | Numbers | No speed, accuracy, download or user numbers may be published. |
 
 When `brand-facts.json` → `product.release.date` is filled, the product is out: switch CTAs to "Download for Windows" and use the release-day texts.
@@ -100,6 +101,8 @@ Prefer the ready images. For new ones:
 - [ ] Privacy statements copied, not paraphrased.
 - [ ] Right image size for the platform.
 - [ ] Logged in `12_Campaigns/Typoglot-content-log` (date, platform, text, image, link).
+- [ ] The owner approved this exact post (text and media) before publishing.
+- [ ] Before release, the post points to the waitlist form on typoglot.com.
 - [ ] Anything paid, anything that speaks for Andrew personally, and every account sign-up: ask Andrew first.
 
 ## 7. Where to put things

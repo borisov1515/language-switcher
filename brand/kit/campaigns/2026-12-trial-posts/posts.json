@@ -7,6 +7,7 @@
     {
       "id": "reel-fix",
       "platform": "Instagram Reels",
+      "account": "https://www.instagram.com/typoglot/",
       "status": "draft, waiting for the owner's go",
       "language": "en",
       "video": "09_Video/typoglot-reel-fix-1080x1920.mp4",
@@ -26,6 +27,7 @@
     {
       "id": "short-match",
       "platform": "YouTube Shorts",
+      "account": "https://www.youtube.com/@typoglot",
       "status": "draft, waiting for the owner's go",
       "language": "en",
       "video": "09_Video/typoglot-short-match-1080x1920.mp4",
@@ -53,6 +55,7 @@
     {
       "id": "x-noai",
       "platform": "X",
+      "account": "https://x.com/typoglot",
       "status": "draft, waiting for the owner's go",
       "language": "en",
       "image": "04_Social/posts/typoglot-post-noai-1600x900.png",
@@ -68,7 +71,13 @@
         "media": "09_Video/typoglot-x-fix-1600x900.mp4"
       },
       "alt_text": "Typoglot card: No AI models. No cloud. Typoglot fixes wrong-layout words with dictionaries and letter statistics, right on your computer. Examples: ghbdtn → привет, руддщ → hello, lzre. → дякую. Coming soon for Windows, typoglot.com.",
-      "notes": "Text first: the post must read well without the picture. No hashtags on X. The reply with the waitlist offer goes under the main post right away."
+      "notes": "Text first: the post must read well without the picture. No hashtags on X. The reply with the waitlist offer goes under the main post right away.",
+      "also_fits": "Threads (https://www.threads.com/@typoglot): same text and image, no changes"
     }
+  ],
+  "suggested_order": [
+    "x-noai (and Threads)",
+    "reel-fix, a day later",
+    "short-match, a day after that"
   ]
 }
