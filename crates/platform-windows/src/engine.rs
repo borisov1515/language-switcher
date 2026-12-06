@@ -147,6 +147,10 @@ pub struct EngineConfig {
     pub hotkeys: Vec<Chord>,
     /// Пауза между нажатиями при перенаборе, мс (ADR-028).
     pub pace_ms: u32,
+    /// Пауза после подтверждённой смены раскладки, перед повтором клавиш, мс. По умолчанию 0.
+    /// Параметр для опытов в тестовой ВМ: Блокнот терял знаки сразу после смены раскладки
+    /// (прогон 6 декабря), причина не установлена.
+    pub after_switch_ms: u32,
 }
 
 impl EngineConfig {
@@ -155,6 +159,7 @@ impl EngineConfig {
             core,
             hotkeys: Vec::new(),
             pace_ms: 3,
+            after_switch_ms: 0,
         }
     }
 }
@@ -687,6 +692,10 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         }
         let switched = self.os.switch_layout(&focus, &set_layout);
         self.gate.beat(self.tick32());
+        if switched && self.cfg.after_switch_ms > 0 {
+            self.os.pause(self.cfg.after_switch_ms);
+            self.gate.beat(self.tick32());
+        }
         // Если раскладка не подтвердилась, те же клавиши вернут в поле исходный текст: слово
         // останется таким, каким его набрал человек.
         for k in &keys {
