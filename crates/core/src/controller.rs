@@ -5,7 +5,7 @@
 //! Конфиденциальность: буфер хранит позиции клавиш только пока слово набирается, в пароле — не
 //! хранит вовсе; на диск и в журнал ничего из этого не попадает (NFR-06).
 
-use crate::classifier::{core_of, Candidate, Classifier, Verdict};
+use crate::classifier::{core_of, Candidate, Classifier, Verdict, WindowCtx};
 use crate::diag::{DiagLog, Reason, Record};
 use crate::layouts::{is_modifier_scan, is_printable_scan, scan};
 use crate::ports::{FieldInfo, LayoutCatalog};
@@ -332,6 +332,21 @@ impl<C: LayoutCatalog> Controller<C> {
             return false;
         };
         words.len() >= STEADY_WORDS && words.iter().rev().take(STEADY_WORDS).all(|l| l == lang)
+    }
+
+    /// Язык, на котором написано не меньше двух из последних слов окна и больше, чем на языке
+    /// текущей раскладки `cur`.
+    fn leaning(&self, key: &WindowKey, cur: Option<&str>) -> Option<String> {
+        let (_, words) = self.windows.iter().find(|(k, _)| k == key)?;
+        let count = |l: &str| words.iter().filter(|w| *w == l).count();
+        let mine = cur.map_or(0, count);
+        words
+            .iter()
+            .filter(|l| Some(l.as_str()) != cur)
+            .map(|l| (count(l), l))
+            .filter(|(n, _)| *n >= 2 && *n > mine)
+            .max_by_key(|(n, _)| *n)
+            .map(|(_, l)| l.clone())
     }
 
     fn reset_word(&mut self) {
@@ -939,8 +954,12 @@ impl<C: LayoutCatalog> Controller<C> {
         if self.remembered.contains(&(app.clone(), word_key)) {
             return Err(Reason::RememberedByUser);
         }
-        let steady = self.steady(&key, cur.lang.as_deref());
-        match self.classifier.decide_in(&cur, &cands, strict, steady) {
+        let leaning = self.leaning(&key, cur.lang.as_deref());
+        let ctx = WindowCtx {
+            steady: self.steady(&key, cur.lang.as_deref()),
+            leaning: leaning.as_deref(),
+        };
+        match self.classifier.decide_in(&cur, &cands, strict, ctx) {
             Verdict::Keep(r) => Err(r),
             Verdict::Switch { candidate, reason } => {
                 Ok((cur_text, cands[candidate].clone(), reason, app))

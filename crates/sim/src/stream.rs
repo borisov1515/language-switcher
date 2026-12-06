@@ -110,7 +110,11 @@ pub struct Report {
     pub cells: BTreeMap<(Kind, usize, bool), Cell>,
     /// (задумано, получено, причина) → сколько раз.
     pub misses: BTreeMap<(String, String, String), u32>,
+    /// Сообщения с ошибками: задумано и что оказалось в поле (не больше `BAD_MAX`).
+    pub bad: Vec<(String, String)>,
 }
+
+const BAD_MAX: usize = 500;
 
 impl Report {
     pub fn sum(&self, f: impl Fn(Kind, usize, bool) -> bool) -> Cell {
@@ -132,6 +136,7 @@ impl Report {
         for (k, v) in &o.misses {
             *self.misses.entry(k.clone()).or_insert(0) += v;
         }
+        self.bad.extend(o.bad.iter().take(BAD_MAX - self.bad.len().min(BAD_MAX)).cloned());
     }
 
     pub fn top_misses(&self, n: usize) -> Vec<(&(String, String, String), u32)> {
@@ -222,6 +227,9 @@ pub fn run(
                 .entry((kind, bucket(tok), i == 0))
                 .or_default()
                 .add(&cell);
+        }
+        if !all_ok && rep.bad.len() < BAD_MAX {
+            rep.bad.push((msg.clone(), s.doc.trim_end().to_string()));
         }
         rep.messages += 1;
         rep.messages_ok += u32::from(all_ok);

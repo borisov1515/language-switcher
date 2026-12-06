@@ -137,5 +137,11 @@ fn main() {
         for ((want, got, why), n) in r.top_misses(nmiss) {
             println!("| `{want}` | `{got}` | {why} | {n} |");
         }
+        if std::env::var("LS_SHOW").is_ok() {
+            println!("\nСообщения с ошибками:\n");
+            for (want, got) in &r.bad {
+                println!("- `{want}` → `{got}`");
+            }
+        }
     }
 }
