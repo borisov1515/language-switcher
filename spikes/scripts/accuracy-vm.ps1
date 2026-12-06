@@ -16,12 +16,12 @@
 # Чтение: Блокнот и VS Code — файл после Ctrl+S; Edge и Chrome — заголовок окна страницы fields.html (a=…).
 # Вызовы ls-spike идут через помощника в сессии пользователя ВМ (C:\ls\acc\acc-helper.ps1) и постоянное
 # соединение PowerShell Direct: guest-ui.ps1 тратит 3–5 с на вызов, помощник — около 0,1 с.
-param([string[]]$Apps = @('notepad'), [string[]]$Sets = @('ru','en','uk'), [string]$Tag = 'run1', [int]$Max = 0, [int]$From = 0, [string]$AgentArgs = '', [int]$SettleMs = 1000, [switch]$NoRun, [string]$Suffix = '', [int]$Repeat = 1, [int]$StatsWaitSec = 65, [switch]$NoShots, [string]$BuildCommit = '')
+param([string[]]$Apps = @('notepad'), [string[]]$Sets = @('ru','en','uk'), [string]$Tag = 'run1', [int]$Max = 0, [int]$From = 0, [string]$AgentArgs = '', [int]$SettleMs = 1000, [switch]$NoRun, [string]$Suffix = '', [int]$Repeat = 1, [int]$StatsWaitSec = 65, [switch]$NoShots, [string]$AgentCommit = '')
 . "$PSScriptRoot\c-lib.ps1"
 $ResAcc = Join-Path $ResDir 'accuracy-vm'
 New-Item -ItemType Directory -Force $ResAcc | Out-Null
-# Коммит исходников, из которых собран агент: после коммитов с данными HEAD уже другой, поэтому его можно задать явно.
-$Commit = if ($BuildCommit) { $BuildCommit } else { (& git -C $Repo rev-parse HEAD).Trim() }
+# Коммит исходников, из которых собран агент: после коммитов с данными HEAD уже другой, поэтому его можно задать явно (-AgentCommit; не $BuildCommit: это имя занято в c-lib.ps1 коммитом ls-spike).
+$Commit = if ($AgentCommit) { $AgentCommit } else { (& git -C $Repo rev-parse HEAD).Trim() }
 $Utf8 = New-Object Text.UTF8Encoding($false)
 $SetDef = @{
   ru = @{ file='messages-ru-start-en.jsonl'; lang='ru'; start='en' }
