@@ -165,6 +165,12 @@ type WindowKey = (String, u64);
 const WINDOW_WORDS: usize = 5;
 /// Сколько окон помним.
 const WINDOWS_MAX: usize = 64;
+/// Сколько последних слов окна на одном языке делают этот язык «установившимся» (ADR-034).
+const STEADY_WORDS: usize = 3;
+/// Сколько коротких слов перед текущим можно исправить вместе с ним (ADR-034).
+const PENDING_WORDS: usize = 3;
+/// Короткое слово для этого — не больше стольких клавиш (буквы и знак после них).
+const PENDING_KEYS: usize = 4;
 
 pub struct Controller<C: LayoutCatalog> {
     catalog: C,
@@ -177,7 +183,15 @@ pub struct Controller<C: LayoutCatalog> {
     buf: Vec<TypedKey>,
     /// В слове была клавиша без символа (мёртвая) — слово не трогаем.
     poisoned: bool,
+    /// Человек сам выбрал раскладку в этом поле: ответ о языке переписки (функция 2) её не
+    /// меняет до смены поля (FR-17).
     manual_lock: bool,
+    /// Человек переключил раскладку сам: слово, в котором или перед которым это случилось, не
+    /// исправляется (ADR-009 в редакции 6 декабря). Со следующего слова исправления работают.
+    manual_word: bool,
+    /// Короткие слова, оставленные как есть прямо перед текущим: клавиши слова и пробел после
+    /// него. Если текущее слово будет исправлено, они исправляются вместе с ним (ADR-034).
+    pending: Vec<Vec<TypedKey>>,
     generation: Generation,
     undo: Option<UndoLog>,
     /// Исполнитель выполняет перенабор с этого момента; до `RetypeDone` новых действий нет.
@@ -197,6 +211,8 @@ impl<C: LayoutCatalog> Controller<C> {
             buf: Vec::new(),
             poisoned: false,
             manual_lock: false,
+            manual_word: false,
+            pending: Vec::new(),
             generation: Generation::default(),
             undo: None,
             retype: None,
@@ -226,6 +242,11 @@ impl<C: LayoutCatalog> Controller<C> {
 
     pub fn manual_lock(&self) -> bool {
         self.manual_lock
+    }
+
+    /// Текущее слово не исправляется: человек только что сам переключил раскладку.
+    pub fn manual_word(&self) -> bool {
+        self.manual_word
     }
 
     pub fn current_layout(&self) -> Option<&LayoutId> {
@@ -304,6 +325,15 @@ impl<C: LayoutCatalog> Controller<C> {
         (WINDOW_WORDS - count.min(WINDOW_WORDS), age, settings)
     }
 
+    /// Последние слова окна (не меньше `STEADY_WORDS`) набраны на языке `lang`.
+    fn steady(&self, key: &WindowKey, lang: Option<&str>) -> bool {
+        let (Some(lang), Some((_, words))) = (lang, self.windows.iter().find(|(k, _)| k == key))
+        else {
+            return false;
+        };
+        words.len() >= STEADY_WORDS && words.iter().rev().take(STEADY_WORDS).all(|l| l == lang)
+    }
+
     fn reset_word(&mut self) {
         self.buf.clear();
         self.poisoned = false;
@@ -346,22 +376,29 @@ impl<C: LayoutCatalog> Controller<C> {
             | InputEvent::LayoutChanged { by_us: true, .. } => {
                 if let InputEvent::LayoutChanged { layout, .. } = ev {
                     self.set_layout(layout);
+                    self.pending.clear();
                 }
                 None
             }
             InputEvent::Mouse { .. } => {
                 self.reset_word();
                 self.human_action();
+                self.manual_word = false;
+                self.pending.clear();
                 None
             }
             InputEvent::FocusChanged { .. } => {
                 self.reset_word();
                 self.human_action();
                 self.manual_lock = false;
+                self.manual_word = false;
+                self.pending.clear();
                 None
             }
             InputEvent::FieldEntered { .. } => {
                 self.manual_lock = false;
+                self.manual_word = false;
+                self.pending.clear();
                 None
             }
             InputEvent::LayoutChanged { layout, .. } => {
@@ -369,6 +406,8 @@ impl<C: LayoutCatalog> Controller<C> {
                 self.reset_word();
                 self.human_action();
                 self.manual_lock = true;
+                self.manual_word = true;
+                self.pending.clear();
                 None
             }
             InputEvent::KeyDown { pos, mods, at, .. } => self.key_down(pos, mods, at, field),
@@ -395,12 +434,14 @@ impl<C: LayoutCatalog> Controller<C> {
         if field.is_some_and(|f| f.is_password) {
             self.reset_word();
             self.human_action();
+            self.pending.clear();
             return None;
         }
         let chord = mods.ctrl || mods.alt || mods.win;
         if chord {
             self.reset_word();
             self.human_action();
+            self.pending.clear();
             return None;
         }
         let ext_nav = pos.extended; // стрелки, Home/End, Delete и т. п.
@@ -408,11 +449,13 @@ impl<C: LayoutCatalog> Controller<C> {
             // Enter на цифровом блоке — тоже extended; разделителем не считаем.
             self.reset_word();
             self.human_action();
+            self.pending.clear();
             return None;
         }
 
         match pos.scan {
             scan::BACKSPACE => {
+                self.pending.clear();
                 if self.retype.is_some() && self.undo.take().is_some() {
                     // Платформа должна была задержать клавишу до конца перенабора. Раз она дошла,
                     // состояние поля неизвестно: отмену не выдаём.
@@ -438,8 +481,13 @@ impl<C: LayoutCatalog> Controller<C> {
                     shift: mods.shift,
                     caps: mods.caps,
                 };
+                let had_word = !self.buf.is_empty();
                 let out = self.try_correct(key, true, at, field);
                 self.reset_word();
+                if had_word {
+                    // Слово, в котором человек сам переключил раскладку, закончилось.
+                    self.manual_word = false;
+                }
                 if out.is_none() {
                     self.human_action();
                 }
@@ -475,6 +523,7 @@ impl<C: LayoutCatalog> Controller<C> {
             _ => {
                 self.reset_word();
                 self.human_action();
+                self.pending.clear();
                 None
             }
         }
@@ -490,6 +539,8 @@ impl<C: LayoutCatalog> Controller<C> {
         self.generation = self.generation.next();
         self.set_layout(u.from.clone());
         self.manual_lock = false;
+        self.manual_word = false;
+        self.pending.clear();
         self.reset_word();
         self.log(at, Reason::Undone, 0);
         self.retype = Some(at);
@@ -616,12 +667,15 @@ impl<C: LayoutCatalog> Controller<C> {
     ) -> Option<Action> {
         let keys = self.buf.len();
         if keys == 0 {
+            // Второй пробел подряд: между словами уже не один пробел.
+            self.pending.clear();
             return None;
         }
         if self.retype.is_some() {
             // Клавиша дошла до ядра раньше `RetypeDone`: второе действие подряд не выдаём.
             if is_separator {
                 self.log(at, Reason::RetypePending, keys);
+                self.pending.clear();
             }
             return None;
         }
@@ -632,6 +686,7 @@ impl<C: LayoutCatalog> Controller<C> {
                 if is_separator {
                     self.log(at, r, keys);
                     self.note_kept_word(field, &window);
+                    self.keep_pending(key, r);
                 }
                 return None;
             }
@@ -649,6 +704,13 @@ impl<C: LayoutCatalog> Controller<C> {
             let (old, new) = self.sign_texts(&from, &target.layout, key)?;
             (Some(new.clone()), old, new)
         };
+        // Короткие слова прямо перед этим, оставленные как есть, исправляются вместе с ним.
+        let (pre_keys, pre_old, pre_new) = self.take_pending(&from, &target.layout, field, &app);
+        for word in pre_keys.split(|k| k.pos.scan == scan::SPACE) {
+            if !word.is_empty() {
+                self.log(at, Reason::CorrectedWithNext, word.len());
+            }
+        }
         self.log(at, reason, keys);
         // Язык окна определяют только однозначные слова: исправление, выбранное по самому
         // предпочтению, его не подкрепляет.
@@ -660,11 +722,12 @@ impl<C: LayoutCatalog> Controller<C> {
             _ => None,
         };
         // Отмена доступна, только если после слова стоит печатный символ (не Enter).
-        let word_keys = self.buf.clone();
+        let word_keys: Vec<TypedKey> = pre_keys.iter().chain(&self.buf).copied().collect();
+        let new_text = format!("{pre_new}{}", target.text);
         self.undo = (!old_sep.is_empty()).then(|| UndoLog {
-            backspaces: target.text.chars().count() + new_sep.chars().count(),
+            backspaces: new_text.chars().count() + new_sep.chars().count(),
             keys: word_keys.iter().copied().chain([key]).collect(),
-            text: format!("{cur_text}{old_sep}"),
+            text: format!("{pre_old}{cur_text}{old_sep}"),
             from,
             word: core_of(&cur_text).to_lowercase(),
             app,
@@ -675,13 +738,101 @@ impl<C: LayoutCatalog> Controller<C> {
         self.set_layout(target.layout.clone());
         self.retype = Some(at);
         Some(Action::Correct {
-            backspaces: cur_text.chars().count(),
+            backspaces: pre_old.chars().count() + cur_text.chars().count(),
             set_layout: target.layout,
             keys: word_keys,
             after: key,
-            text: target.text,
+            text: new_text,
             after_text,
         })
+    }
+
+    /// Слово оставлено как есть перед пробелом `key`. Если оно короткое и оставлено из-за
+    /// сомнения в самом слове, запоминаем его клавиши: возможно, его исправит следующее слово.
+    fn keep_pending(&mut self, key: TypedKey, reason: Reason) {
+        let doubt = matches!(
+            reason,
+            Reason::CurrentIsWord | Reason::TooShort | Reason::NotConfident | Reason::Ambiguous
+        );
+        if !doubt || key.pos.scan != scan::SPACE || self.buf.len() > PENDING_KEYS {
+            self.pending.clear();
+            return;
+        }
+        let mut word = self.buf.clone();
+        word.push(key);
+        self.pending.push(word);
+        if self.pending.len() > PENDING_WORDS {
+            self.pending.remove(0);
+        }
+    }
+
+    /// Забрать короткие слова перед текущим, которые в раскладке `to` дают настоящие слова, а в
+    /// `from` словами не были. Возвращает их клавиши (с пробелами), текст, который сейчас стоит
+    /// в поле, и текст, который получится. Цепочка идёт от текущего слова назад до первого
+    /// слова, которое исправлять нельзя.
+    fn take_pending(
+        &mut self,
+        from: &LayoutId,
+        to: &LayoutId,
+        field: Option<&FieldInfo>,
+        app: &str,
+    ) -> (Vec<TypedKey>, String, String) {
+        let pending = std::mem::take(&mut self.pending);
+        let strict = self.manual_word
+            || self
+                .config
+                .strict_apps
+                .iter()
+                .any(|x| x.to_lowercase() == app);
+        if strict || field.is_none() {
+            return Default::default();
+        }
+        let render = |layout: &LayoutId, keys: &[TypedKey]| -> Option<String> {
+            let mut s = String::new();
+            for k in keys {
+                s.push_str(&self.catalog.translate(layout, k.pos, k.mods())?);
+            }
+            Some(s)
+        };
+        let mut take = 0;
+        let mut texts: Vec<(String, String)> = Vec::new();
+        for word in pending.iter().rev() {
+            let letters = &word[..word.len() - 1];
+            let (Some(old), Some(new)) = (render(from, letters), render(to, letters)) else {
+                break;
+            };
+            let cur = Candidate {
+                layout: from.clone(),
+                lang: self.catalog.language(from),
+                text: old.clone(),
+            };
+            let target = Candidate {
+                layout: to.clone(),
+                lang: self.catalog.language(to),
+                text: new.clone(),
+            };
+            let remembered = self
+                .remembered
+                .contains(&(app.to_string(), core_of(&old).to_lowercase()));
+            if remembered || !self.classifier.retro_ok(&cur, &target) {
+                break;
+            }
+            texts.push((old, new));
+            take += 1;
+        }
+        let keys: Vec<TypedKey> = pending[pending.len() - take..]
+            .iter()
+            .flatten()
+            .copied()
+            .collect();
+        let (mut old, mut new) = (String::new(), String::new());
+        for (o, n) in texts.iter().rev() {
+            old.push_str(o);
+            old.push(' ');
+            new.push_str(n);
+            new.push(' ');
+        }
+        (keys, old, new)
     }
 
     /// Слово оставлено как есть: если оно — слово языка текущей раскладки, это тоже свидетельство
@@ -750,7 +901,7 @@ impl<C: LayoutCatalog> Controller<C> {
         if self.poisoned {
             return Err(Reason::DeadKey);
         }
-        if self.manual_lock && !self.config.fix_obvious_when_locked {
+        if self.manual_word && !self.config.fix_obvious_when_locked {
             return Err(Reason::ManualLayout);
         }
         let strict_app = self
@@ -758,7 +909,7 @@ impl<C: LayoutCatalog> Controller<C> {
             .strict_apps
             .iter()
             .any(|x| x.to_lowercase() == app);
-        let strict = strict_app || self.manual_lock;
+        let strict = strict_app || self.manual_word;
 
         let cur_text = self.render(&layout).ok_or(Reason::DeadKey)?;
         let mut others: Vec<&LayoutId> = self
@@ -788,7 +939,8 @@ impl<C: LayoutCatalog> Controller<C> {
         if self.remembered.contains(&(app.clone(), word_key)) {
             return Err(Reason::RememberedByUser);
         }
-        match self.classifier.decide(&cur, &cands, strict) {
+        let steady = self.steady(&key, cur.lang.as_deref());
+        match self.classifier.decide_in(&cur, &cands, strict, steady) {
             Verdict::Keep(r) => Err(r),
             Verdict::Switch { candidate, reason } => {
                 Ok((cur_text, cands[candidate].clone(), reason, app))

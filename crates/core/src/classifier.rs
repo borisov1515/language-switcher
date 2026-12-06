@@ -4,6 +4,7 @@
 use crate::diag::Reason;
 use crate::exceptions;
 use crate::ngram::NgramModel;
+use crate::shortwords;
 use crate::types::LayoutId;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
@@ -170,6 +171,9 @@ pub struct Thresholds {
     pub ngram_cand_min: f64,
     pub ngram_cur_max: f64,
     pub ngram_gap: f64,
+    /// Слово из трёх букв исправляется вместе со следующим словом (ADR-034), только если оно не
+    /// реже этого. Для слов из одной-двух букв решает список коротких слов.
+    pub retro_min_freq: f64,
 }
 
 impl Default for Thresholds {
@@ -192,18 +196,38 @@ impl Default for Thresholds {
             ngram_cand_min: -2.6,
             ngram_cur_max: -3.2,
             ngram_gap: 1.0,
+            retro_min_freq: 1e-5,
         }
     }
 }
 
-/// Короткие латинские сокращения, которые человек набирает намеренно; их кириллический вид
-/// иногда совпадает с частым словом (`db` → «ви», `vs` → «мы»). Не исправляются никогда.
-const PROTECTED_SHORT: &[&str] = &[
-    "ai", "am", "api", "app", "cc", "cm", "cpu", "css", "cv", "db", "dev", "dns", "eu", "gb",
-    "gif", "git", "gpu", "hd", "hp", "hr", "id", "io", "ip", "js", "kb", "kg", "km", "mb", "ml",
-    "mm", "ms", "npm", "ok", "os", "pc", "pdf", "pm", "png", "pr", "ps", "py", "qa", "ram", "rs",
-    "sd", "sql", "src", "ssh", "tmp", "ts", "tv", "ui", "uk", "url", "us", "usb", "ux", "vm", "vs",
-];
+/// Частота, которую получает слово из списка коротких слов, если в словаре его нет.
+const SHORT_WORD_FLOOR: f64 = 1e-5;
+
+/// Сокращение из списка защищённых (`vs`, `db`) в обычном написании. Написание с одной
+/// заглавной (`Vs`) сокращением не считается: так пишут начало фразы.
+fn protected(word: &str) -> bool {
+    shortwords::PROTECTED.contains(&word.to_lowercase().as_str())
+        && !shortwords::is_title_case(word)
+}
+
+/// То же для «слабых» сокращений (`dj`, `gj`, «шт»): одно такое слово не трогаем.
+fn weak(word: &str) -> bool {
+    shortwords::WEAK.contains(&word.to_lowercase().as_str()) && !shortwords::is_title_case(word)
+}
+
+/// Частота слова (строчными буквами) в языке. Для строк из одной-двух букв решает список
+/// коротких слов, а не словарь (ADR-034); `by_dictionary` возвращает прежнее поведение — оно
+/// нужно для сокращений заглавными («РФ» есть в словаре и не должно стать `HA`).
+fn known(lang: Option<&str>, model: &LangModel, word: &str, by_dictionary: bool) -> Option<f64> {
+    match lang {
+        Some(l) if !by_dictionary && word.chars().count() <= 2 && shortwords::has_lists(l) => {
+            shortwords::is_short_word(l, word)
+                .then(|| model.lookup(word).unwrap_or(0.0).max(SHORT_WORD_FLOOR))
+        }
+        _ => model.lookup(word),
+    }
+}
 
 /// Строка слова в одной из раскладок.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -274,12 +298,67 @@ impl Classifier {
             && self
                 .models
                 .get(lang)
-                .is_some_and(|m| m.lookup(&core).is_some())
+                .is_some_and(|m| known(Some(lang), m, &core, false).is_some())
+    }
+
+    /// Можно ли исправить короткое слово, оставленное перед только что исправленным (ADR-034).
+    /// `cur` — как оно стоит в поле, `target` — те же клавиши в раскладке, в которую исправлено
+    /// следующее слово. Условия: в поле не слово своего языка и не сокращение, а в новой
+    /// раскладке получается настоящее слово не длиннее трёх букв.
+    pub fn retro_ok(&self, cur: &Candidate, target: &Candidate) -> bool {
+        if exceptions::check_soft(&cur.text).is_some() {
+            return false;
+        }
+        let (Some(cl), Some(tl)) = (cur.lang.as_deref(), target.lang.as_deref()) else {
+            return false;
+        };
+        let (Some(cm), Some(tm)) = (self.models.get(cl), self.models.get(tl)) else {
+            return false;
+        };
+        let (cc, tc) = (core_of(&cur.text), core_of(&target.text));
+        let n = tc.chars().count();
+        if !(1..=3).contains(&n) || !tc.chars().all(char::is_alphabetic) {
+            return false;
+        }
+        if exceptions::is_camel(cc) || exceptions::is_camel(tc) {
+            return false;
+        }
+        let cn = cc.chars().count();
+        // Сокращение заглавными (`NS`, `РФ`) оставляем.
+        if cn >= 2 && cc.chars().all(char::is_uppercase) {
+            return false;
+        }
+        let t_low = tc.to_lowercase();
+        let target_is_word = match known(Some(tl), tm, &t_low, false) {
+            Some(f) => n <= 2 || f >= self.thresholds.retro_min_freq,
+            None => false,
+        };
+        if !target_is_word {
+            return false;
+        }
+        let c_low = cc.to_lowercase();
+        let cur_is_word = cn > 0 && (protected(cc) || known(Some(cl), cm, &c_low, false).is_some());
+        !cur_is_word
     }
 
     /// `cur` — что человек видит сейчас. `cands` — те же клавиши в других включённых раскладках,
     /// в порядке предпочтения (обычно — по давности использования). `strict` — строгий режим.
     pub fn decide(&self, cur: &Candidate, cands: &[Candidate], strict: bool) -> Verdict {
+        self.decide_in(cur, cands, strict, false)
+    }
+
+    /// То же с учётом окна. `steady`: последние слова в этом окне набраны на языке текущей
+    /// раскладки. Тогда слово из одной-двух букв само по себе не исправляется в слово другой
+    /// письменности: посреди ровного текста короткая «не слово» — скорее сокращение, чем смена
+    /// языка (`ye`, `nt`). Если же язык и правда сменился, это покажет следующее слово, и
+    /// короткое исправится вместе с ним. На выбор между RU и UA это не влияет.
+    pub fn decide_in(
+        &self,
+        cur: &Candidate,
+        cands: &[Candidate],
+        strict: bool,
+        steady: bool,
+    ) -> Verdict {
         let th = &self.thresholds;
         let soft = match exceptions::check_soft(&cur.text) {
             Some((r, true)) => Some(r),
@@ -316,6 +395,32 @@ impl Classifier {
         {
             return Verdict::Keep(Reason::TooShort);
         }
+        // Одна кириллическая буква, которая не слово («ф», «ш»), а на её клавише — `a` или `I`.
+        // Латинские одиночные буквы (`d`, `c`, `x`) сами по себе не трогаем: ими обозначают
+        // что угодно; они исправляются вместе со следующим словом (`retro_ok`).
+        if natural && whole_len == 1 && cur.text == whole && !is_latin(whole) && !strict && !steady
+        {
+            let low = whole.to_lowercase();
+            let cur_is_word = cur
+                .lang
+                .as_deref()
+                .is_some_and(|l| shortwords::is_short_word(l, &low));
+            if !cur_is_word {
+                let hit = cands.iter().position(|c| {
+                    is_latin(&c.text)
+                        && c.text.chars().count() == 1
+                        && c.lang
+                            .as_deref()
+                            .is_some_and(|l| shortwords::is_short_word(l, &c.text.to_lowercase()))
+                });
+                if let Some(candidate) = hit {
+                    return Verdict::Switch {
+                        candidate,
+                        reason: Reason::CorrectedByDictionary,
+                    };
+                }
+            }
+        }
         if natural && whole_len == 1 {
             // Инициал («W.») или однобуквенное слово («a,», «я.»).
             let known = cur_model
@@ -338,11 +443,16 @@ impl Classifier {
         } else {
             th.cand_min_freq
         };
-        if natural && PROTECTED_SHORT.contains(&whole.to_lowercase().as_str()) {
+        // «Слабое» сокращение — только само по себе: `"nj` — это «Это», а не сокращение в кавычках.
+        let bare = cur.text.trim_end_matches(CLOSERS) == whole;
+        if natural && (protected(whole) || (bare && weak(whole))) {
             return Verdict::Keep(Reason::CurrentIsWord);
         }
+        let cur_lang = cur.lang.as_deref();
         let whole_freq = (natural && whole_len >= 2)
-            .then(|| cur_model.and_then(|m| m.lookup(&whole.to_lowercase())))
+            .then(|| {
+                cur_model.and_then(|m| known(cur_lang, m, &whole.to_lowercase(), abbreviation))
+            })
             .flatten();
 
         struct Info {
@@ -386,6 +496,10 @@ impl Classifier {
                 continue;
             }
             let core = core.to_lowercase();
+            let span_inner = core_of(&span);
+            if protected(span_inner) {
+                return Verdict::Keep(Reason::CurrentIsWord);
+            }
             let span = span.to_lowercase();
             // Текущая строка — словарное слово, а кандидат получается из неё только отбрасыванием
             // букв в знаки («шею» → `it.`): верим текущей.
@@ -393,18 +507,18 @@ impl Classifier {
                 continue;
             }
             let inner = core_of(&span);
-            if PROTECTED_SHORT.contains(&inner) {
-                return Verdict::Keep(Reason::CurrentIsWord);
-            }
-            let cur_freq = [cur_model.and_then(|m| m.lookup(&span)), whole_freq]
-                .into_iter()
-                .flatten()
-                .reduce(f64::max);
+            let cur_freq = [
+                cur_model.and_then(|m| known(cur_lang, m, &span, abbreviation)),
+                whole_freq,
+            ]
+            .into_iter()
+            .flatten()
+            .reduce(f64::max);
             infos.push(Info {
                 idx,
                 len: core.chars().count(),
                 latin: is_latin(&core),
-                freq: model.lookup(&core).filter(|f| *f >= cand_floor),
+                freq: known(c.lang.as_deref(), model, &core, false).filter(|f| *f >= cand_floor),
                 score: model.score(&core),
                 cur_freq,
                 cur_score: cur_model.map(|m| m.score(&span)),
@@ -433,7 +547,10 @@ impl Classifier {
         let mut eligible: Vec<(&Info, f64)> = Vec::new();
         for i in &infos {
             let Some(f) = i.freq else { continue };
-            if i.len < 2 || (strict && i.len < 4) {
+            if i.len < 2
+                || (strict && i.len < 4)
+                || (steady && i.len == 2 && i.latin != i.cur_latin)
+            {
                 continue;
             }
             if only_signs && f < th.short_min_freq {
@@ -643,13 +760,15 @@ pub(crate) mod tests {
     #[test]
     fn shared_ru_uk_word_goes_to_preferred_layout() {
         let c = tiny();
-        let v = c.decide(
-            &cand("en", "yt"),
-            &[cand("uk", "не"), cand("ru", "не")],
-            false,
-        );
+        // `yt` строчными — ещё и сокращение (YouTube): одно такое слово не трогаем.
+        let cands = [cand("uk", "не"), cand("ru", "не")];
         assert_eq!(
-            v,
+            c.decide(&cand("en", "yt"), &cands, false),
+            Verdict::Keep(Reason::CurrentIsWord)
+        );
+        let cands = [cand("uk", "Не"), cand("ru", "Не")];
+        assert_eq!(
+            c.decide(&cand("en", "Yt"), &cands, false),
             Verdict::Switch {
                 candidate: 0,
                 reason: Reason::CorrectedSharedWord

@@ -13,6 +13,8 @@ pub enum Reason {
     /// Слово подходит двум языкам одной письменности; выбран последний использованный.
     CorrectedByPreference,
     CorrectedByNgram,
+    /// Короткое слово исправлено вместе со следующим за ним (ADR-034).
+    CorrectedWithNext,
     // Пропущено: поле и состояние
     Disabled,
     Paused,
@@ -54,6 +56,7 @@ impl Reason {
                 | Reason::CorrectedSharedWord
                 | Reason::CorrectedByPreference
                 | Reason::CorrectedByNgram
+                | Reason::CorrectedWithNext
         )
     }
 }

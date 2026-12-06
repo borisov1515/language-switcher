@@ -550,14 +550,23 @@ fn separator_that_outran_the_controller_is_not_fixed_over() {
 }
 
 #[test]
-fn manual_layout_choice_is_respected_until_focus_changes() {
+fn manual_layout_choice_protects_one_word_and_lasts_for_the_field() {
     let mut r = Rig::new("en");
     // Человек сам включил русскую раскладку (ADR-009) и пишет латиницей по-русски.
     r.w.borrow_mut().layout = LayoutId("ru".into());
     r.type_as("hello ", "en");
-    assert_eq!(r.doc(), "руддщ ");
+    assert_eq!(
+        r.doc(),
+        "руддщ ",
+        "слово после ручного переключения не трогаем"
+    );
+    // Выбор человека помнится до смены поля (для функции 2), но исправления уже работают.
     assert!(r.e.controller().manual_lock());
-    // Другое окно: блокировка снята.
+    assert!(!r.e.controller().manual_word());
+    r.type_as("hello ", "en");
+    assert_eq!(r.doc(), "руддщ hello ", "следующее слово исправляется");
+    assert!(r.e.controller().manual_lock());
+    // Другое окно: выбор забыт.
     {
         let mut w = r.w.borrow_mut();
         w.focus = Some(Focus {
@@ -664,11 +673,10 @@ fn element_change_long_after_navigation_is_not_taken_for_it() {
 fn focus_that_comes_back_after_navigation_was_not_a_field_change() {
     // VS Code: Enter, новое слово, и посреди него фокус на миг уходит на другой элемент.
     let mut r = Rig::new("en");
-    // Человек сам включил русскую раскладку (ADR-009).
+    // Человек сам включил русскую раскладку (ADR-009): следующее слово не трогаем.
     r.w.borrow_mut().layout = LayoutId("ru".into());
-    r.type_as("hello", "en");
     r.press(scan::ENTER, false);
-    assert!(r.e.controller().manual_lock());
+    assert!(r.e.controller().manual_word());
     r.type_as("hel", "en");
     late_element(&mut r, 2);
     late_element(&mut r, 1);
@@ -686,9 +694,8 @@ fn focus_that_comes_back_after_navigation_was_not_a_field_change() {
 fn entering_another_field_ends_the_manual_layout_choice() {
     let mut r = Rig::new("en");
     r.w.borrow_mut().layout = LayoutId("ru".into());
-    r.type_as("hello", "en");
     r.press(scan::TAB, false);
-    assert!(r.e.controller().manual_lock());
+    assert!(r.e.controller().manual_word());
     r.type_as("hel", "en");
     late_element(&mut r, 2);
     // Фокус остался в новом поле: к пробелу это уже подтверждено.

@@ -165,12 +165,48 @@ fn undo_expires_after_ttl() {
 }
 
 #[test]
-fn manual_layout_choice_blocks_automation() {
+fn manual_layout_choice_protects_the_next_word_only() {
+    // ADR-009 (редакция 6 декабря): слово после ручного переключения не трогаем, а дальше
+    // исправления работают. Иначе одно Alt+Shift выключало бы программу в чате на весь день.
     let mut s = sim("ru");
     s.user_switches_layout("en");
     s.type_as("привет ", "ru");
     assert_eq!(s.doc, "ghbdtn ");
-    assert!(s.ctl.manual_lock());
+    assert!(
+        s.ctl.manual_lock(),
+        "для функции 2 выбор помнится до смены поля"
+    );
+    assert!(!s.ctl.manual_word());
+    s.type_as("привет ", "ru");
+    assert_eq!(s.doc, "ghbdtn привет ");
+    assert_eq!(s.layout.0, "ru");
+}
+
+#[test]
+fn manual_switch_in_the_middle_of_a_word_protects_that_word() {
+    let mut s = sim("en");
+    s.type_as("при", "ru");
+    s.user_switches_layout("ru");
+    s.type_as("вет ", "ru");
+    assert_eq!(s.doc, "ghbвет ", "человек сам чинит слово: не мешаем");
+    s.user_switches_layout("en");
+    s.type_as(" ", "ru");
+    s.type_as("спасибо ", "ru");
+    assert_eq!(
+        s.doc, "ghbвет  cgfcb,j ",
+        "первое слово после переключения не трогаем"
+    );
+    s.type_as("привет ", "ru");
+    assert_eq!(s.doc, "ghbвет  cgfcb,j привет ");
+}
+
+#[test]
+fn manually_switched_word_is_not_fixed_together_with_the_next_one() {
+    let mut s = sim("ru");
+    s.user_switches_layout("en");
+    s.type_as("d ", "en");
+    s.type_as("привет ", "ru");
+    assert_eq!(s.doc, "d привет ");
 }
 
 #[test]

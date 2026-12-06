@@ -126,7 +126,9 @@ scenarios! {
     ru_pozhaluysta: "en", [T("пожалуйста ", "ru")] => "пожалуйста ", "ru";
     ru_segodnya: "en", [T("сегодня ", "ru")] => "сегодня ", "ru";
     ru_net: "en", [T("нет ", "ru")] => "нет ", "ru";
-    ru_two_letters_ne: "en", [T("не ", "ru")] => "не ", "ru";
+    ru_two_letters_ne: "en", [T("Не ", "ru")] => "Не ", "ru";
+    ru_two_letters_ne_lowercase_alone_is_also_youtube: "en", [T("не ", "ru")] => "yt ", "en";
+    ru_two_letters_ne_with_next_word: "en", [T("не знаю ", "ru")] => "не знаю ", "ru";
     ru_two_letters_zhe: "en", [T("же ", "ru")] => "же ", "ru";
     ru_hard_sign: "en", [T("объявление ", "ru")] => "объявление ", "ru";
     ru_zh_and_soft_sign: "en", [T("жизнь ", "ru")] => "жизнь ", "ru";
