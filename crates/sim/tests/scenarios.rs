@@ -779,3 +779,55 @@ fn ukrainian_single_letter_typed_in_russian_layout() {
     s.type_as("є ", "uk");
     assert_eq!(s.doc, "дякую тобі дуже є ");
 }
+
+#[test]
+fn initials_and_rare_words_are_left_alone() {
+    // «Ф» на клавише `a`, «Ш» — на `I`: с точкой после буквы это инициал.
+    let mut s = sim_with("ru", &["en", "ru"]);
+    s.type_as("Ф. М. Достоевский ", "ru");
+    assert_eq!(s.doc, "Ф. М. Достоевский ");
+    let mut s = sim_with("uk", &["en", "uk"]);
+    s.type_as("Ш. Руставелі ", "uk");
+    assert_eq!(s.doc, "Ш. Руставелі ");
+    // Редкое настоящее слово не уступает редкому латинскому на тех же клавишах.
+    for word in ["шит", "зги"] {
+        let mut s = sim_with("ru", &["en", "ru"]);
+        s.type_as(&format!("{word} "), "ru");
+        assert_eq!(s.doc, format!("{word} "));
+    }
+    // А буква с пробелом после неё — слово.
+    let mut s = sim_with("ru", &["en", "ru"]);
+    s.type_as("a cat ", "en");
+    assert_eq!(s.doc, "a cat ");
+}
+
+#[test]
+fn units_after_a_number_are_left_alone() {
+    // «шт» стоит на клавишах `in`, «гр» — на `uh`. После числа это единицы измерения.
+    for msg in ["купи 2 шт ", "купи 200 гр сыра ", "нужно 5 шт и 3 кг "] {
+        let mut s = sim_with("ru", &["en", "ru"]);
+        s.type_as(msg, "ru");
+        assert_eq!(s.doc, msg);
+        assert_eq!(s.layout.0, "ru");
+    }
+    // Английское слово после числа исправляется вместе со следующим словом.
+    let mut s = sim_with("ru", &["en", "ru"]);
+    s.type_as("5 in the morning ", "en");
+    assert_eq!(s.doc, "5 in the morning ");
+}
+
+#[test]
+fn shcha_before_a_fixed_word_and_gy() {
+    // `of` — настоящее английское слово, но перед русским словом это «ща».
+    let mut s = sim_with("en", &["en", "ru"]);
+    s.type_as("ща приду ", "ru");
+    assert_eq!(s.doc, "ща приду ");
+    // В обратную сторону «ща» остаётся: «ща commit сделаю» пишут чаще, чем «of» первым словом.
+    let mut s = sim_with("ru", &["en", "ru"]);
+    s.type_as("ща ", "ru");
+    s.type_as("commit ", "en");
+    assert_eq!(s.doc, "ща commit ");
+    let mut s = sim_with("ru", &["en", "ru"]);
+    s.type_as("гы ", "ru");
+    assert_eq!(s.doc, "гы ");
+}

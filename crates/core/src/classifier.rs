@@ -174,9 +174,11 @@ pub struct Thresholds {
     /// Слово из трёх букв исправляется вместе со следующим словом (ADR-034), только если оно не
     /// реже этого. Для слов из одной-двух букв решает список коротких слов.
     pub retro_min_freq: f64,
-    /// Текущая кириллическая строка есть в словаре, но реже этого: в хвосте словарей много
-    /// мусора («зва», «игп»), и такой строке достаточно уступать латинскому кандидату в
-    /// `ratio_cur_is_rare` раз.
+    /// Текущая кириллическая строка есть в словаре, но реже этого, а латинский кандидат —
+    /// сокращение из списка `shortwords::PROTECTED` (`pdf`, `api`): в хвосте словарей много
+    /// мусора («зва»), и такой строке достаточно уступать кандидату в `ratio_cur_is_rare` раз.
+    /// Для остальных кандидатов правило обычное (`ratio_cur_is_word`): иначе портились редкие
+    /// настоящие слова («шит» → `ibn`, «зги» → `pub`).
     pub rare_cur_freq: f64,
     pub ratio_cur_is_rare: f64,
     /// Сокращение из списка защищённых исправляется вместе со следующим словом, только если на
@@ -225,6 +227,9 @@ pub struct WindowCtx<'a> {
     /// Язык, на котором написано большинство последних слов окна (и больше, чем на языке
     /// текущей раскладки).
     pub leaning: Option<&'a str>,
+    /// Перед словом стоит число («200 гр», «5 шт»): короткая строка после числа — обычно единица
+    /// измерения, и сама по себе она не исправляется (только вместе со следующим словом).
+    pub after_number: bool,
 }
 
 /// Сокращение из списка защищённых (`vs`, `db`) в обычном написании. Написание с одной
@@ -390,7 +395,10 @@ impl Classifier {
                     .is_some_and(|f| f >= self.thresholds.retro_protected_min_freq);
         }
         let cur_is_word = cn > 0 && known(Some(cl), cm, &c_low, false).is_some();
-        !cur_is_word
+        // `of ghble` — это «ща приду»: английское слово из двух букв прямо перед словом,
+        // набранным кириллицей, не пишут, а слова переписки перед ним стоят постоянно.
+        let chat_word = is_latin(cc) && shortwords::CHAT.contains(&t_low.as_str());
+        !cur_is_word || chat_word
     }
 
     /// `cur` — что человек видит сейчас. `cands` — те же клавиши в других включённых раскладках,
@@ -448,6 +456,9 @@ impl Classifier {
                 .chars()
                 .all(|c| matches!(c, ';' | '\'' | '[' | ']' | '`' | '{' | '}' | '"' | '~'))
         {
+            return Verdict::Keep(Reason::TooShort);
+        }
+        if ctx.after_number && natural && whole_len <= 2 {
             return Verdict::Keep(Reason::TooShort);
         }
         // Одна буква, которая в своём языке не слово, а на её клавише — слово другого языка.
@@ -657,7 +668,12 @@ impl Classifier {
                 (2, Some(fu)) => f >= th.short_min_freq && f / fu >= th.ratio_short,
                 // Только кириллица → латиница: редкая латинская строка — обычно настоящее
                 // сокращение (`tls`, `kbd`), редкая кириллическая — мусор словаря.
-                (_, Some(fu)) if fu < th.rare_cur_freq && i.latin && !i.cur_latin => {
+                (_, Some(fu))
+                    if fu < th.rare_cur_freq
+                        && shortwords::PROTECTED.contains(&i.text.as_str())
+                        && i.latin
+                        && !i.cur_latin =>
+                {
                     f / fu >= th.ratio_cur_is_rare * k
                 }
                 (_, Some(fu)) => f / fu >= th.ratio_cur_is_word * k,
@@ -870,6 +886,7 @@ pub(crate) mod tests {
         let steady = WindowCtx {
             steady: true,
             leaning: None,
+            after_number: false,
         };
         assert!(matches!(
             c.decide_in(&cand("en", "yt"), &cands, false, steady),

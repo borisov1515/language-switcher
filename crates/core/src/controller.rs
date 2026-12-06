@@ -192,6 +192,8 @@ pub struct Controller<C: LayoutCatalog> {
     /// Короткие слова, оставленные как есть прямо перед текущим: клавиши слова и пробел после
     /// него. Если текущее слово будет исправлено, они исправляются вместе с ним (ADR-034).
     pending: Vec<Vec<TypedKey>>,
+    /// Предыдущее слово — число, и после него только пробел («200 гр», «5 шт»).
+    after_number: bool,
     generation: Generation,
     undo: Option<UndoLog>,
     /// Исполнитель выполняет перенабор с этого момента; до `RetypeDone` новых действий нет.
@@ -213,6 +215,7 @@ impl<C: LayoutCatalog> Controller<C> {
             manual_lock: false,
             manual_word: false,
             pending: Vec::new(),
+            after_number: false,
             generation: Generation::default(),
             undo: None,
             retype: None,
@@ -391,7 +394,7 @@ impl<C: LayoutCatalog> Controller<C> {
             | InputEvent::LayoutChanged { by_us: true, .. } => {
                 if let InputEvent::LayoutChanged { layout, .. } = ev {
                     self.set_layout(layout);
-                    self.pending.clear();
+                    self.forget_pending();
                 }
                 None
             }
@@ -399,7 +402,7 @@ impl<C: LayoutCatalog> Controller<C> {
                 self.reset_word();
                 self.human_action();
                 self.manual_word = false;
-                self.pending.clear();
+                self.forget_pending();
                 None
             }
             InputEvent::FocusChanged { .. } => {
@@ -407,13 +410,13 @@ impl<C: LayoutCatalog> Controller<C> {
                 self.human_action();
                 self.manual_lock = false;
                 self.manual_word = false;
-                self.pending.clear();
+                self.forget_pending();
                 None
             }
             InputEvent::FieldEntered { .. } => {
                 self.manual_lock = false;
                 self.manual_word = false;
-                self.pending.clear();
+                self.forget_pending();
                 None
             }
             InputEvent::LayoutChanged { layout, .. } => {
@@ -422,7 +425,7 @@ impl<C: LayoutCatalog> Controller<C> {
                 self.human_action();
                 self.manual_lock = true;
                 self.manual_word = true;
-                self.pending.clear();
+                self.forget_pending();
                 None
             }
             InputEvent::KeyDown { pos, mods, at, .. } => self.key_down(pos, mods, at, field),
@@ -449,14 +452,14 @@ impl<C: LayoutCatalog> Controller<C> {
         if field.is_some_and(|f| f.is_password) {
             self.reset_word();
             self.human_action();
-            self.pending.clear();
+            self.forget_pending();
             return None;
         }
         let chord = mods.ctrl || mods.alt || mods.win;
         if chord {
             self.reset_word();
             self.human_action();
-            self.pending.clear();
+            self.forget_pending();
             return None;
         }
         let ext_nav = pos.extended; // стрелки, Home/End, Delete и т. п.
@@ -464,13 +467,13 @@ impl<C: LayoutCatalog> Controller<C> {
             // Enter на цифровом блоке — тоже extended; разделителем не считаем.
             self.reset_word();
             self.human_action();
-            self.pending.clear();
+            self.forget_pending();
             return None;
         }
 
         match pos.scan {
             scan::BACKSPACE => {
-                self.pending.clear();
+                self.forget_pending();
                 if self.retype.is_some() && self.undo.take().is_some() {
                     // Платформа должна была задержать клавишу до конца перенабора. Раз она дошла,
                     // состояние поля неизвестно: отмену не выдаём.
@@ -538,7 +541,7 @@ impl<C: LayoutCatalog> Controller<C> {
             _ => {
                 self.reset_word();
                 self.human_action();
-                self.pending.clear();
+                self.forget_pending();
                 None
             }
         }
@@ -555,7 +558,7 @@ impl<C: LayoutCatalog> Controller<C> {
         self.set_layout(u.from.clone());
         self.manual_lock = false;
         self.manual_word = false;
-        self.pending.clear();
+        self.forget_pending();
         self.reset_word();
         self.log(at, Reason::Undone, 0);
         self.retype = Some(at);
@@ -652,6 +655,10 @@ impl<C: LayoutCatalog> Controller<C> {
             return out;
         };
         out.separators = true;
+        if self.buf.len() == 1 {
+            // Одна буква и знак после неё — чаще инициал или сокращение («Ф.», «э.»), чем слово.
+            return out;
+        }
         for scan in crate::layouts::printable_scans() {
             for (shift, caps) in [(false, false), (true, false), (false, true), (true, true)] {
                 let key = TypedKey {
@@ -683,14 +690,14 @@ impl<C: LayoutCatalog> Controller<C> {
         let keys = self.buf.len();
         if keys == 0 {
             // Второй пробел подряд: между словами уже не один пробел.
-            self.pending.clear();
+            self.forget_pending();
             return None;
         }
         if self.retype.is_some() {
             // Клавиша дошла до ядра раньше `RetypeDone`: второе действие подряд не выдаём.
             if is_separator {
                 self.log(at, Reason::RetypePending, keys);
-                self.pending.clear();
+                self.forget_pending();
             }
             return None;
         }
@@ -706,6 +713,10 @@ impl<C: LayoutCatalog> Controller<C> {
                 return None;
             }
         };
+        if !is_separator && keys == 1 {
+            // См. `armed`: одна буква перед знаком не исправляется.
+            return None;
+        }
         let from = self.layout.clone()?;
         // Что стояло бы после слова без нас и что будет стоять теперь.
         let (after_text, old_sep, new_sep) = if is_separator {
@@ -721,6 +732,7 @@ impl<C: LayoutCatalog> Controller<C> {
         };
         // Короткие слова прямо перед этим, оставленные как есть, исправляются вместе с ним.
         let (pre_keys, pre_old, pre_new) = self.take_pending(&from, &target.layout, field, &app);
+        self.after_number = false;
         for word in pre_keys.split(|k| k.pos.scan == scan::SPACE) {
             if !word.is_empty() {
                 self.log(at, Reason::CorrectedWithNext, word.len());
@@ -765,12 +777,24 @@ impl<C: LayoutCatalog> Controller<C> {
     /// Слово оставлено как есть перед пробелом `key`. Если оно короткое и оставлено из-за
     /// сомнения в самом слове, запоминаем его клавиши: возможно, его исправит следующее слово.
     fn keep_pending(&mut self, key: TypedKey, reason: Reason) {
+        let number = reason == Reason::HasDigits && key.pos.scan == scan::SPACE;
+        self.keep_pending_word(key, reason);
+        self.after_number = number;
+    }
+
+    /// Забыть короткие слова, оставленные перед текущим, и то, что перед ним стояло число.
+    fn forget_pending(&mut self) {
+        self.pending.clear();
+        self.after_number = false;
+    }
+
+    fn keep_pending_word(&mut self, key: TypedKey, reason: Reason) {
         let doubt = matches!(
             reason,
             Reason::CurrentIsWord | Reason::TooShort | Reason::NotConfident | Reason::Ambiguous
         );
         if !doubt || key.pos.scan != scan::SPACE || self.buf.len() > PENDING_KEYS {
-            self.pending.clear();
+            self.forget_pending();
             return;
         }
         let mut word = self.buf.clone();
@@ -958,6 +982,7 @@ impl<C: LayoutCatalog> Controller<C> {
         let ctx = WindowCtx {
             steady: self.steady(&key, cur.lang.as_deref()),
             leaning: leaning.as_deref(),
+            after_number: self.after_number,
         };
         match self.classifier.decide_in(&cur, &cands, strict, ctx) {
             Verdict::Keep(r) => Err(r),
