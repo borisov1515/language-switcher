@@ -6,15 +6,15 @@ Before release use these as they are. After release replace "Coming soon" / "soo
 
 | Platform | Limit | Text | Length |
 |---|---|---|---|
-| Instagram | 150 | Type in any language. Never the wrong one. Fixes wrong-layout typing and picks the right language before you start. Windows, offline. Coming soon | 145 |
+| Instagram | 150 | Type in any language. Never the wrong one. Fixes wrong-layout typing and picks the right language first. No AI models. No cloud. Soon for Windows | 145 |
 | Threads | 150 | Same as Instagram | 145 |
-| X / Twitter | 160 | Type in any language. Never the wrong one. Typoglot fixes words typed in the wrong layout and switches language before you start. Windows · offline · soon | 154 |
+| X / Twitter | 160 | Type in any language. Never the wrong one. Typoglot fixes wrong-layout words and picks the right language first. No AI models. No cloud. Soon for Windows | 153 |
 | TikTok | 80 | Type in any language. Never the wrong one. Coming soon for Windows. | 67 |
 | LinkedIn tagline | 120 | Fixes words typed in the wrong keyboard layout and switches to the right language before you start. For Windows. | 112 |
-| Bluesky | 256 | Type in any language. Never the wrong one. Typoglot fixes words typed in the wrong keyboard layout and switches to the right language before you start, by reading the chat you're in. Works offline. Coming soon for Windows. typoglot.com | 235 |
-| Telegram channel | 255 | Typoglot: type in any language, never the wrong one. Fixes words typed in the wrong layout and switches to the right language before you start. Works offline. Coming soon for Windows. typoglot.com | 196 |
+| Bluesky | 256 | Type in any language. Never the wrong one. Typoglot fixes words typed in the wrong keyboard layout and switches to the right language before you start, by reading the chat you're in. No AI models. No cloud. Coming soon for Windows. typoglot.com | 244 |
+| Telegram channel | 255 | Typoglot: type in any language, never the wrong one. Fixes words typed in the wrong layout and switches to the right language before you start. No AI models. No cloud. Coming soon for Windows. typoglot.com | 205 |
 | Product Hunt tagline | 60 | Type in any language. Never the wrong one. | 42 |
-| GitHub description | 350 | Typoglot fixes words typed in the wrong keyboard layout and switches to the right language before you start. Windows, offline. typoglot.com | 139 |
+| GitHub description | 350 | Typoglot fixes words typed in the wrong keyboard layout and switches to the right language before you start. For Windows. No AI models, no cloud. typoglot.com | 158 |
 
 ## Longer "About" texts
 

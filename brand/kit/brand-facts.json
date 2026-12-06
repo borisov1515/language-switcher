@@ -72,8 +72,11 @@
     "works_in": "Any Windows app: messengers, browsers, editors, mail. No plug-ins or extensions.",
     "one_liner_with_positioning": "Typoglot fixes words typed in the wrong keyboard layout and switches to the right language before you start. No AI models, no cloud: everything happens on your computer.",
     "activation": {
-      "status": "undecided (2026-12-06)",
-      "rule": "Do not say 'no account', 'no sign-up' or 'no login', and do not describe activation or licence keys, until the owner decides how a paid copy is activated."
+      "status": "decided 2026-12-06 by the owner: online activation with a licence key",
+      "network_use": "The program goes online only to activate a copy and confirm the licence. What you type and what is on your screen is never sent.",
+      "not_designed_yet": "Licence server, what exactly is sent, how long the program works between checks, how the free month from the waitlist is delivered.",
+      "rule": "Do not describe how activation works until it is designed. Never say 'works offline', 'no network code', 'no internet needed', 'no account', 'no sign-up' or 'no login'.",
+      "if_asked_about_internet": "Only to activate your copy and confirm your licence. Words are checked on your computer, not on a server. What you type is never sent anywhere."
     }
   },
   "positioning": {
@@ -84,10 +87,14 @@
     "approved_sentences": [
       "There are no AI models in Typoglot and nothing runs in a cloud.",
       "It checks each word against dictionaries and letter statistics, right on your computer.",
-      "Typoglot has no network code. Turn off Wi-Fi and nothing changes."
+      "What you type never leaves your computer.",
+      "Words are checked on your computer, not on a server."
     ],
     "how_it_works": "Wrong-layout words: dictionaries with word frequencies, letter statistics (character n-grams) and exception rules. Chat language: the text an app exposes, or the text recognition built into Windows when it exposes none, then a letter-statistics language detector. Everything on the computer.",
     "do_not_say": [
+      "Works offline",
+      "no network code",
+      "no internet needed",
       "We don't use AI",
       "made without AI",
       "AI-free company",
@@ -101,9 +108,10 @@
   "privacy": {
     "facts": [
       "No AI models: nothing you type is sent to a model, on the computer or in a cloud.",
-      "Works fully offline: the program has no network code.",
+      "No cloud: words are checked on the computer, not on a server.",
+      "The program goes online only to activate a copy and confirm the licence.",
       "What you type and what is on your screen is never written to disk or logged.",
-      "Nothing is sent anywhere, not even to the publisher.",
+      "What you type and what is on your screen is never sent anywhere, not even to the publisher.",
       "Password fields: Typoglot does nothing and remembers nothing.",
       "The program has no analytics."
     ],
@@ -343,7 +351,8 @@
   },
   "claims": {
     "allowed": [
-      "Works offline",
+      "No AI models. No cloud.",
+      "Words are checked on your computer",
       "Nothing you type is stored or sent",
       "Works in any app",
       "Backspace undoes any fix",
@@ -362,7 +371,7 @@
     "en": {
       "language": "English",
       "slogan": "Type in any language. Never the wrong one.",
-      "short_description": "Typoglot fixes words typed in the wrong keyboard layout and switches to the right language before you start. For Windows. Works offline.",
+      "short_description": "Typoglot fixes words typed in the wrong keyboard layout and switches to the right language before you start. For Windows. No AI models, no cloud.",
       "cta_pre_release": "Coming soon for Windows",
       "site_url": "https://typoglot.com/",
       "proofread_by_native_speaker": true
@@ -370,7 +379,7 @@
     "es": {
       "language": "Español",
       "slogan": "Escribe en cualquier idioma. Nunca en el equivocado.",
-      "short_description": "Typoglot corrige las palabras escritas con la distribución de teclado equivocada y cambia al idioma correcto antes de que empieces. Para Windows. Funciona sin conexión.",
+      "short_description": "Typoglot corrige las palabras escritas con la distribución de teclado equivocada y cambia al idioma correcto antes de que empieces. Para Windows. Sin modelos de IA, sin nube.",
       "cta_pre_release": "Pronto para Windows",
       "site_url": "https://typoglot.com/es/",
       "proofread_by_native_speaker": false
@@ -378,7 +387,7 @@
     "uk": {
       "language": "Українська",
       "slogan": "Пишіть будь-якою мовою. Завжди потрібною.",
-      "short_description": "Typoglot виправляє слова, набрані не в тій розкладці, і вмикає потрібну мову ще до першої літери. Для Windows. Працює без інтернету.",
+      "short_description": "Typoglot виправляє слова, набрані не в тій розкладці, і вмикає потрібну мову ще до першої літери. Для Windows. Без моделей ШІ, без хмари.",
       "cta_pre_release": "Незабаром для Windows",
       "site_url": "https://typoglot.com/uk/",
       "proofread_by_native_speaker": false
@@ -386,7 +395,7 @@
     "ru": {
       "language": "Русский",
       "slogan": "Пишите на любом языке. Всегда на нужном.",
-      "short_description": "Typoglot исправляет слова, набранные не в той раскладке, и включает нужный язык ещё до первой буквы. Для Windows. Работает без интернета.",
+      "short_description": "Typoglot исправляет слова, набранные не в той раскладке, и включает нужный язык ещё до первой буквы. Для Windows. Без моделей ИИ, без облака.",
       "cta_pre_release": "Скоро для Windows",
       "site_url": "https://typoglot.com/ru/",
       "proofread_by_native_speaker": true
@@ -394,7 +403,7 @@
     "fr": {
       "language": "Français",
       "slogan": "Écrivez dans n'importe quelle langue. Jamais dans la mauvaise.",
-      "short_description": "Typoglot corrige les mots tapés avec la mauvaise disposition de clavier et passe à la bonne langue avant que vous commenciez. Pour Windows. Fonctionne hors ligne.",
+      "short_description": "Typoglot corrige les mots tapés avec la mauvaise disposition de clavier et passe à la bonne langue avant que vous commenciez. Pour Windows. Sans modèle d'IA, sans cloud.",
       "cta_pre_release": "Bientôt pour Windows",
       "site_url": "https://typoglot.com/fr/",
       "proofread_by_native_speaker": false
@@ -402,7 +411,7 @@
     "it": {
       "language": "Italiano",
       "slogan": "Scrivi in qualsiasi lingua. Mai in quella sbagliata.",
-      "short_description": "Typoglot corregge le parole scritte con il layout di tastiera sbagliato e passa alla lingua giusta prima che inizi a scrivere. Per Windows. Funziona offline.",
+      "short_description": "Typoglot corregge le parole scritte con il layout di tastiera sbagliato e passa alla lingua giusta prima che inizi a scrivere. Per Windows. Senza modelli di IA, senza cloud.",
       "cta_pre_release": "Presto per Windows",
       "site_url": "https://typoglot.com/it/",
       "proofread_by_native_speaker": false
@@ -410,7 +419,7 @@
     "pt": {
       "language": "Português",
       "slogan": "Escreva em qualquer idioma. Nunca no errado.",
-      "short_description": "O Typoglot corrige palavras digitadas com o layout de teclado errado e muda para o idioma certo antes de você começar. Para Windows. Funciona offline.",
+      "short_description": "O Typoglot corrige palavras digitadas com o layout de teclado errado e muda para o idioma certo antes de você começar. Para Windows. Sem modelos de IA, sem nuvem.",
       "cta_pre_release": "Em breve para Windows",
       "site_url": "https://typoglot.com/pt/",
       "proofread_by_native_speaker": false
@@ -418,7 +427,7 @@
     "tr": {
       "language": "Türkçe",
       "slogan": "Her dilde yazın. Yanlış dilde asla.",
-      "short_description": "Typoglot, yanlış klavye düzeninde yazılan kelimeleri düzeltir ve siz yazmaya başlamadan doğru dile geçer. Windows için. Çevrimdışı çalışır.",
+      "short_description": "Typoglot, yanlış klavye düzeninde yazılan kelimeleri düzeltir ve siz yazmaya başlamadan doğru dile geçer. Windows için. Yapay zekâ modeli yok, bulut yok.",
       "cta_pre_release": "Yakında Windows'ta",
       "site_url": "https://typoglot.com/tr/",
       "proofread_by_native_speaker": false

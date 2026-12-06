@@ -45,7 +45,7 @@ Open a chat in Ukrainian and your keyboard is already in Ukrainian, before the f
 
 When you open a chat, Typoglot reads the messages visible in that window, right on your computer, and works out the language. The text is never saved.
 
-No AI models. No cloud. Typoglot has no network code.
+No AI models. No cloud. What you type never leaves your computer.
 
 Coming soon for Windows. Leave your email and get a month of Typoglot free at launch: https://typoglot.com
 
@@ -59,14 +59,14 @@ Note: Match the chat is still in development. The clip is a teaser, not a record
 ## 3. X: No AI models, no cloud
 
 - Picture: `04_Social/posts/typoglot-post-noai-1600x900.png` (or the clip `09_Video/typoglot-x-fix-1600x900.mp4`)
-- No hashtags. Length as X counts it: 239 of 280.
+- No hashtags. Length as X counts it: 234 of 280.
 
 Post:
 
 ```
 No AI models. No cloud.
 
-Typoglot fixes words typed in the wrong layout with dictionaries and letter statistics, right on your computer. Turn off Wi-Fi and nothing changes.
+Typoglot fixes words typed in the wrong layout with dictionaries and letter statistics, right on your computer. What you type never leaves it.
 
 ghbdtn → привет
 

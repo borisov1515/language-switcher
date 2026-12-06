@@ -12,7 +12,7 @@ Source: brand book, section "Voice". Sentence case, no exclamation marks.
 | Positioning line | No AI models. No cloud. |
 | Positioning, one sentence | There are no AI models in Typoglot and nothing runs in a cloud. It checks each word against dictionaries and letter statistics, right on your computer. |
 | Row of facts | No AI models · No cloud · Nothing stored |
-| Trust line | Works offline. Nothing you type is stored or sent anywhere. |
+| Trust line | Nothing you type is stored or sent anywhere. |
 | Control line | Backspace undoes any fix. Your manual choice always wins. |
 
 ## Alternates (ads and A/B tests)
@@ -31,7 +31,7 @@ Source: brand book, section "Voice". Sentence case, no exclamation marks.
 | Match the chat | Your family chat, your work chat. Typoglot knows which is which. | Open a chat in Ukrainian and your keyboard is already in Ukrainian, before the first letter. |
 | Leaves what you meant | Leaves what you meant. Fixes what you didn't. | Links, emails, code and names stay as they are. When Typoglot isn't sure, it does nothing. |
 | No AI models | No AI models. No cloud. | Dictionaries and letter statistics, right on your computer. |
-| Private by design | Nothing you type leaves your computer. Not even to us. | Works offline. What you type is never saved or logged. |
+| Private by design | Nothing you type leaves your computer. Not even to us. | Words are checked on your PC. What you type is never saved, logged or sent. |
 | You're in charge | Backspace undoes it. Your choice always wins. | Press Backspace right after a fix to get your word back exactly as you typed it. |
 | Explains itself | Wondering why? Typoglot will tell you. | Every fix and every skip comes with its reason, in plain words. |
 | Invisible | You won't notice it. That's the point. | Typoglot sits in the tray and keeps up with you. |

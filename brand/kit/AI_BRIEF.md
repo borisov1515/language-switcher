@@ -6,7 +6,7 @@ Owner: Andrii Borysov (Andrew). He writes in Russian; reply to him in Russian. E
 
 ## 1. What Typoglot is
 
-A Windows app that fixes words typed in the wrong keyboard layout and switches to the right language before you start, by reading the chat you're in. No AI models, no cloud: it works offline and stores nothing you type.
+A Windows app that fixes words typed in the wrong keyboard layout and switches to the right language before you start, by reading the chat you're in. No AI models, no cloud: words are checked on your computer, and nothing you type is stored or sent.
 
 - Slogan: **Type in any language. Never the wrong one.**
 - Promise: **The right language, before the first letter.**
@@ -21,7 +21,7 @@ A Windows app that fixes words typed in the wrong keyboard layout and switches t
 | Price | 19.99 once or 4.99 a month, USD or EUR by country. Announced, **not on sale yet**. Never "free", "trial", "discount", except the waitlist offer below. |
 | Waitlist | typoglot.com collects emails: "Leave your email and get a month of Typoglot free at launch." One email on launch day, with a code. Use this exact offer; promise nothing more. |
 | Languages | English, Russian, Ukrainian only. Others are "on the way"; never list Greek, German etc. as supported. |
-| Account and activation | **Undecided.** A paid copy has to be activated somehow; the owner has not chosen how. Never say "no account", "no sign-up", "no login", and don't describe activation or licence keys. |
+| Account and activation | **Online activation with a licence key** (owner's decision, 2026-12-06). The program goes online only to activate a copy and confirm the licence; what you type is never sent. The details are not designed yet, so don't describe how activation works. Never say "works offline", "no network code", "no internet needed", "no account", "no sign-up", "no login". |
 | macOS | "Next", no date. |
 | Social accounts | Live: X `x.com/typoglot`, YouTube `youtube.com/@typoglot`, Instagram `instagram.com/typoglot`, Threads `threads.com/@typoglot`. Founder profiles: Indie Hackers and Product Hunt `andrewborysov`, AlternativeTo `typoglot`. Not created: TikTok, Telegram, Bluesky, LinkedIn. Full list: `11_Accounts`. |
 | Who approves | **The owner approves every post before it goes out.** A draft in `12_Campaigns` is not an approval. Never ask for upvotes, likes or reviews. |
@@ -51,12 +51,14 @@ Say:
 - **No AI models. No cloud.** (the line itself; in a row of facts: "No AI models · No cloud · Nothing stored")
 - "There are no AI models in Typoglot and nothing runs in a cloud."
 - "It checks each word against dictionaries and letter statistics, right on your computer."
-- "Typoglot has no network code. Turn off Wi-Fi and nothing changes."
+- "What you type never leaves your computer."
+- "Words are checked on your computer, not on a server."
 
 Never say:
 
 - "We don't use AI", "made without AI", "AI-free company": the claim is about what is inside the program, not about how it is made or promoted.
 - "No machine learning anywhere", "no algorithms", "100% human": not what the owner claims.
+- "Works offline", "no network code", "no internet needed", "it can't send anything": the program goes online to activate a copy and confirm the licence. "No cloud" means your typing is never sent to or processed on a server. If someone asks whether it needs the internet, answer: "Only to activate your copy and confirm your licence. What you type is never sent anywhere."
 - Anything against AI or other products. No mockery, no fear. State the fact and move on.
 - `#AI`, `#NoAI` and other AI hashtags.
 

@@ -16,7 +16,7 @@ Anyone who writes in two alphabets knows the routine: type a sentence, notice it
 
 Typoglot is built to stay out of the way and out of your business:
 
-- **Works offline.** The app has no network code, so it can't send your typing anywhere.
+- **No AI models, no cloud.** Words are checked on your computer, not on a server. What you type is never sent anywhere.
 - **Stores nothing.** What you type and what's on your screen are never written to disk or logged.
 - **You're in charge.** Backspace right after a fix undoes it. A layout picked by hand always wins.
 - **Explains itself.** The Why panel shows the reason for every fix and every skip.

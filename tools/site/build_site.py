@@ -367,7 +367,7 @@ class Page:
     <h2 class="h1">{t('band_h')}</h2>
     <div class="facts">
       <div class="fact">{icon('book-open-text')}<h3 class="h4">{t('fact5_h')}</h3><p>{t('fact5')}</p></div>
-      <div class="fact">{icon('wifi-off')}<h3 class="h4">{t('fact1_h')}</h3><p>{t('fact1')}</p></div>
+      <div class="fact">{icon('laptop')}<h3 class="h4">{t('fact1_h')}</h3><p>{t('fact1')}</p></div>
       <div class="fact">{icon('hard-drive')}<h3 class="h4">{t('fact3_h')}</h3><p>{t('fact3')}</p></div>
       <div class="fact">{icon('key-round')}<h3 class="h4">{t('fact4_h')}</h3><p>{t('fact4')}</p></div>
     </div>

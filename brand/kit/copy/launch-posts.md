@@ -22,7 +22,7 @@ Open a conversation in Ukrainian and your keyboard is already in Ukrainian, befo
 
 **4. Private by design** · picture `post-private`
 Nothing you type leaves your computer. Not even to us.
-Typoglot has no network code. Turn off Wi-Fi and nothing changes. Nothing you type is saved or logged.
+Words are checked on your computer, not on a server. Nothing you type is saved, logged or sent.
 
 **5. You're in charge** · picture `post-undo`
 Meant to type ghbdtn? Fair enough.
@@ -50,7 +50,7 @@ You'll be able to buy it at typoglot.com when it comes out.
 
 **11. No AI models, no cloud** · picture `post-noai` (1600x900) or clip `09_Video/typoglot-x-fix-1600x900.mp4`
 No AI models. No cloud.
-Typoglot fixes words typed in the wrong layout with dictionaries and letter statistics, right on your computer. Turn off Wi-Fi and nothing changes.
+Typoglot fixes words typed in the wrong layout with dictionaries and letter statistics, right on your computer. What you type never leaves it.
 Coming soon for Windows. typoglot.com
 
 **12. Waitlist** · picture `post-intro`
@@ -74,6 +74,6 @@ Never: flags, country hashtags, political tags, `#AI`, `#NoAI`.
 
 ## Launch-day short post (X, Threads, Bluesky)
 
-Typoglot 1.0 is out for Windows. Type in any language, never the wrong one: it fixes wrong-layout words when you press space and picks the right language before you start. Works offline. typoglot.com
+Typoglot 1.0 is out for Windows. Type in any language, never the wrong one: it fixes wrong-layout words when you press space and picks the right language before you start. No AI models. No cloud. typoglot.com
 
 (Publish only on release day, after the owner sets the release date.)
