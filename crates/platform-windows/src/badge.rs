@@ -390,7 +390,7 @@ unsafe fn draw(hwnd: HWND, inner: &mut Inner, content: &BadgeContent, place: &Pl
     // GDI рисует с задержкой: без этого в маске можно прочитать недорисованное.
     let _ = GdiFlush();
     let pixels = std::slice::from_raw_parts_mut(bits as *mut u8, (w * h * 4) as usize);
-    let mask: Vec<u8> = pixels.chunks_exact(4).map(|p| p[1]).collect();
+    let mask: Vec<u8> = pixels.as_chunks::<4>().0.iter().map(|p| p[1]).collect();
     let radius = place.height as f32 / 2.8;
     let image = raster::render(w, h, radius, palette, &mask);
     pixels.copy_from_slice(&image);

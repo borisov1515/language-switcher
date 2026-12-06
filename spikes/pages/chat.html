@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>LS-Spike Chat</title>
+<style>body{font:15px sans-serif;margin:0;display:flex;height:100vh}#list{width:220px;border-right:1px solid #ccc;padding:10px}
+#list button{display:block;width:100%;margin:4px 0;padding:8px;text-align:left}#main{flex:1;display:flex;flex-direction:column}
+#hdr{padding:10px;border-bottom:1px solid #ccc;font-weight:bold}#msgs{flex:1;padding:10px;overflow:auto}.m{margin:6px 0;padding:6px 10px;background:#eef;border-radius:8px;max-width:70%}
+#inp{margin:10px;font:16px sans-serif;padding:8px}</style></head>
+<body>
+<div id="list"><b>Chats</b><input placeholder="Search" style="width:100%">
+<button onclick="openChat('en')">Alice Johnson</button><button onclick="openChat('ru')">Борис</button><button onclick="openChat('uk')">Оксана</button>
+<button>Settings</button><button>New group</button></div>
+<div id="main"><div id="hdr">Select a chat</div><div id="msgs"></div><textarea id="inp" rows="2" placeholder="Write a message..."></textarea></div>
+<script>
+// Интерфейс английский, переписка на языке чата: проверка, что язык меню не мешает.
+const T={en:['Hi! Are we still meeting tomorrow at the office?','Yes, I will bring the documents and the laptop with me.','Great, see you around ten then.'],
+ru:['Привет! Завтра встречаемся в офисе, как договаривались?','Да, я принесу документы и ноутбук, обсудим всё подробно.','Отлично, тогда увидимся около десяти.'],
+uk:['Привіт! Завтра зустрічаємося в офісі, як домовлялися?','Так, я принесу документи й ноутбук, обговоримо все докладніше.','Чудово, тоді побачимося близько десятої.']};
+function openChat(l){hdr.textContent={en:'Alice Johnson',ru:'Борис',uk:'Оксана'}[l];msgs.innerHTML='';for(const t of T[l]){const d=document.createElement('div');d.className='m';d.textContent=t;msgs.appendChild(d);}inp.value='';inp.focus();upd();}
+function upd(){document.title='LS-Spike Chat|inp='+JSON.stringify(inp.value);} inp.addEventListener('input',upd);
+const q=new URLSearchParams(location.search).get('lang'); if(q) openChat(q); else upd();
+</script>
+</body></html>

@@ -1,0 +1,384 @@
+//! Сквозная проверка исправления набора на настоящем Windows (CI на windows-latest).
+//!
+//! Сборка: текущая из дерева. Программа: сам тест, два окна стандартного класса EDIT (обычное
+//! и поле пароля). Источник ввода: `SendInput` по скан-кодам; перехват переведён в режим
+//! «принимать ввод программ» (`accept_injected_for_test`), иначе такой ввод не разбирается.
+//! Результат читается из окна (`GetWindowText`) и подтверждается автоматически.
+//!
+//! Аппаратный ввод (синтетическая клавиатура Hyper-V) и чужие программы проверяются в тестовой
+//! ВМ, не здесь.
+#![cfg(windows)]
+
+use ls_core::controller::Config;
+use ls_core::types::LayoutId;
+use ls_platform_windows::engine::EngineConfig;
+use ls_platform_windows::hook;
+use ls_platform_windows::keyboards;
+use ls_platform_windows::service::TypingService;
+use std::sync::mpsc::channel;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use windows::core::w;
+use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyboardLayout, LoadKeyboardLayoutW, SendInput, ACTIVATE_KEYBOARD_LAYOUT_FLAGS, INPUT,
+    INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
+    KEYEVENTF_SCANCODE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, VIRTUAL_KEY,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowRect,
+    GetWindowTextW, GetWindowThreadProcessId, PostMessageW, SetCursorPos, SetWindowTextW,
+    TranslateMessage, MSG, WINDOW_STYLE, WM_INPUTLANGCHANGEREQUEST, WS_BORDER, WS_EX_TOPMOST,
+    WS_POPUP, WS_VISIBLE,
+};
+
+const EN: u32 = 0x0409_0409;
+const RU: u32 = 0x0419_0419;
+const ES_PASSWORD: u32 = 0x20;
+const ES_AUTOHSCROLL: u32 = 0x80;
+
+// Скан-коды клавиш.
+const SPACE: u16 = 0x39;
+const BACKSPACE: u16 = 0x0E;
+/// Клавиши g h b d t n: в английской раскладке «ghbdtn», в русской «привет».
+const PRIVET: [u16; 6] = [0x22, 0x23, 0x30, 0x20, 0x14, 0x31];
+/// Клавиши v b h: в русской раскладке «мир».
+const MIR: [u16; 3] = [0x2F, 0x30, 0x23];
+/// Клавиши h e l l o: в русской раскладке «руддщ».
+const HELLO: [u16; 5] = [0x23, 0x12, 0x26, 0x26, 0x18];
+
+fn wait_for(what: &str, mut cond: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(5) {
+        if cond() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("не дождались: {what}");
+}
+
+fn hwnd(raw: isize) -> HWND {
+    HWND(raw as *mut core::ffi::c_void)
+}
+
+/// Два окна ввода в отдельном потоке со своим циклом сообщений.
+fn spawn_windows() -> (isize, isize) {
+    let (tx, rx) = channel();
+    std::thread::spawn(move || unsafe {
+        let make = |style: u32, y: i32| {
+            CreateWindowExW(
+                WS_EX_TOPMOST,
+                w!("EDIT"),
+                w!(""),
+                WS_POPUP | WS_VISIBLE | WS_BORDER | WINDOW_STYLE(style),
+                80,
+                y,
+                600,
+                48,
+                None,
+                None,
+                None,
+                None,
+            )
+            .expect("окно ввода")
+        };
+        let plain = make(ES_AUTOHSCROLL, 80);
+        let secret = make(ES_AUTOHSCROLL | ES_PASSWORD, 160);
+        tx.send((plain.0 as isize, secret.0 as isize)).unwrap();
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    });
+    rx.recv_timeout(Duration::from_secs(5)).expect("окна")
+}
+
+fn text(raw: isize) -> String {
+    let mut buf = [0u16; 256];
+    let n = unsafe { GetWindowTextW(hwnd(raw), &mut buf) };
+    String::from_utf16_lossy(&buf[..n.max(0) as usize])
+}
+
+fn layout_of(raw: isize) -> u32 {
+    unsafe {
+        let thread = GetWindowThreadProcessId(hwnd(raw), None);
+        GetKeyboardLayout(thread).0 as usize as u32
+    }
+}
+
+fn set_layout(raw: isize, hkl: u32) {
+    unsafe {
+        PostMessageW(
+            Some(hwnd(raw)),
+            WM_INPUTLANGCHANGEREQUEST,
+            WPARAM(0),
+            LPARAM(hkl as isize),
+        )
+        .expect("запрос раскладки");
+    }
+    wait_for("раскладка окна сменилась", || {
+        layout_of(raw) == hkl
+    });
+}
+
+fn send(inputs: &[INPUT]) {
+    let sent = unsafe { SendInput(inputs, std::mem::size_of::<INPUT>() as i32) };
+    assert_eq!(
+        sent as usize,
+        inputs.len(),
+        "SendInput не принят: нужен сеанс с рабочим столом"
+    );
+}
+
+fn key(scan: u16, up: bool) -> INPUT {
+    let mut flags = KEYEVENTF_SCANCODE;
+    if up {
+        flags |= KEYEVENTF_KEYUP;
+    }
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(0),
+                wScan: scan,
+                dwFlags: KEYBD_EVENT_FLAGS(flags.0),
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    }
+}
+
+fn mouse(flags: windows::Win32::UI::Input::KeyboardAndMouse::MOUSE_EVENT_FLAGS) -> INPUT {
+    INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dx: 0,
+                dy: 0,
+                mouseData: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    }
+}
+
+/// Набор как у человека: около 500 знаков в минуту.
+fn type_keys(scans: &[u16]) {
+    for &s in scans {
+        send(&[key(s, false)]);
+        std::thread::sleep(Duration::from_millis(40));
+        send(&[key(s, true)]);
+        std::thread::sleep(Duration::from_millis(80));
+    }
+}
+
+/// Все нажатия одним пакетом, без пауз: быстрее любого человека.
+fn burst(scans: &[u16]) {
+    let inputs: Vec<INPUT> = scans
+        .iter()
+        .flat_map(|&s| [key(s, false), key(s, true)])
+        .collect();
+    send(&inputs);
+}
+
+/// Клик мышью в окно: фокус уходит в него, слово и отмена в программе сбрасываются.
+fn click(raw: isize) {
+    let mut r = RECT::default();
+    unsafe {
+        GetWindowRect(hwnd(raw), &mut r).expect("прямоугольник окна");
+        SetCursorPos(r.right - 12, (r.top + r.bottom) / 2).expect("указатель");
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    send(&[mouse(MOUSEEVENTF_LEFTDOWN)]);
+    std::thread::sleep(Duration::from_millis(30));
+    send(&[mouse(MOUSEEVENTF_LEFTUP)]);
+    wait_for("окно в фокусе", || unsafe {
+        GetForegroundWindow() == hwnd(raw)
+    });
+    std::thread::sleep(Duration::from_millis(100));
+}
+
+/// Программа узнаёт о поле не мгновенно: чтение поля идёт в фоне, а пока поле неизвестно,
+/// исправления нет (ADR-013). Первое обращение к UI Automation после запуска бывает долгим.
+fn field_ready(service: &TypingService) {
+    wait_for("программа знает поле в фокусе", || service.field_known());
+}
+
+/// Очистить поле и начать в нём с заданной раскладкой. Раскладка меняется, пока фокус в соседнем
+/// окне: смену раскладки в самом поле программа приняла бы за ручной выбор человека и перестала
+/// бы исправлять в нём (ADR-009).
+fn fresh(service: &TypingService, target: isize, other: isize, hkl: u32) {
+    click(other);
+    set_layout(target, hkl);
+    unsafe { SetWindowTextW(hwnd(target), w!("")).expect("очистка поля") };
+    click(target);
+    field_ready(service);
+}
+
+fn settled(raw: isize, want: &str) {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(3) {
+        if text(raw) == want {
+            // Текст не должен меняться и после: ждём хвост возможного повтора.
+            std::thread::sleep(Duration::from_millis(300));
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(text(raw), want);
+}
+
+/// При провале проверки печатает журнал диагностики: в нём причина каждого решения (без текста).
+struct JournalOnPanic(std::path::PathBuf);
+
+impl Drop for JournalOnPanic {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            let journal = std::fs::read_to_string(&self.0).unwrap_or_default();
+            println!("журнал диагностики к моменту провала:\n{journal}");
+        }
+    }
+}
+
+#[test]
+fn typing_is_fixed_undone_and_guarded_on_real_windows() {
+    // Русская раскладка на чистой системе не установлена: загружаем на время сеанса.
+    unsafe {
+        LoadKeyboardLayoutW(w!("00000419"), ACTIVATE_KEYBOARD_LAYOUT_FLAGS(0))
+            .expect("русская раскладка");
+        LoadKeyboardLayoutW(w!("00000409"), ACTIVATE_KEYBOARD_LAYOUT_FLAGS(0))
+            .expect("английская раскладка");
+    }
+    let installed = keyboards::installed();
+    let id = |lang: &str| -> LayoutId {
+        installed
+            .iter()
+            .find(|l| l.lang == lang)
+            .unwrap_or_else(|| panic!("нет клавиатуры {lang}: {installed:?}"))
+            .id
+            .clone()
+    };
+    let cfg = EngineConfig::new(Config::new(vec![id("en"), id("ru")]));
+    let (plain, secret) = spawn_windows();
+    set_layout(plain, EN);
+    click(plain);
+
+    hook::accept_injected_for_test(true);
+    let log = std::env::temp_dir().join(format!("ls-typing-test-{}.log", std::process::id()));
+    let _ = std::fs::remove_file(&log);
+    let _journal = JournalOnPanic(log.clone());
+    let service = TypingService::start(
+        Arc::new(ls_langdata::builtin_classifier()),
+        cfg,
+        Some(log.clone()),
+    )
+    .expect("служба исправления");
+    fresh(&service, plain, secret, EN);
+
+    // FR-01, FR-02: слово в неверной раскладке исправлено по пробелу, раскладка переключена.
+    type_keys(&PRIVET);
+    assert_eq!(text(plain), "ghbdtn");
+    type_keys(&[SPACE]);
+    settled(plain, "привет ");
+    assert_eq!(layout_of(plain), RU, "раскладка после исправления");
+
+    // FR-02, FR-05: следующее слово набирается уже в новой раскладке и не трогается.
+    type_keys(&MIR);
+    type_keys(&[SPACE]);
+    settled(plain, "привет мир ");
+
+    // FR-01 в обратную сторону: «руддщ» → «hello».
+    type_keys(&HELLO);
+    assert_eq!(text(plain), "привет мир руддщ");
+    type_keys(&[SPACE]);
+    settled(plain, "привет мир hello ");
+    assert_eq!(layout_of(plain), EN);
+
+    // FR-12: Backspace сразу после исправления возвращает исходный текст и раскладку. Разделитель
+    // остаётся на месте, как в сценарии симулятора `fr12_backspace_right_after_correction_undoes_it`.
+    type_keys(&[BACKSPACE]);
+    settled(plain, "привет мир руддщ ");
+    assert_eq!(layout_of(plain), RU, "раскладка после отмены");
+
+    // FR-13: после клика мышью отмены нет, Backspace стирает один знак.
+    fresh(&service, plain, secret, EN);
+    type_keys(&PRIVET);
+    type_keys(&[SPACE]);
+    settled(plain, "привет ");
+    click(plain);
+    type_keys(&[BACKSPACE]);
+    settled(plain, "привет");
+
+    // FR-09: клавиши, нажатые во время исправления, не теряются и идут после слова.
+    fresh(&service, plain, secret, EN);
+    type_keys(&PRIVET);
+    let mut tail = vec![SPACE];
+    tail.extend(MIR);
+    tail.push(SPACE);
+    burst(&tail);
+    settled(plain, "привет мир ");
+
+    // FR-08: в поле пароля программа не вмешивается.
+    set_layout(plain, EN);
+    unsafe { SetWindowTextW(hwnd(secret), w!("")).unwrap() };
+    click(secret);
+    field_ready(&service);
+    type_keys(&PRIVET);
+    type_keys(&[SPACE]);
+    settled(secret, "ghbdtn ");
+    assert_eq!(layout_of(secret), EN, "раскладка в поле пароля");
+
+    // Набор быстрее человека: либо исправлено, либо не тронуто, но никогда не испорчено.
+    fresh(&service, plain, secret, EN);
+    let mut word = PRIVET.to_vec();
+    word.push(SPACE);
+    burst(&word);
+    std::thread::sleep(Duration::from_millis(800));
+    let got = text(plain);
+    assert!(
+        got == "привет " || got == "ghbdtn ",
+        "пакетный набор испорчен: {got:?}"
+    );
+    println!("пакетный набор без пауз: {got:?}");
+
+    // NFR-07: Windows молча сняла перехват. Сторож замечает потерю по вводу, которого перехват
+    // не видел, и ставит перехват заново; что это произошло, подтверждает журнал ниже.
+    service.drop_hooks_for_test();
+    std::thread::sleep(Duration::from_millis(1200));
+    type_keys(&[SPACE, SPACE]);
+    std::thread::sleep(Duration::from_millis(1500));
+    fresh(&service, plain, secret, EN);
+    type_keys(&PRIVET);
+    type_keys(&[SPACE]);
+    settled(plain, "привет ");
+
+    let stats = service.stats();
+    println!(
+        "перехват: вызовов {}, максимум {} мкс, дольше 1 мс: {}, срабатываний предохранителя: {}",
+        stats.hook_calls, stats.hook_max_us, stats.hook_over_1ms, stats.hold_trips
+    );
+    assert_eq!(stats.hold_trips, 0, "предохранитель задержки сработал");
+    assert_eq!(stats.overflows, 0, "очередь перехвата переполнялась");
+    drop(service);
+
+    // NFR-06, ADR-016: в журнале диагностики нет набранного текста.
+    let journal = std::fs::read_to_string(&log).expect("журнал диагностики");
+    println!("{journal}");
+    for marker in ["ghbdtn", "привет", "hello", "руддщ", "мир"] {
+        assert!(!journal.contains(marker), "в журнале текст: {marker}");
+    }
+    assert!(
+        journal.contains("\"ev\":\"fix\""),
+        "в журнале нет исправлений"
+    );
+    assert!(
+        journal.contains("\"hook_reinstalls\":1,"),
+        "перехват должен быть переустановлен ровно один раз: после снятия"
+    );
+    let _ = std::fs::remove_file(&log);
+}

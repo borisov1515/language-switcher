@@ -1,0 +1,10 @@
+﻿{"event":"start","method":"postfocus","layouts":"04090409:en 04190419:ru 04220422:uk"}
+{"event":"skip","exe":"msedge.exe","reason":"password","typed_len":6,"selection_len":-1,"source":"password","guard_us":10173,"queued_keys":0}
+{"event":"guard","exe":"msedge.exe","selection_len":0,"source":"text_pattern","guard_us":3820,"pre_delete":false}
+{"event":"fix","exe":"msedge.exe","focus_class":"Chrome_WidgetWin_1","typed":"ghbdtn","fixed":"привет","from":"04090409","to":"04190419","inputs_sent":26,"send_us":62074,"switch_method":"postfocus","switch_ok":true,"switch_ms":5,"queued_keys":0,"total_ms":62,"mode":"scan","pace_ms":3}
+{"event":"skip","exe":"msedge.exe","reason":"password","typed_len":6,"selection_len":-1,"source":"password","guard_us":3165,"queued_keys":0}
+{"event":"guard","exe":"msedge.exe","selection_len":0,"source":"text_pattern","guard_us":3755,"pre_delete":false}
+{"event":"fix","exe":"msedge.exe","focus_class":"Chrome_WidgetWin_1","typed":"ghbdtn","fixed":"привет","from":"04090409","to":"04190419","inputs_sent":26,"send_us":61267,"switch_method":"postfocus","switch_ok":true,"switch_ms":5,"queued_keys":0,"total_ms":61,"mode":"scan","pace_ms":3}
+{"event":"skip","exe":"msedge.exe","reason":"password","typed_len":6,"selection_len":-1,"source":"password","guard_us":3120,"queued_keys":0}
+{"event":"guard","exe":"msedge.exe","selection_len":0,"source":"text_pattern","guard_us":3627,"pre_delete":false}
+{"event":"fix","exe":"msedge.exe","focus_class":"Chrome_WidgetWin_1","typed":"ghbdtn","fixed":"привет","from":"04090409","to":"04190419","inputs_sent":26,"send_us":62067,"switch_method":"postfocus","switch_ok":true,"switch_ms":5,"queued_keys":0,"total_ms":62,"mode":"scan","pace_ms":3}

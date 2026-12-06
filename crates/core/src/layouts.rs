@@ -16,6 +16,8 @@ pub mod scan {
     pub const ALT: u16 = 0x38;
     pub const SPACE: u16 = 0x39;
     pub const CAPS: u16 = 0x3A;
+    /// Delete (расширенная клавиша).
+    pub const DELETE: u16 = 0x53;
     pub const LWIN: u16 = 0x5B;
     pub const RWIN: u16 = 0x5C;
 }

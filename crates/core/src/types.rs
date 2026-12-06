@@ -46,6 +46,12 @@ pub enum InputEvent {
     FocusChanged {
         at: Millis,
     },
+    /// Человек сам перешёл в другое поле того же окна, а платформа узнала об этом с опозданием:
+    /// набранное после перехода относится уже к новому полю. Слово не сбрасывается, ручной выбор
+    /// раскладки (ADR-009) перестаёт действовать, как при любой смене фокуса.
+    FieldEntered {
+        at: Millis,
+    },
     LayoutChanged {
         layout: LayoutId,
         by_us: bool,
@@ -71,6 +77,7 @@ impl InputEvent {
             | InputEvent::KeyUp { at, .. }
             | InputEvent::Mouse { at }
             | InputEvent::FocusChanged { at }
+            | InputEvent::FieldEntered { at }
             | InputEvent::LayoutChanged { at, .. }
             | InputEvent::RetypeDone { at, .. } => *at,
         }

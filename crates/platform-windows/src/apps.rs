@@ -44,6 +44,12 @@ fn exe_of(pid: u32) -> Option<String> {
     }
 }
 
+/// Имя программы по номеру процесса: имя файла без пути и «.exe», строчными — так его
+/// сравнивает ядро (`FieldInfo.app`).
+pub fn name_of(pid: u32) -> Option<String> {
+    exe_of(pid).and_then(|path| ls_settings::apps::normalize_app(&path).ok())
+}
+
 /// Имена программ с видимыми окнами в порядке алфавита, без повторов.
 pub fn running() -> Vec<String> {
     let mut pids: Vec<u32> = Vec::new();

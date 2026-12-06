@@ -1,0 +1,10 @@
+﻿{"event":"start","method":"postfocus","layouts":"04090409:en 04190419:ru 04220422:uk"}
+{"event":"guard","exe":"chrome.exe","selection_len":18,"source":"text_pattern","guard_us":12892,"pre_delete":false}
+{"event":"fix","exe":"chrome.exe","focus_class":"Chrome_WidgetWin_1","typed":"ghbdtn","fixed":"привет","from":"04090409","to":"04190419","inputs_sent":30,"send_us":81730,"switch_method":"postfocus","switch_ok":true,"switch_ms":5,"queued_keys":0,"total_ms":81,"mode":"scan","pace_ms":3}
+{"event":"undo","exe":"chrome.exe","restored":"ghbdtn","removed":"привет","inputs_sent":28,"switch_ok":true,"switch_ms":5,"queued_keys":0,"total_ms":62}
+{"event":"guard","exe":"chrome.exe","selection_len":18,"source":"text_pattern","guard_us":4056,"pre_delete":false}
+{"event":"fix","exe":"chrome.exe","focus_class":"Chrome_WidgetWin_1","typed":"ghbdtn","fixed":"привет","from":"04090409","to":"04190419","inputs_sent":30,"send_us":72656,"switch_method":"postfocus","switch_ok":true,"switch_ms":5,"queued_keys":0,"total_ms":72,"mode":"scan","pace_ms":3}
+{"event":"undo","exe":"chrome.exe","restored":"ghbdtn","removed":"привет","inputs_sent":28,"switch_ok":true,"switch_ms":5,"queued_keys":0,"total_ms":62}
+{"event":"guard","exe":"chrome.exe","selection_len":18,"source":"text_pattern","guard_us":3994,"pre_delete":false}
+{"event":"fix","exe":"chrome.exe","focus_class":"Chrome_WidgetWin_1","typed":"ghbdtn","fixed":"привет","from":"04090409","to":"04190419","inputs_sent":30,"send_us":71820,"switch_method":"postfocus","switch_ok":true,"switch_ms":5,"queued_keys":0,"total_ms":71,"mode":"scan","pace_ms":3}
+{"event":"undo","exe":"chrome.exe","restored":"ghbdtn","removed":"привет","inputs_sent":28,"switch_ok":true,"switch_ms":5,"queued_keys":0,"total_ms":59}

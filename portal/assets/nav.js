@@ -6,6 +6,7 @@ const PAGES=[
  ["decisions.html","Решения (ADR)"],
  ["context-research.html","Исследование: язык чата"],
  ["testing.html","Тестирование"],
+ ["spikes.html","Результаты опытов"],
  ["plan.html","План работ"],
  ["team.html","Агенты и модели"],
  ["lessons.html","Уроки прошлой попытки"],

@@ -82,6 +82,9 @@ impl Sim {
             return;
         }
         let at = self.tick(60);
+        // Перехват в Windows задерживает клавишу по списку `armed`, не спрашивая ядро (ADR-033):
+        // список обязан совпадать с тем, что ядро решит на самом деле.
+        let expected = self.ctl.armed(at, self.field.as_ref()).contains(pos, mods);
         let act = self.ctl.handle(
             InputEvent::KeyDown {
                 pos,
@@ -90,6 +93,12 @@ impl Sim {
                 injected_by_us: false,
             },
             self.field.as_ref(),
+        );
+        assert_eq!(
+            act.is_some(),
+            expected,
+            "список armed разошёлся с решением ядра (клавиша {:#04x})",
+            pos.scan
         );
         match act {
             Some(a) => {
@@ -275,6 +284,15 @@ impl Sim {
         self.press(key(scan::BACKSPACE), Modifiers::default());
     }
 
+    /// Горячая клавиша «Отменить исправление»: сама клавиша в поле не попадает.
+    pub fn hotkey_undo(&mut self) {
+        let at = self.tick(60);
+        if let Some(a) = self.ctl.undo_now(at) {
+            self.apply(&a);
+            self.actions.push(a);
+        }
+    }
+
     pub fn click(&mut self) {
         let at = self.tick(300);
         self.ctl
@@ -290,6 +308,13 @@ impl Sim {
         });
         self.ctl
             .handle(InputEvent::FocusChanged { at }, self.field.as_ref());
+    }
+
+    /// Платформа с опозданием узнала, что человек перешёл в другое поле того же окна.
+    pub fn field_entered(&mut self) {
+        let at = self.tick(10);
+        self.ctl
+            .handle(InputEvent::FieldEntered { at }, self.field.as_ref());
     }
 
     /// Человек сам переключил раскладку.

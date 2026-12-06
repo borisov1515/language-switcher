@@ -142,7 +142,7 @@ mod tests {
         let border = px(17, 0);
         assert_eq!(border.3, 255);
         assert!(border.0 > 60, "край — рамка светлее заливки: {border:?}");
-        for chunk in img.chunks_exact(4) {
+        for chunk in img.as_chunks::<4>().0 {
             assert!(chunk[0] <= chunk[3] && chunk[1] <= chunk[3] && chunk[2] <= chunk[3]);
         }
     }
