@@ -1,7 +1,8 @@
 //! Исправление набора без окна настроек, трея и плашки: для проверок в тестовой ВМ и в CI.
 //!
 //!   ls-agent [--diag-log <файл>] [--drop-hooks-after <сек>] [--pace <мс>] [--accept-injected]
-//!            [--before-switch <мс>] [--after-switch <мс>] [--no-strict-apps]
+//!            [--before-switch <мс>] [--after-switch <мс>] [--sync <мс>] [--sync-split]
+//!            [--no-strict-apps]
 //!
 //! Включены все установленные раскладки, для языка которых есть словарь (EN, RU, UA), в порядке
 //! EN, RU, UA. `--drop-hooks-after` снимает перехват, как это молча делает Windows: так
@@ -41,6 +42,12 @@ fn main() {
     if let Some(ms) = value("--before-switch").and_then(|p| p.parse().ok()) {
         cfg.before_switch_ms = ms;
     }
+    // Ждать окно после каждого нажатия при перенаборе (не дольше стольких мс); с `--sync-split`
+    // Shift подаётся отдельно от клавиши.
+    if let Some(ms) = value("--sync").and_then(|p| p.parse().ok()) {
+        cfg.sync_ms = ms;
+    }
+    cfg.sync_split = args.iter().any(|a| a == "--sync-split");
     if args.iter().any(|a| a == "--no-strict-apps") {
         cfg.core.strict_apps.clear();
     }
