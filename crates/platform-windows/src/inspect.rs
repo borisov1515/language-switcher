@@ -1,7 +1,8 @@
 //! Чтение сведений о поле с фокусом через UI Automation (ADR-013, ADR-027): пароль, выделение,
-//! номер элемента (чтобы заметить смену поля внутри окна). Отдельный поток: чужое окно может не отвечать, и тогда поток бросается, а
-//! вместо него создаётся новый (ADR-003). Текст поля отсюда никуда не передаётся: считается
-//! только длина выделения.
+//! номер элемента (чтобы заметить смену поля внутри окна), тип и признаки элемента (чтобы
+//! отличить поле от подсказки, ADR-033). Отдельный поток: чужое окно может не отвечать, и тогда
+//! поток бросается, а вместо него создаётся новый (ADR-003). Текст поля отсюда никуда не
+//! передаётся: считается только длина выделения.
 
 use crate::engine::{Guard, Probe};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -12,7 +13,8 @@ use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
 };
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern, UIA_TextPatternId,
+    CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern,
+    IUIAutomationValuePattern, UIA_TextPatternId, UIA_ValuePatternId,
 };
 
 /// Поток считается зависшим, если один запрос выполняется дольше.
@@ -31,8 +33,6 @@ const KNOWN_ELEMENTS: usize = 8;
 enum Request {
     Probe(u64),
     Guard(Sender<Guard>),
-    /// Только номер элемента с фокусом (`Probe::element`).
-    Element(Sender<u32>),
 }
 
 type OnProbe = Arc<dyn Fn(u64, Probe) + Send + Sync>;
@@ -129,6 +129,31 @@ fn control_type(el: &IUIAutomationElement) -> u32 {
     unsafe { el.CurrentControlType().map_or(0, |t| t.0 as u32) }
 }
 
+/// Признаки элемента (`Probe::traits`): есть ли у него значение и текст, можно ли значение
+/// менять. Само значение и текст не читаются.
+fn element_traits(el: &IUIAutomationElement) -> u32 {
+    unsafe {
+        let mut traits = 0;
+        if let Ok(value) = el.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) {
+            traits |= Probe::VALUE;
+            // Не удалось узнать, можно ли менять: считаем, что нельзя.
+            if value.CurrentIsReadOnly().map_or(true, |b| b.as_bool()) {
+                traits |= Probe::READ_ONLY;
+            }
+        }
+        if el
+            .GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+            .is_ok()
+        {
+            traits |= Probe::TEXT;
+        }
+        if el.CurrentIsKeyboardFocusable().is_ok_and(|b| b.as_bool()) {
+            traits |= Probe::FOCUSABLE;
+        }
+        traits
+    }
+}
+
 fn is_password(el: &IUIAutomationElement) -> Option<bool> {
     unsafe { el.CurrentIsPassword().ok().map(|b| b.as_bool()) }
 }
@@ -209,12 +234,14 @@ fn worker(
                     None => 0,
                 };
                 let kind = el.as_ref().map_or(0, control_type);
+                let traits = el.as_ref().map_or(0, element_traits);
                 on_probe(
                     token,
                     Probe {
                         password,
                         element,
                         kind,
+                        traits,
                     },
                 );
             }
@@ -230,14 +257,6 @@ fn worker(
                     password,
                     selection,
                 });
-            }
-            Request::Element(reply) => {
-                let el = uia.as_ref().and_then(focused);
-                let element = match &uia {
-                    Some(uia) => known.id(uia, el.as_ref()),
-                    None => 0,
-                };
-                let _ = reply.send(element);
             }
         }
         busy_since.store(0, Ordering::SeqCst);
@@ -310,16 +329,6 @@ impl Inspector {
         let (tx, rx) = channel();
         if self.tx.send(Request::Guard(tx)).is_err() {
             return Guard::default();
-        }
-        rx.recv_timeout(timeout).unwrap_or_default()
-    }
-
-    /// Номер элемента, который сейчас в фокусе; 0 — прочитать не удалось или не успели.
-    pub fn element(&mut self, timeout: Duration) -> u32 {
-        self.replace_if_stuck();
-        let (tx, rx) = channel();
-        if self.tx.send(Request::Element(tx)).is_err() {
-            return 0;
         }
         rx.recv_timeout(timeout).unwrap_or_default()
     }

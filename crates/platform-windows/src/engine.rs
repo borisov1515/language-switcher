@@ -72,8 +72,34 @@ pub struct Probe {
     /// Номер элемента с фокусом: у одного и того же элемента он один и тот же, пока поток
     /// чтения его помнит. 0 — элемент прочитать не удалось.
     pub element: u32,
-    /// Тип элемента по UI Automation (число, для журнала); 0 — неизвестен.
+    /// Тип элемента по UI Automation (число); 0 — неизвестен.
     pub kind: u32,
+    /// Признаки элемента: биты `Probe::VALUE`, `READ_ONLY`, `TEXT`, `FOCUSABLE`.
+    pub traits: u32,
+}
+
+impl Probe {
+    /// У элемента есть значение (образец Value).
+    pub const VALUE: u32 = 1;
+    /// Значение нельзя менять.
+    pub const READ_ONLY: u32 = 2;
+    /// Элемент отдаёт текст (образец Text).
+    pub const TEXT: u32 = 4;
+    /// Элемент может принять фокус клавиатуры.
+    pub const FOCUSABLE: u32 = 8;
+
+    /// В элемент набирают текст: поле ввода, список с полем ввода, документ или любой элемент
+    /// с изменяемым значением (так браузеры показывают редактируемую часть страницы). Всё
+    /// остальное, получив фокус посреди слова, полем не считается: это подсказка, меню или
+    /// строка списка, а набор идёт в прежнее поле.
+    pub fn takes_text(&self) -> bool {
+        const COMBO_BOX: u32 = 50003;
+        const EDIT: u32 = 50004;
+        const DOCUMENT: u32 = 50030;
+        self.password == Some(true)
+            || matches!(self.kind, COMBO_BOX | EDIT | DOCUMENT)
+            || self.traits & (Self::VALUE | Self::READ_ONLY) == Self::VALUE
+    }
 }
 
 /// Сочетание клавиш, занятое горячей клавишей программы.
@@ -103,10 +129,11 @@ pub struct DiagEvent {
     pub what: &'static str,
     pub reason: Option<Reason>,
     /// Длина слова в клавишах. В записях `focus` о другом элементе того же окна (`moved`,
-    /// `returned`, `element`) — тип элемента по UI Automation.
+    /// `popup`, `returned`, `element`) — тип элемента по UI Automation.
     pub keys: usize,
     pub app: String,
-    /// Длительность перенабора, мс; в записях `probe` и `focus` — сколько ждали.
+    /// Длительность перенабора, мс; в записях `probe` и `focus` — сколько ждали, а в записях
+    /// `moved` и `popup` — признаки элемента (`Probe::traits`).
     pub ms: u64,
     pub ok: bool,
     pub note: &'static str,
@@ -138,11 +165,6 @@ pub trait Os {
     fn pause(&mut self, ms: u32);
     /// Прочитать пароль и выделение в поле с фокусом; ждать не дольше 30 мс.
     fn guard(&mut self, focus: &Focus) -> Guard;
-    /// Номер элемента, который сейчас в фокусе (`Probe::element`); ждать не дольше 30 мс.
-    /// 0 — прочитать не удалось.
-    fn focused_element(&mut self, _focus: &Focus) -> u32 {
-        0
-    }
     /// Прочитать сведения о поле в другом потоке; ответ придёт в `Engine::on_probe` с тем же
     /// номером.
     fn inspect(&mut self, focus: &Focus, token: u64);
@@ -211,18 +233,13 @@ const PROBE_RETRY_MS: Millis = 500;
 /// Сколько мс после перенабора задержанные клавиши человека подаются с осторожностью
 /// (`EngineConfig::replay_pace_ms`).
 const REPLAY_CARE_MS: Millis = 500;
-/// Сколько мс фокус должен пробыть на другом элементе того же окна, чтобы слово было сброшено.
-/// Программы на Chromium (VS Code) посреди слова на десятки мс объявляют элементом с фокусом
-/// строку своей подсказки и тут же возвращают его в редактор: это не смена поля.
+/// Сколько мс фокус должен пробыть на другом поле того же окна, чтобы слово было сброшено:
+/// страница может на десятки мс перевести фокус в другое поле и тут же вернуть его.
 const ELEMENT_SETTLE_MS: Millis = 200;
 /// Сколько мс после щелчка или клавиши перехода (Tab, Enter, стрелки, сочетания) смена элемента
 /// считается её следствием. Браузеры сообщают о новом поле с опозданием, когда первые буквы
 /// в нём уже набраны: эти буквы относятся к новому полю, и сбрасывать их нельзя.
 const NAV_LAG_MS: Millis = 1_000;
-/// Разделитель пришёл, пока фокус числится на другом элементе: до конца срока
-/// `ELEMENT_SETTLE_MS` спрашиваем, не вернулся ли он, с такой паузой между вопросами. VS Code
-/// держит фокус на строке подсказки 46–125 мс (прогоны в ВМ), а новость о возврате опаздывает.
-const MOVED_RECHECK_PAUSE_MS: u32 = 20;
 
 /// Клавиша, которой человек переходит в другое поле или отдаёт команду, а не набирает текст.
 fn is_navigation(ev: &RawEvent) -> bool {
@@ -248,6 +265,8 @@ pub struct Engine<O: Os, C: LayoutCatalog> {
     layout_ok: bool,
     /// Элемент, к которому относятся поле и набранное слово (номер из `Probe`).
     element: u32,
+    /// В этот элемент набирают текст (`Probe::takes_text`).
+    text: bool,
     /// С какого момента фокус замечен на другом элементе того же окна. Пока это не решилось
     /// (вернулся или остался), исправления не делаются.
     moved: Option<Millis>,
@@ -288,6 +307,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             field: None,
             layout_ok: false,
             element: 0,
+            text: false,
             moved: None,
             nav_at: None,
             also: 0,
@@ -357,9 +377,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
 
     /// Опубликовать для перехвата список клавиш, которые сейчас запустят действие.
     fn rearm(&mut self) {
-        // Пока фокус числится на другом элементе, клавиши взводятся по прежнему полю: разделитель
-        // будет задержан, и решение примется после проверки, вернулся ли фокус (`settle_moved`).
-        let field = if self.layout_ok {
+        let field = if self.layout_ok && self.moved.is_none() {
             self.field.as_ref()
         } else {
             None
@@ -373,6 +391,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         self.focus = focus;
         self.field = None;
         self.element = 0;
+        self.text = false;
         self.moved = None;
         self.also = 0;
         self.entered = None;
@@ -453,6 +472,21 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         let Some(f) = self.focus else {
             return;
         };
+        if self.field.is_some()
+            && self.text
+            && probe.element != self.element
+            && probe.kind != 0
+            && !probe.takes_text()
+        {
+            // Фокус в окне, где есть поле, объявлен на элементе, в который текст не набирают:
+            // подсказка, меню, строка списка. VS Code посреди каждого второго слова на
+            // 50–150 мс называет так строку своей подсказки, а набор идёт в редактор. Поле и
+            // слово остаются прежними; ждать возврата фокуса нельзя: пока разделитель задержан,
+            // VS Code фокус не возвращает (четвёртый прогон в ВМ).
+            let traits = u64::from(probe.traits);
+            self.note("focus", "popup", probe.kind as usize, traits, true);
+            return;
+        }
         if self.field.is_some() && probe.element != self.element {
             let word = self.ctl.buffer_len() > 0;
             let by_hand = self
@@ -480,7 +514,8 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
                 // Если слова нет, терять нечего: смена действует сразу.
                 let since = *self.moved.get_or_insert(at);
                 if word && at.saturating_sub(since) < ELEMENT_SETTLE_MS {
-                    self.note("focus", "moved", probe.kind as usize, 0, true);
+                    let traits = u64::from(probe.traits);
+                    self.note("focus", "moved", probe.kind as usize, traits, true);
                     self.gate.set_field_known(false);
                     self.rearm();
                     return;
@@ -510,6 +545,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             );
         }
         self.element = probe.element;
+        self.text = probe.takes_text();
         self.gate.set_field_known(probe.password.is_some());
         self.field = probe.password.map(|is_password| FieldInfo {
             app: self.app.name.clone(),
@@ -592,9 +628,6 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             }
         }
         self.confirm_entered(at);
-        if ev.held && self.moved.is_some() {
-            self.settle_moved();
-        }
         let fresh = self.ctl.buffer_len() == 0;
         let act = self.feed(InputEvent::KeyDown {
             pos: ev.pos(),
@@ -629,31 +662,6 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         } else if fresh {
             // Началось новое слово: оно относится только к элементу, который сейчас в фокусе.
             self.also = 0;
-        }
-    }
-
-    /// Задержанная клавиша пришла, пока фокус числится на другом элементе того же окна.
-    /// Спрашиваем напрямую, не вернулся ли фокус, пока не выйдет срок `ELEMENT_SETTLE_MS`:
-    /// новость о возврате опаздывает, а без неё слово осталось бы неисправленным.
-    fn settle_moved(&mut self) {
-        let (Some(f), Some(since)) = (self.focus, self.moved) else {
-            return;
-        };
-        loop {
-            let element = self.os.focused_element(&f);
-            self.gate.beat(self.tick32());
-            let waited = self.os.now().saturating_sub(since);
-            if element != 0 && element == self.element {
-                self.moved = None;
-                self.gate.set_field_known(self.field.is_some());
-                self.note("focus", "returned", 0, waited, true);
-                return;
-            }
-            if waited >= ELEMENT_SETTLE_MS {
-                // Фокус остался на другом элементе: поле неизвестно, разделитель уйдёт как есть.
-                return;
-            }
-            self.os.pause(MOVED_RECHECK_PAUSE_MS);
         }
     }
 

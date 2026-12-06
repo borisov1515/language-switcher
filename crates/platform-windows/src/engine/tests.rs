@@ -23,10 +23,9 @@ struct World {
     password: Option<bool>,
     /// Номер элемента с фокусом, который вернёт чтение поля.
     element: u32,
-    /// С этого момента в фокусе окажется этот элемент (новость об этом не приходит).
-    element_later: Option<(Millis, u32)>,
-    /// Сколько раз контроллер спросил элемент с фокусом напрямую.
-    element_asks: usize,
+    /// Тип этого элемента по UI Automation и его признаки (`Probe::traits`).
+    kind: u32,
+    traits: u32,
     selection_readable: bool,
     switch_ok: bool,
     taps: usize,
@@ -236,17 +235,6 @@ impl Os for FakeOs {
             selection: w.selection_readable.then(|| w.tail.chars().count()),
         }
     }
-    fn focused_element(&mut self, _: &Focus) -> u32 {
-        let mut w = self.0.borrow_mut();
-        w.element_asks += 1;
-        if let Some((at, element)) = w.element_later {
-            if w.now >= at {
-                w.element = element;
-                w.element_later = None;
-            }
-        }
-        w.element
-    }
     fn inspect(&mut self, _: &Focus, token: u64) {
         self.0.borrow_mut().probes.push(token);
     }
@@ -269,6 +257,10 @@ struct Rig {
     w: Rc<RefCell<World>>,
     e: Engine<FakeOs, BuiltinLayouts>,
 }
+
+/// Типы элементов по UI Automation: поле ввода и группа (так VS Code называет строку подсказки).
+const EDIT: u32 = 50004;
+const GROUP: u32 = 50026;
 
 const NOTEPAD: Focus = Focus {
     top: 100,
@@ -298,8 +290,8 @@ impl Rig {
             },
             password: Some(false),
             element: 1,
-            element_later: None,
-            element_asks: 0,
+            kind: EDIT,
+            traits: 0,
             selection_readable: true,
             switch_ok: true,
             taps: 0,
@@ -331,19 +323,18 @@ impl Rig {
 
     /// Поток чтения поля ответил на все запросы.
     fn answer_probes(&mut self) {
-        let (tokens, password, element) = {
+        let (tokens, probe) = {
             let mut w = self.w.borrow_mut();
-            (std::mem::take(&mut w.probes), w.password, w.element)
+            let probe = Probe {
+                password: w.password,
+                element: w.element,
+                kind: w.kind,
+                traits: w.traits,
+            };
+            (std::mem::take(&mut w.probes), probe)
         };
         for t in tokens {
-            self.e.on_probe(
-                t,
-                Probe {
-                    password,
-                    element,
-                    kind: 50004,
-                },
-            );
+            self.e.on_probe(t, probe);
         }
     }
 
@@ -952,7 +943,7 @@ fn same_element_reported_again_keeps_the_word() {
 
 #[test]
 fn focus_that_returns_to_the_element_keeps_the_word() {
-    // VS Code: посреди слова элементом с фокусом на десятки мс становится строка подсказки.
+    // Страница посреди слова на десятки мс переводит фокус в другое поле и возвращает его.
     let mut r = Rig::new("en");
     r.type_as("ghb", "en");
     r.w.borrow_mut().element = 2;
@@ -980,57 +971,110 @@ fn nothing_is_fixed_while_focus_is_on_another_element() {
     assert!(r.notes("fix").is_empty());
 }
 
+/// Фокус объявлен на элементе, в который текст не набирают (VS Code: строка подсказки).
+fn popup(r: &mut Rig, element: u32) {
+    {
+        let mut w = r.w.borrow_mut();
+        w.element = element;
+        w.kind = GROUP;
+    }
+    r.e.on_focus_hint();
+    r.answer_probes();
+}
+
+/// Фокус снова объявлен на поле ввода.
+fn editor(r: &mut Rig, element: u32) {
+    {
+        let mut w = r.w.borrow_mut();
+        w.element = element;
+        w.kind = EDIT;
+    }
+    r.e.on_focus_hint();
+    r.answer_probes();
+}
+
 #[test]
-fn separator_while_focus_is_away_is_fixed_when_focus_is_already_back() {
-    // VS Code: фокус на миг ушёл на строку подсказки и вернулся, а новость о возврате ещё в пути.
+fn popup_inside_the_field_does_not_stop_the_fix() {
+    // VS Code: посреди слова элементом с фокусом становится строка подсказки, и пока пробел
+    // задержан, фокус в редактор не возвращается. Набор при этом идёт в редактор.
     let mut r = Rig::new("en");
     r.type_as("ghbdtn", "en");
-    r.w.borrow_mut().element = 2;
+    popup(&mut r, 2);
+    assert_eq!(r.notes("focus"), ["popup"]);
+    let before = r.w.borrow().paused;
+    r.type_as(" ", "en");
+    assert_eq!(r.doc(), "привет ");
+    // Пробел не ждёт возврата фокуса: паузы только между нажатиями перенабора.
+    assert!(r.w.borrow().paused - before < 150);
+}
+
+#[test]
+fn popup_between_words_does_not_drop_the_next_word() {
+    // Подсказка появилась, когда слова нет, а в редактор фокус вернулся посреди следующего
+    // слова: поле всё это время одно и то же.
+    let mut r = Rig::new("en");
+    r.type_as("ghbdtn ", "en");
+    popup(&mut r, 2);
+    r.type_as("hel", "en");
+    editor(&mut r, 1);
+    popup(&mut r, 3);
+    r.w.borrow_mut().now += 300;
+    r.e.idle();
+    r.answer_probes();
+    r.type_as("lo ", "en");
+    // Раскладка после первого исправления русская: английское слово тоже исправлено.
+    assert_eq!(r.doc(), "привет hello ");
+    assert_eq!(r.notes("focus"), ["popup", "popup"]);
+}
+
+#[test]
+fn popup_keeps_the_undo_of_the_last_fix() {
+    let mut r = Rig::new("en");
+    r.type_as("ghbdtn ", "en");
+    assert_eq!(r.doc(), "привет ");
+    popup(&mut r, 2);
+    editor(&mut r, 1);
+    r.press(scan::BACKSPACE, false);
+    assert_eq!(r.doc(), "ghbdtn ");
+}
+
+#[test]
+fn group_with_an_editable_value_is_a_field() {
+    // Редактируемая часть страницы в браузере бывает «группой»: это поле, а не подсказка.
+    let mut r = Rig::new("en");
+    r.type_as("ghbdtn", "en");
+    {
+        let mut w = r.w.borrow_mut();
+        w.element = 2;
+        w.kind = GROUP;
+        w.traits = Probe::VALUE;
+    }
     r.e.on_focus_hint();
     r.answer_probes();
     assert_eq!(r.notes("focus"), ["moved"]);
-    r.w.borrow_mut().element = 1;
-    r.type_as(" ", "en");
-    assert_eq!(r.doc(), "привет ");
-    assert_eq!(r.notes("focus"), ["moved", "returned"]);
-    assert_eq!(r.w.borrow().element_asks, 1);
-}
-
-#[test]
-fn separator_while_focus_is_away_waits_a_little_for_it_to_return() {
-    let mut r = Rig::new("en");
-    r.type_as("ghbdtn", "en");
-    r.w.borrow_mut().element = 2;
-    r.e.on_focus_hint();
-    r.answer_probes();
-    // Фокус вернётся через 130 мс (VS Code в четвёртом прогоне: 78–141 мс).
-    let back = r.w.borrow().now + 130;
-    r.w.borrow_mut().element_later = Some((back, 1));
-    r.type_as(" ", "en");
-    assert_eq!(r.doc(), "привет ");
-    assert_eq!(r.notes("focus"), ["moved", "returned"]);
-}
-
-#[test]
-fn separator_while_focus_stays_away_is_passed_on_after_the_checks() {
-    let mut r = Rig::new("en");
-    r.type_as("ghbdtn", "en");
-    r.w.borrow_mut().element = 2;
-    r.e.on_focus_hint();
-    r.answer_probes();
-    let before = r.w.borrow().now;
     r.type_as(" ", "en");
     assert_eq!(r.doc(), "ghbdtn ");
-    assert!(r.w.borrow().element_asks > 3);
-    let held = r.w.borrow().now - before;
-    assert!((150..=300).contains(&held), "пробел задержан на {held} мс");
-    // Ответ о поле не читается: тоже не исправляем.
+    // Значение есть, но менять его нельзя: не поле.
     let mut r = Rig::new("en");
     r.type_as("ghbdtn", "en");
-    r.w.borrow_mut().element = 2;
+    r.w.borrow_mut().traits = Probe::VALUE | Probe::READ_ONLY;
+    popup(&mut r, 2);
+    assert_eq!(r.notes("focus"), ["popup"]);
+}
+
+#[test]
+fn password_field_is_never_taken_for_a_popup() {
+    let mut r = Rig::new("en");
+    r.type_as("ghbdtn", "en");
+    {
+        let mut w = r.w.borrow_mut();
+        w.element = 2;
+        w.kind = GROUP;
+        w.password = Some(true);
+    }
     r.e.on_focus_hint();
     r.answer_probes();
-    r.w.borrow_mut().element = 0;
+    assert_eq!(r.notes("focus"), ["moved"]);
     r.type_as(" ", "en");
     assert_eq!(r.doc(), "ghbdtn ");
 }
