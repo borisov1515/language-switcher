@@ -5,6 +5,7 @@
 //! Клавиши, нажатые человеком во время перенабора, задерживаются и доходят до ядра после него.
 
 pub mod eval;
+pub mod stream;
 
 pub use ls_core;
 use ls_core::classifier::Classifier;

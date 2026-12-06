@@ -127,6 +127,9 @@ scenarios! {
     ru_segodnya: "en", [T("сегодня ", "ru")] => "сегодня ", "ru";
     ru_net: "en", [T("нет ", "ru")] => "нет ", "ru";
     ru_two_letters_ne: "en", [T("не ", "ru")] => "не ", "ru";
+    ru_two_letters_po_alone_is_also_gj: "en", [T("по ", "ru")] => "gj ", "en";
+    ru_two_letters_po_capital: "en", [T("По ", "ru")] => "По ", "ru";
+    ru_two_letters_po_with_next_word: "en", [T("по идее ", "ru")] => "по идее ", "ru";
     ru_two_letters_zhe: "en", [T("же ", "ru")] => "же ", "ru";
     ru_hard_sign: "en", [T("объявление ", "ru")] => "объявление ", "ru";
     ru_zh_and_soft_sign: "en", [T("жизнь ", "ru")] => "жизнь ", "ru";

@@ -1,0 +1,151 @@
+# Chat-style messages in English: short words, casual phrasing.
+# Written for the project (project licence). One message per line, typed with EN keys;
+# the person never switches the layout.
+hi
+hi there
+hello
+hey
+hey, how are you
+ok
+ok, got it
+yes
+no
+no way
+oh no
+oh, I see
+so what
+so do I
+me too
+my name is Vova
+it is me
+it is ok
+is it ok
+is he in
+he is in
+we are in
+we do it
+do it
+go on
+go home
+I am at home
+I am in
+I am on it
+on my way
+at the office
+as I said
+as you wish
+by the way
+be right back
+if you can
+if so, call me
+or not
+up to you
+us too
+an hour ago
+of course
+to be honest
+in a minute
+it works
+it does not work
+what is up
+what do you think
+how are you
+where are you
+who is it
+why not
+thanks
+thank you
+thank you very much
+you are welcome
+no problem
+see you
+see you soon
+see you tomorrow
+good morning
+good night
+have a nice day
+happy birthday
+let me know
+let me check
+let me think
+I do not know
+I am not sure
+I think so
+I hope so
+I agree
+I am busy
+I am free now
+I am late
+I will call you back
+call me
+text me
+send me the file
+send me the link
+check your email
+open the door
+I am here
+are you there
+wait for me
+wait a minute
+give me a second
+can you help me
+can we talk
+do you have time
+what time is it
+it is too late
+not now
+not yet
+not today
+maybe later
+sounds good
+looks good
+well done
+good job
+nice work
+my bad
+never mind
+no worries
+take care
+good luck
+I love it
+I like it
+I do not like it
+that is true
+that is a joke
+are you serious
+I am tired
+I am sick
+get well soon
+it will be fine
+the meeting is at five
+we are at the gate
+he is on the phone
+she is on vacation
+they are in the loop
+this is urgent
+this is not urgent
+I will do it today
+I will do it tomorrow morning
+I forgot
+I remember
+you are right
+you are wrong
+please review my pull request
+there is a bug in the code
+we need a new release
+push the commit
+it is in the docs
+I am on a call
+I am offline
+is it online
+where is my password
+did you eat
+what is for dinner
+I am not hungry
+buy bread and milk
+what should I buy
+I bought everything
+the taxi is here
+I am stuck in traffic
+I will be there in an hour
+I am leaving now

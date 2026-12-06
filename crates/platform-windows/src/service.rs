@@ -6,7 +6,7 @@ use crate::engine::{Engine, EngineConfig, Probe};
 use crate::gate::{Gate, GateStats};
 use crate::hook::{self, HookThread};
 use crate::inspect::Inspector;
-use crate::os::WinOs;
+use crate::os::{SyncStats, WinOs};
 use crate::tables::WinCatalog;
 use crate::watch::FocusWatch;
 use ls_core::classifier::Classifier;
@@ -43,10 +43,29 @@ pub struct TypingService {
     _watch: Option<FocusWatch>,
 }
 
-fn stats_line(what: &str, s: &GateStats, reinstalls: u32, respawns: u32) -> String {
+/// `uia`: сколько длились пробное и первое обращение к UI Automation, мс (0 — ещё не было).
+/// `mod_settles`: сколько задержанных Shift и Ctrl подано после перенабора.
+/// `sync`: ожидания окна при перенаборе (опыт `EngineConfig::sync_ms`).
+fn stats_line(
+    what: &str,
+    s: &GateStats,
+    reinstalls: u32,
+    respawns: u32,
+    (uia_warmup_ms, uia_first_ms): (u64, u64),
+    mod_settles: u32,
+    sync: SyncStats,
+) -> String {
     format!(
-        "{{\"ev\":\"{what}\",\"hook_calls\":{},\"hook_max_us\":{},\"hook_over_1ms\":{},\"hold_trips\":{},\"overflows\":{},\"hook_reinstalls\":{reinstalls},\"inspector_respawns\":{respawns}}}",
-        s.hook_calls, s.hook_max_us, s.hook_over_1ms, s.hold_trips, s.overflows
+        "{{\"ev\":\"{what}\",\"hook_calls\":{},\"hook_max_us\":{},\"hook_over_1ms\":{},\"hold_trips\":{},\"overflows\":{},\"hook_reinstalls\":{reinstalls},\"inspector_respawns\":{respawns},\"uia_warmup_ms\":{uia_warmup_ms},\"uia_first_ms\":{uia_first_ms},\"mod_settles\":{mod_settles},\"sync_calls\":{},\"sync_total_ms\":{},\"sync_max_ms\":{},\"sync_timeouts\":{}}}",
+        s.hook_calls,
+        s.hook_max_us,
+        s.hook_over_1ms,
+        s.hold_trips,
+        s.overflows,
+        sync.calls,
+        sync.total_ms,
+        sync.max_ms,
+        sync.timeouts
     )
 }
 
@@ -102,6 +121,9 @@ fn run(
                         &gate.stats(),
                         engine.reinstalls,
                         engine.os().inspector_respawns(),
+                        engine.os().inspector_warm_times(),
+                        engine.os().mod_settles(),
+                        engine.os().sync_stats(),
                     );
                     engine.os_mut().log_raw(&line);
                     return;
@@ -125,6 +147,9 @@ fn run(
                 &gate.stats(),
                 engine.reinstalls,
                 engine.os().inspector_respawns(),
+                engine.os().inspector_warm_times(),
+                engine.os().mod_settles(),
+                engine.os().sync_stats(),
             );
             engine.os_mut().log_raw(&line);
         }

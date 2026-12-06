@@ -124,9 +124,25 @@ pub trait Os {
     fn switch_layout(&mut self, focus: &Focus, to: &LayoutId) -> bool;
     /// Нажать и отпустить клавишу; событие помечается как собственное.
     fn tap(&mut self, stroke: Stroke);
+    /// Подать Shift и Ctrl, которые человек нажал или отпустил во время перенабора: перехват их
+    /// задержал (`Gate::modifier`).
+    fn settle_mods(&mut self) {}
+    /// Дождаться, пока поток окна с фокусом вернётся к разбору сообщений; не дольше `limit_ms`.
+    /// Для опытов (`EngineConfig::sync_ms`).
+    fn sync(&mut self, _focus: &Focus, _limit_ms: u32) {}
+    /// То же, что `tap`, но модификаторы подаются отдельно от клавиши, и после каждой части
+    /// ожидается `sync`. Для опытов (`EngineConfig::sync_split`).
+    fn tap_split(&mut self, stroke: Stroke, _focus: &Focus, _limit_ms: u32) {
+        self.tap(stroke);
+    }
     fn pause(&mut self, ms: u32);
     /// Прочитать пароль и выделение в поле с фокусом; ждать не дольше 30 мс.
     fn guard(&mut self, focus: &Focus) -> Guard;
+    /// Номер элемента, который сейчас в фокусе (`Probe::element`); ждать не дольше 30 мс.
+    /// 0 — прочитать не удалось.
+    fn focused_element(&mut self, _focus: &Focus) -> u32 {
+        0
+    }
     /// Прочитать сведения о поле в другом потоке; ответ придёт в `Engine::on_probe` с тем же
     /// номером.
     fn inspect(&mut self, focus: &Focus, token: u64);
@@ -142,8 +158,32 @@ pub struct EngineConfig {
     pub core: Config,
     /// Горячие клавиши программы: их нажатия ядру не показываются.
     pub hotkeys: Vec<Chord>,
-    /// Пауза между нажатиями при перенаборе, мс (ADR-028).
+    /// Пауза между нажатиями при перенаборе, мс (ADR-028). Блокнот Windows 11 не успевает за
+    /// нажатиями с шагом 3 мс: теряет регистр, буквы и порядок знаков (третий прогон в ВМ,
+    /// 6 декабря); с шагом 10 мс потерь нет.
     pub pace_ms: u32,
+    /// Пауза после подтверждённой смены раскладки, перед повтором клавиш, мс. По умолчанию 0.
+    /// Параметр для опытов в тестовой ВМ.
+    pub after_switch_ms: u32,
+    /// Пауза после последнего стирания, перед запросом раскладки, мс. По умолчанию 0. Тоже для
+    /// опытов: запрос раскладки приходит в окно в обход очереди ввода и может обогнать
+    /// последний Backspace.
+    pub before_switch_ms: u32,
+    /// После каждого нажатия при перенаборе и после смены раскладки ждать, пока поток окна
+    /// вернётся к разбору сообщений, но не дольше стольких мс. 0 — не ждать. Для опытов.
+    pub sync_ms: u32,
+    /// Вместе с `sync_ms`: Shift и Ctrl подаются отдельно от клавиши, с ожиданием между ними.
+    pub sync_split: bool,
+    /// Вместе с `sync_ms`: сколько раз подряд ждать ответа окна перед стиранием, перед запросом
+    /// раскладки, после её смены и перед клавишей человека, отдаваемой после перенабора.
+    /// Ответ приходит между двумя сообщениями окна, поэтому N ответов означают, что окно
+    /// разобрало не меньше N−1 сообщений из своей очереди или очередь пуста. 0 — как 1 после
+    /// смены раскладки и ни разу в остальных местах. Для опытов.
+    pub sync_barrier: u32,
+    /// Клавиши человека, задержанные на время перенабора, подаются не раньше чем через столько
+    /// мс после него и друг после друга (ADR-028). Поданные пачкой сразу за перенабором, они
+    /// пропадали в Блокноте, и следующее исправление стирало лишнее.
+    pub replay_pace_ms: u32,
 }
 
 impl EngineConfig {
@@ -151,7 +191,13 @@ impl EngineConfig {
         EngineConfig {
             core,
             hotkeys: Vec::new(),
-            pace_ms: 3,
+            pace_ms: 10,
+            after_switch_ms: 0,
+            before_switch_ms: 0,
+            sync_ms: 0,
+            sync_split: false,
+            sync_barrier: 0,
+            replay_pace_ms: 10,
         }
     }
 }
@@ -162,6 +208,9 @@ const REINSTALL_EVERY_MS: Millis = 10_000;
 const HOOK_LAG_MS: u32 = 1_000;
 /// Через сколько мс без ответа сведения о поле запрашиваются снова.
 const PROBE_RETRY_MS: Millis = 500;
+/// Сколько мс после перенабора задержанные клавиши человека подаются с осторожностью
+/// (`EngineConfig::replay_pace_ms`).
+const REPLAY_CARE_MS: Millis = 500;
 /// Сколько мс фокус должен пробыть на другом элементе того же окна, чтобы слово было сброшено.
 /// Программы на Chromium (VS Code) посреди слова на десятки мс объявляют элементом с фокусом
 /// строку своей подсказки и тут же возвращают его в редактор: это не смена поля.
@@ -170,6 +219,11 @@ const ELEMENT_SETTLE_MS: Millis = 200;
 /// считается её следствием. Браузеры сообщают о новом поле с опозданием, когда первые буквы
 /// в нём уже набраны: эти буквы относятся к новому полю, и сбрасывать их нельзя.
 const NAV_LAG_MS: Millis = 1_000;
+/// Разделитель пришёл, пока фокус числится на другом элементе: столько раз спрашиваем, не
+/// вернулся ли он, с такой паузой между вопросами. VS Code держит фокус на строке подсказки
+/// 46–78 мс (опыты в ВМ), а новость о возврате опаздывает.
+const MOVED_RECHECKS: u32 = 3;
+const MOVED_RECHECK_PAUSE_MS: u32 = 25;
 
 /// Клавиша, которой человек переходит в другое поле или отдаёт команду, а не набирает текст.
 fn is_navigation(ev: &RawEvent) -> bool {
@@ -210,6 +264,8 @@ pub struct Engine<O: Os, C: LayoutCatalog> {
     token: u64,
     probe_sent: Option<Millis>,
     last_seq: u64,
+    /// Когда закончился последний перенабор (для `replay_pace_ms`).
+    retyped_at: Option<Millis>,
     last_reinstall: Millis,
     /// Сколько раз сторож переустановил перехват.
     pub reinstalls: u32,
@@ -240,6 +296,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             token: 0,
             probe_sent: None,
             last_seq: 0,
+            retyped_at: None,
             last_reinstall: 0,
             reinstalls: 0,
         };
@@ -301,7 +358,9 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
 
     /// Опубликовать для перехвата список клавиш, которые сейчас запустят действие.
     fn rearm(&mut self) {
-        let field = if self.layout_ok && self.moved.is_none() {
+        // Пока фокус числится на другом элементе, клавиши взводятся по прежнему полю: разделитель
+        // будет задержан, и решение примется после проверки, вернулся ли фокус (`settle_moved`).
+        let field = if self.layout_ok {
             self.field.as_ref()
         } else {
             None
@@ -494,7 +553,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             }
             self.rearm();
             if ev.held {
-                self.gate.release(ev.seq);
+                self.release(ev.seq);
             }
         }
     }
@@ -534,6 +593,9 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             }
         }
         self.confirm_entered(at);
+        if ev.held && self.moved.is_some() {
+            self.settle_moved();
+        }
         let fresh = self.ctl.buffer_len() == 0;
         let act = self.feed(InputEvent::KeyDown {
             pos: ev.pos(),
@@ -551,7 +613,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         match (act, ev.held) {
             (None, false) => {}
             // Клавиша задержана, а действия нет: отдаём её программе как есть.
-            (None, true) => self.os.tap(stroke),
+            (None, true) => self.replay(stroke),
             (Some(a), true) => self.execute(a, Some(stroke)),
             (Some(a), false) => {
                 // Перехват не задержал клавишу (список был устаревшим), она уже в программе.
@@ -568,6 +630,29 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         } else if fresh {
             // Началось новое слово: оно относится только к элементу, который сейчас в фокусе.
             self.also = 0;
+        }
+    }
+
+    /// Задержанная клавиша пришла, пока фокус числится на другом элементе того же окна, а срок
+    /// `ELEMENT_SETTLE_MS` не вышел. Спрашиваем напрямую, не вернулся ли фокус: новость о
+    /// возврате опаздывает, а без неё слово осталось бы неисправленным.
+    fn settle_moved(&mut self) {
+        let (Some(f), Some(since)) = (self.focus, self.moved) else {
+            return;
+        };
+        for attempt in 0..MOVED_RECHECKS {
+            if attempt > 0 {
+                self.os.pause(MOVED_RECHECK_PAUSE_MS);
+            }
+            let element = self.os.focused_element(&f);
+            self.gate.beat(self.tick32());
+            if element != 0 && element == self.element {
+                self.moved = None;
+                self.gate.set_field_known(self.field.is_some());
+                let waited = self.os.now().saturating_sub(since);
+                self.note("focus", "returned", 0, waited, true);
+                return;
+            }
         }
     }
 
@@ -619,9 +704,83 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         self.gate.beat(self.tick32());
     }
 
-    fn tap_paced(&mut self, stroke: Stroke) {
-        self.tap(stroke);
-        self.os.pause(self.cfg.pace_ms);
+    /// Отдать программе клавишу человека, которую перехват задержал, а ядро оставило как есть.
+    /// Вскоре после перенабора (опыты `replay_pace_ms`, `sync_ms`) — с паузой и ожиданием окна:
+    /// программа может не успевать за пачкой нажатий.
+    fn replay(&mut self, stroke: Stroke) {
+        let now = self.os.now();
+        let after_retype = self
+            .retyped_at
+            .filter(|t| now.saturating_sub(*t) < REPLAY_CARE_MS);
+        let Some(t) = after_retype else {
+            self.retyped_at = None;
+            self.os.tap(stroke);
+            return;
+        };
+        let wait = (t + Millis::from(self.cfg.replay_pace_ms)).saturating_sub(now);
+        if wait > 0 {
+            self.os.pause(wait as u32);
+        }
+        match self.focus {
+            Some(f) if self.cfg.sync_ms > 0 => {
+                self.barrier(&f);
+                self.tap_in(stroke, &f, false);
+            }
+            _ => self.tap(stroke),
+        }
+        self.retyped_at = Some(self.os.now());
+    }
+
+    /// Снять задержку клавиш после события `seq`, если за ним ничего не нажато. Shift и Ctrl,
+    /// задержанные перехватом, подаются до снятия: следующая клавиша человека должна застать
+    /// их в системе. Второй раз — для события, которое пришло между подачей и снятием.
+    ///
+    /// Пока в очереди ждут клавиши человека, Shift и Ctrl не подаются: каждая клавиша несёт
+    /// свои модификаторы, а поданный раньше времени Shift пришлось бы снимать вокруг клавиш,
+    /// нажатых до него. Блокнот такую обёртку не выдерживает: «созвон в Zoom» выходило как
+    /// «созвон В Zoom» (третий прогон в ВМ, 6 декабря).
+    fn release(&mut self, seq: u64) {
+        if !self.gate.is_empty() {
+            return;
+        }
+        self.os.settle_mods();
+        if self.gate.release(seq) {
+            self.os.settle_mods();
+        }
+    }
+
+    /// Дождаться, пока окно разберёт свою очередь (`EngineConfig::sync_barrier`). На всё
+    /// ожидание не больше `sync_ms`.
+    fn barrier(&mut self, focus: &Focus) {
+        let limit = self.cfg.sync_ms;
+        if limit == 0 {
+            return;
+        }
+        let started = self.os.now();
+        for _ in 0..self.cfg.sync_barrier {
+            self.os.sync(focus, limit);
+            if self.os.now().saturating_sub(started) >= Millis::from(limit) {
+                break;
+            }
+        }
+        self.gate.beat(self.tick32());
+    }
+
+    /// Нажатие при перенаборе в поле `focus`: с ожиданием окна, если оно включено.
+    fn tap_in(&mut self, stroke: Stroke, focus: &Focus, paced: bool) {
+        let limit = self.cfg.sync_ms;
+        if limit > 0 && self.cfg.sync_split {
+            self.os.tap_split(stroke, focus, limit);
+        } else {
+            self.os.tap(stroke);
+            if limit > 0 {
+                self.os.sync(focus, limit);
+            }
+        }
+        self.gate.beat(self.tick32());
+        if paced {
+            self.os.pause(self.cfg.pace_ms);
+        }
     }
 
     /// Выполнить действие ядра: стереть, сменить раскладку с подтверждением, нажать те же
@@ -666,25 +825,45 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             self.note("skip", "password", 0, 0, false);
             return;
         }
+        // Последние клавиши человека должны дойти до поля раньше стирания.
+        self.barrier(&focus);
         if guard.selection.is_some_and(|len| len > 0) {
-            self.tap_paced(Stroke::plain(scan::DELETE, true));
+            self.tap_in(Stroke::plain(scan::DELETE, true), &focus, true);
         }
         for _ in 0..backspaces {
-            self.tap_paced(Stroke::plain(scan::BACKSPACE, false));
+            self.tap_in(Stroke::plain(scan::BACKSPACE, false), &focus, true);
+        }
+        // Запрос раскладки идёт в окно в обход очереди ввода: стирания должны быть разобраны.
+        self.barrier(&focus);
+        if self.cfg.before_switch_ms > 0 {
+            self.os.pause(self.cfg.before_switch_ms);
+            self.gate.beat(self.tick32());
         }
         let switched = self.os.switch_layout(&focus, &set_layout);
         self.gate.beat(self.tick32());
+        if switched && self.cfg.after_switch_ms > 0 {
+            self.os.pause(self.cfg.after_switch_ms);
+            self.gate.beat(self.tick32());
+        }
+        if self.cfg.sync_ms > 0 && self.cfg.sync_barrier == 0 {
+            self.os.sync(&focus, self.cfg.sync_ms);
+            self.gate.beat(self.tick32());
+        }
+        self.barrier(&focus);
         // Если раскладка не подтвердилась, те же клавиши вернут в поле исходный текст: слово
         // останется таким, каким его набрал человек.
         for k in &keys {
             let s = self.stroke_of(*k, &set_layout);
-            self.tap_paced(s);
+            self.tap_in(s, &focus, true);
         }
         if let Some(a) = after {
             let s = self.stroke_of(a, &set_layout);
-            self.tap(s);
+            self.tap_in(s, &focus, false);
         }
         let at = self.os.now();
+        if self.cfg.replay_pace_ms > 0 || self.cfg.sync_ms > 0 {
+            self.retyped_at = Some(at);
+        }
         self.feed(InputEvent::RetypeDone {
             completed: switched,
             at,
@@ -712,8 +891,11 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             self.execute(a, None);
         }
         self.rearm();
-        if held {
-            self.gate.engine_release();
+        if held && self.gate.is_empty() {
+            self.os.settle_mods();
+            if self.gate.engine_release() {
+                self.os.settle_mods();
+            }
         }
         self.pump();
     }
@@ -722,6 +904,11 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
     pub fn idle(&mut self) {
         let now = self.os.now();
         self.gate.beat(now as u32);
+        // Задержку мог снять сам перехват (контроллер долго молчал): тогда задержанные Shift и
+        // Ctrl ещё не поданы.
+        if !self.gate.holding() {
+            self.os.settle_mods();
+        }
         // Чтение поля не ответило (первое обращение к UI Automation бывает долгим, чужое окно
         // может зависнуть): спрашиваем снова. Новый запрос заменит зависший поток чтения.
         if let (Some(f), None, Some(sent)) = (self.focus, &self.field, self.probe_sent) {
