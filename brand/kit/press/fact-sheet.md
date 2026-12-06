@@ -10,7 +10,7 @@
 | Languages at launch | English, Russian, Ukrainian (keyboard layouts installed in Windows) |
 | Price | 19.99 once, or 4.99 a month (USD or EUR by country). Same program either way |
 | How it works | No AI models, no cloud: dictionaries and letter statistics, on the computer |
-| Privacy | Works offline, no network code, no account. What you type and what's on screen are never saved or logged |
+| Privacy | Works offline, no network code. What you type and what's on screen are never saved or logged |
 | Works in | Any app: messengers, browsers, editors, mail. No plug-ins or extensions |
 | Website | https://typoglot.com (in English, Spanish, Ukrainian, Russian, French, Italian, Portuguese and Turkish) |
 | Made by | Andrii Borysov, independent developer |

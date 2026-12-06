@@ -10,7 +10,7 @@ English is the master text. Status: pre-release, so every text below says "comin
 
 **50 words.** Typoglot is a Windows app for people who type in two or more alphabets. It fixes words typed in the wrong layout the moment you press space, and switches to the right language before you start typing by reading the conversation on screen. It runs entirely offline and never stores what you type.
 
-**100 words.** Anyone who writes in two alphabets knows the routine: type a sentence, notice it came out as gibberish, delete, press Alt+Shift, type it again. Typoglot ends it. The app fixes words typed in the wrong layout as soon as you press space, keeping your punctuation and capitals where they belong. Open a chat in another language, and Typoglot switches the layout before your first letter. It works in any app, with no plug-ins, no account and no internet connection, and nothing you type is ever written to disk. Backspace undoes any fix. Typoglot is coming to Windows first, with macOS to follow.
+**100 words.** Anyone who writes in two alphabets knows the routine: type a sentence, notice it came out as gibberish, delete, press Alt+Shift, type it again. Typoglot ends it. The app fixes words typed in the wrong layout as soon as you press space, keeping your punctuation and capitals where they belong. Open a chat in another language, and Typoglot switches the layout before your first letter. It works in any app, with no plug-ins and no internet connection, and nothing you type is ever written to disk. Backspace undoes any fix. Typoglot is coming to Windows first, with macOS to follow.
 
 ## Meta / search snippet (≤ 160 characters)
 
@@ -34,7 +34,7 @@ Leaves what you meant. Links, emails, code and names stay as they are. When Typo
 
 You're in charge. Press Backspace right after a fix to get your word back. Pick a layout by hand and Typoglot respects it. Pause for an hour, or for one app, from the tray.
 
-Private by design. Typoglot works offline and has no network code. No account. What you type and what's on your screen are never saved or logged. In password fields it does nothing at all.
+Private by design. Typoglot works offline and has no network code. What you type and what's on your screen are never saved or logged. In password fields it does nothing at all.
 
 Languages at launch: English, Russian and Ukrainian, using the keyboard layouts installed in Windows. More languages are on the way.
 
@@ -45,7 +45,7 @@ Languages at launch: English, Russian and Ukrainian, using the keyboard layouts 
 - Backspace right after a fix undoes it
 - Pause for an hour or for one app
 - Why panel explains every fix and every skip
-- Works offline, no account, nothing you type is stored
+- Works offline, nothing you type is stored
 - English, Russian and Ukrainian at launch
 
 **Requirements:** Windows 10 (22H2) or Windows 11. No administrator rights needed. No internet needed.

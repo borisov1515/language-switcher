@@ -22,7 +22,7 @@ Open a conversation in Ukrainian and your keyboard is already in Ukrainian, befo
 
 **4. Private by design** · picture `post-private`
 Nothing you type leaves your computer. Not even to us.
-Typoglot has no network code. Turn off Wi-Fi and nothing changes. No account, and nothing you type is saved or logged.
+Typoglot has no network code. Turn off Wi-Fi and nothing changes. Nothing you type is saved or logged.
 
 **5. You're in charge** · picture `post-undo`
 Meant to type ghbdtn? Fair enough.
@@ -74,6 +74,6 @@ Never: flags, country hashtags, political tags, `#AI`, `#NoAI`.
 
 ## Launch-day short post (X, Threads, Bluesky)
 
-Typoglot 1.0 is out for Windows. Type in any language, never the wrong one: it fixes wrong-layout words when you press space and picks the right language before you start. Works offline, no account. typoglot.com
+Typoglot 1.0 is out for Windows. Type in any language, never the wrong one: it fixes wrong-layout words when you press space and picks the right language before you start. Works offline. typoglot.com
 
 (Publish only on release day, after the owner sets the release date.)

@@ -23,8 +23,8 @@ Press Backspace right after the fix and the word comes back exactly as you typed
 **How much does it cost?**
 19.99 once, or 4.99 a month (USD or EUR, depending on your country). Both give you the whole program. You can buy it when it comes out.
 
-**Do I need an account?**
-No. There is no account and nothing to sign in to.
+**Do I need an account? How is it activated?**
+Not decided yet. Don't answer this in public and don't say "no account", "no sign-up" or "no login": how a paid copy is activated is an open decision of the owner. What is safe to say: nothing you type takes part in it.
 
 **Is there a version for Mac?**
 Windows comes first. The macOS version is next.

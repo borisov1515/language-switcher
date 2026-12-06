@@ -272,10 +272,7 @@ class Page:
     <div class="pricing__text">
       <h2 class="h2">{self.t('price_h')}</h2>
       <p>{self.t('price_lead')}</p>
-      <div class="cur" role="group" aria-label="{self.t('cur_label')}">
-        <button type="button" data-cur="usd" aria-pressed="{'true' if self.cur == 'usd' else 'false'}">USD</button>
-        <button type="button" data-cur="eur" aria-pressed="{'true' if self.cur == 'eur' else 'false'}">EUR</button>
-      </div>
+      <p class="muted cur-note">{self.t('cur_note')}</p>
     </div>
     <div class="pricing__plans">
       <div class="plan">
@@ -304,7 +301,7 @@ class Page:
         money = dict(once=self.money(CFG["prices"]["once"]), month=self.money(CFG["prices"]["month"]))
         faq_html = "".join(
             f'<details{" open" if i == 1 else ""}><summary>{t(f"faq{i}_q")}{icon("chevron-down")}</summary>'
-            f'<p>{t(f"faq{i}_a").format(**money)}</p></details>' for i in [1, 2, 9, 3, 4, 5, 6, 7, 8])
+            f'<p>{t(f"faq{i}_a").format(**money)}</p></details>' for i in [1, 2, 9, 3, 4, 5, 6, 8])
         return self.head(t("title_home"), t("desc_home")) + self.header() + f"""<main>
 {self.hero()}
 
@@ -367,7 +364,6 @@ class Page:
     <div class="facts">
       <div class="fact">{icon('book-open-text')}<h3 class="h4">{t('fact5_h')}</h3><p>{t('fact5')}</p></div>
       <div class="fact">{icon('wifi-off')}<h3 class="h4">{t('fact1_h')}</h3><p>{t('fact1')}</p></div>
-      <div class="fact">{icon('user-round-x')}<h3 class="h4">{t('fact2_h')}</h3><p>{t('fact2')}</p></div>
       <div class="fact">{icon('hard-drive')}<h3 class="h4">{t('fact3_h')}</h3><p>{t('fact3')}</p></div>
       <div class="fact">{icon('key-round')}<h3 class="h4">{t('fact4_h')}</h3><p>{t('fact4')}</p></div>
     </div>
@@ -502,7 +498,7 @@ class Page:
 </div>
 <div class="wrap prose">{body}
   <h2 class="h3">{t('priv5_h')}</h2>
-  <p>{site}</p>{launch}
+  <p>{site} {t('priv5_geo')}</p>{launch}
   <h2 class="h3">{t('priv6_h')}</h2>
   <p>{t('priv6')}</p>
 </div>

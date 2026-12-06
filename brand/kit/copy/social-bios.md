@@ -11,10 +11,10 @@ Before release use these as they are. After release replace "Coming soon" / "soo
 | X / Twitter | 160 | Type in any language. Never the wrong one. Typoglot fixes words typed in the wrong layout and switches language before you start. Windows · offline · soon | 154 |
 | TikTok | 80 | Type in any language. Never the wrong one. Coming soon for Windows. | 67 |
 | LinkedIn tagline | 120 | Fixes words typed in the wrong keyboard layout and switches to the right language before you start. For Windows. | 112 |
-| Bluesky | 256 | Type in any language. Never the wrong one. Typoglot fixes words typed in the wrong keyboard layout and switches to the right language before you start, by reading the chat you're in. Works offline, no account. Coming soon for Windows. typoglot.com | 247 |
-| Telegram channel | 255 | Typoglot: type in any language, never the wrong one. Fixes words typed in the wrong layout and switches to the right language before you start. Works offline, no account. Coming soon for Windows. typoglot.com | 208 |
+| Bluesky | 256 | Type in any language. Never the wrong one. Typoglot fixes words typed in the wrong keyboard layout and switches to the right language before you start, by reading the chat you're in. Works offline. Coming soon for Windows. typoglot.com | 235 |
+| Telegram channel | 255 | Typoglot: type in any language, never the wrong one. Fixes words typed in the wrong layout and switches to the right language before you start. Works offline. Coming soon for Windows. typoglot.com | 196 |
 | Product Hunt tagline | 60 | Type in any language. Never the wrong one. | 42 |
-| GitHub description | 350 | Typoglot fixes words typed in the wrong keyboard layout and switches to the right language before you start. Windows, offline, no account. typoglot.com | 151 |
+| GitHub description | 350 | Typoglot fixes words typed in the wrong keyboard layout and switches to the right language before you start. Windows, offline. typoglot.com | 139 |
 
 ## Longer "About" texts
 

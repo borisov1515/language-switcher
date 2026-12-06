@@ -24,7 +24,7 @@ Coming soon for Windows. Leave your email at typoglot.com (link in bio) and get 
 #typoglot #bilingual #multilingual #keyboard #windows
 ```
 
-Alt text: Animation: the word ghbdtn is typed in a text field, the space key is pressed and the word turns into привет while the layout badge changes from EN to RU. The same happens with руддщ → hello and lzre. → дякую. End card: Type in any language. Never the wrong one. No AI models, no cloud, no account. Coming soon for Windows, typoglot.com.
+Alt text: Animation: the word ghbdtn is typed in a text field, the space key is pressed and the word turns into привет while the layout badge changes from EN to RU. The same happens with руддщ → hello and lzre. → дякую. End card: Type in any language. Never the wrong one. No AI models, no cloud, nothing you type is saved. Coming soon for Windows, typoglot.com.
 
 ## 2. YouTube Shorts: Match the chat
 

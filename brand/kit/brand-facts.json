@@ -70,13 +70,17 @@
       }
     ],
     "works_in": "Any Windows app: messengers, browsers, editors, mail. No plug-ins or extensions.",
-    "one_liner_with_positioning": "Typoglot fixes words typed in the wrong keyboard layout and switches to the right language before you start. No AI models, no cloud: everything happens on your computer."
+    "one_liner_with_positioning": "Typoglot fixes words typed in the wrong keyboard layout and switches to the right language before you start. No AI models, no cloud: everything happens on your computer.",
+    "activation": {
+      "status": "undecided (2026-12-06)",
+      "rule": "Do not say 'no account', 'no sign-up' or 'no login', and do not describe activation or licence keys, until the owner decides how a paid copy is activated."
+    }
   },
   "positioning": {
     "line": "No AI models. No cloud.",
     "decided": "2026-12-06, by the owner",
     "use": "The main difference of Typoglot. Put it in every post, bio and page, next to the slogan.",
-    "row_of_facts": "No AI models · No cloud · No account",
+    "row_of_facts": "No AI models · No cloud · Nothing stored",
     "approved_sentences": [
       "There are no AI models in Typoglot and nothing runs in a cloud.",
       "It checks each word against dictionaries and letter statistics, right on your computer.",
@@ -98,7 +102,6 @@
     "facts": [
       "No AI models: nothing you type is sent to a model, on the computer or in a cloud.",
       "Works fully offline: the program has no network code.",
-      "No account, no sign-up.",
       "What you type and what is on your screen is never written to disk or logged.",
       "Nothing is sent anywhere, not even to the publisher.",
       "Password fields: Typoglot does nothing and remembers nothing.",
@@ -341,7 +344,6 @@
   "claims": {
     "allowed": [
       "Works offline",
-      "No account",
       "Nothing you type is stored or sent",
       "Works in any app",
       "Backspace undoes any fix",

@@ -21,7 +21,7 @@ Typoglot is built to stay out of the way and out of your business:
 - **You're in charge.** Backspace right after a fix undoes it. A layout picked by hand always wins.
 - **Explains itself.** The Why panel shows the reason for every fix and every skip.
 
-Typoglot 1.0 supports English, Russian and Ukrainian, with more languages on the way. It runs on Windows 10 (22H2) and Windows 11, needs no administrator rights and no account. A macOS version is next.
+Typoglot 1.0 supports English, Russian and Ukrainian, with more languages on the way. It runs on Windows 10 (22H2) and Windows 11, and needs no administrator rights. A macOS version is next.
 
 ### Pricing and availability
 

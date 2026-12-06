@@ -31,7 +31,7 @@ pre.copy{white-space:pre-wrap;background:#f0f2f5;border:1px solid var(--line);bo
 <li>Говорим про то, что внутри программы. «Мы не используем AI» писать нельзя: код, сайт и эти посты делаются с помощью AI.</li>
 <li>Распознавание текста, встроенное в Windows, остаётся запасным путём для программ, которые не отдают свой текст. Если спросят — отвечаем прямо, готовый ответ лежит в <code>brand/kit/copy/faq.md</code>.</li>
 <li>Пока заявление действует, модели в программу не добавляем: FR-18 (Qwen) заморожен.</li>
-<li>Подписка за 4.99 требует проверять оплату. Проверка через сеть сломала бы «No cloud»; путь без сети — ключ с подписью и сроком. Решение за владельцем.</li>
+<li>Программа должна как-то подтверждать оплату (слово владельца от 6 декабря), поэтому «No account» из роликов, картинок и текстов убрано. Способ активации решает, останется ли «No cloud» буквальной правдой: четыре варианта разобраны в <a href="decisions.html#adr-037">ADR-037</a>.</li>
 </ul></div>
 
 <h2 id="channels">План по каналам</h2>
@@ -109,7 +109,7 @@ pre.copy{white-space:pre-wrap;background:#f0f2f5;border:1px solid var(--line);bo
 <tr><td>2,7–6 с</td><td>Нажат пробел: слово стало «привет», плашка RU, дальше «как дела?» набирается уже правильно</td><td>Just press space.</td></tr>
 <tr><td>6–8,5 с</td><td><code>руддщ</code> → hello, плашка EN</td><td>Works both ways.</td></tr>
 <tr><td>8,5–11 с</td><td><code>lzre.</code> → дякую, плашка UA; внизу собралась карточка из трёх пар</td><td>English, Russian, Ukrainian.</td></tr>
-<tr><td>11–14,4 с</td><td>Логотип, половинки «o» сходятся и расходятся</td><td>Type in any language. Never the wrong one. · No AI models · No cloud · No account · Coming soon for Windows</td></tr>
+<tr><td>11–14,4 с</td><td>Логотип, половинки «o» сходятся и расходятся</td><td>Type in any language. Never the wrong one. · No AI models · No cloud · Nothing stored · Coming soon for Windows</td></tr>
 </table>
 <p><b>Подпись к ролику.</b></p>
 <pre class="copy">ghbdtn → привет
@@ -134,7 +134,7 @@ Coming soon for Windows. Leave your email at typoglot.com (link in bio) and get 
 <tr><td>0–2,8 с</td><td>Мессенджер с двумя чатами: «Мама» и Team. Открыт английский, плашка EN</td><td>Two chats. Two languages.</td></tr>
 <tr><td>2,8–7,9 с</td><td>Щелчок по чату «Мама»: плашка сразу UA, ответ «Вже їду, буду за годину» набирается правильно с первой буквы</td><td>Open the Ukrainian chat. Your keyboard is already in Ukrainian.</td></tr>
 <tr><td>7,9–12,6 с</td><td>Щелчок по Team: плашка EN, ответ по-английски</td><td>Switch to the English one. So does your keyboard.</td></tr>
-<tr><td>12,6–16 с</td><td>Логотип с движением «o»</td><td>The right language, before the first letter. · No AI models · No cloud · No account</td></tr>
+<tr><td>12,6–16 с</td><td>Логотип с движением «o»</td><td>The right language, before the first letter. · No AI models · No cloud · Nothing stored</td></tr>
 </table>
 <p><b>Заголовок.</b></p>
 <pre class="copy">Two chats, two languages, one keyboard | Typoglot #Shorts</pre>
@@ -215,7 +215,7 @@ Coming soon for Windows. typoglot.com</pre>
 <tr><td>5</td><td>Подпись в постах</td><td>«Andrew Borysov» в постах от первого лица, «Andrii Borysov» как издатель на сайте и в магазинах.</td></tr>
 <tr><td>6</td><td>Имена конкурентов</td><td>В постах не называть. В каталогах, где это поле формы (AlternativeTo), разрешить.</td></tr>
 <tr><td>7</td><td>Язык постов</td><td>Английский. Для Хабра и DOU после выпуска понадобятся русский и украинский тексты.</td></tr>
-<tr><td>8</td><td>Как выдаётся месяц в подарок</td><td>Код в письме, который программа проверяет сама, без сети. Зависит от выбора продавца (<a href="decisions.html#adr-032">ADR-032</a>).</td></tr>
+<tr><td>8</td><td>Как программа активируется и проверяет оплату</td><td>Ключ с подписью, который программа проверяет сама, без сети: так обе половины «No AI models. No cloud.» остаются правдой, и месяц в подарок выдаётся таким же ключом. Все варианты — <a href="decisions.html#adr-037">ADR-037</a>.</td></tr>
 <tr><td>9</td><td>Письма записавшимся</td><td>Сейчас сайт ничего не отправляет. К выпуску выбрать сервис рассылки; тогда же добавить письмо с подтверждением адреса.</td></tr>
 </table>
 

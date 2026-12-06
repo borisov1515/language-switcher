@@ -6,7 +6,7 @@ Owner: Andrii Borysov (Andrew). He writes in Russian; reply to him in Russian. E
 
 ## 1. What Typoglot is
 
-A Windows app that fixes words typed in the wrong keyboard layout and switches to the right language before you start, by reading the chat you're in. No AI models, no cloud: it works offline, with no account, and stores nothing you type.
+A Windows app that fixes words typed in the wrong keyboard layout and switches to the right language before you start, by reading the chat you're in. No AI models, no cloud: it works offline and stores nothing you type.
 
 - Slogan: **Type in any language. Never the wrong one.**
 - Promise: **The right language, before the first letter.**
@@ -21,6 +21,7 @@ A Windows app that fixes words typed in the wrong keyboard layout and switches t
 | Price | 19.99 once or 4.99 a month, USD or EUR by country. Announced, **not on sale yet**. Never "free", "trial", "discount", except the waitlist offer below. |
 | Waitlist | typoglot.com collects emails: "Leave your email and get a month of Typoglot free at launch." One email on launch day, with a code. Use this exact offer; promise nothing more. |
 | Languages | English, Russian, Ukrainian only. Others are "on the way"; never list Greek, German etc. as supported. |
+| Account and activation | **Undecided.** A paid copy has to be activated somehow; the owner has not chosen how. Never say "no account", "no sign-up", "no login", and don't describe activation or licence keys. |
 | macOS | "Next", no date. |
 | Social accounts | Live: X `x.com/typoglot`, YouTube `youtube.com/@typoglot`, Instagram `instagram.com/typoglot`, Threads `threads.com/@typoglot`. Founder profiles: Indie Hackers and Product Hunt `andrewborysov`, AlternativeTo `typoglot`. Not created: TikTok, Telegram, Bluesky, LinkedIn. Full list: `11_Accounts`. |
 | Who approves | **The owner approves every post before it goes out.** A draft in `12_Campaigns` is not an approval. Never ask for upvotes, likes or reviews. |
@@ -47,7 +48,7 @@ This is the main difference from everything else on the market. Lead with it or 
 
 Say:
 
-- **No AI models. No cloud.** (the line itself; in a row of facts: "No AI models · No cloud · No account")
+- **No AI models. No cloud.** (the line itself; in a row of facts: "No AI models · No cloud · Nothing stored")
 - "There are no AI models in Typoglot and nothing runs in a cloud."
 - "It checks each word against dictionaries and letter statistics, right on your computer."
 - "Typoglot has no network code. Turn off Wi-Fi and nothing changes."

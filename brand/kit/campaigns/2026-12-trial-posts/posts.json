@@ -21,7 +21,7 @@
         "#keyboard",
         "#windows"
       ],
-      "alt_text": "Animation: the word ghbdtn is typed in a text field, the space key is pressed and the word turns into привет while the layout badge changes from EN to RU. The same happens with руддщ → hello and lzre. → дякую. End card: Type in any language. Never the wrong one. No AI models, no cloud, no account. Coming soon for Windows, typoglot.com.",
+      "alt_text": "Animation: the word ghbdtn is typed in a text field, the space key is pressed and the word turns into привет while the layout badge changes from EN to RU. The same happens with руддщ → hello and lzre. → дякую. End card: Type in any language. Never the wrong one. No AI models, no cloud, nothing you type is saved. Coming soon for Windows, typoglot.com.",
       "notes": "Also fits TikTok and Facebook Reels as is. Share to the feed too. Link goes in the profile bio, not in the caption."
     },
     {
@@ -49,7 +49,7 @@
         "category": "Science & Technology",
         "visibility": "public"
       },
-      "alt_text": "Animation: a messenger with two chats. Opening the Ukrainian chat changes the layout badge to UA before anything is typed, and the reply comes out in Ukrainian. Opening the English chat changes the badge to EN. End card: The right language, before the first letter. No AI models, no cloud, no account. Coming soon for Windows, typoglot.com.",
+      "alt_text": "Animation: a messenger with two chats. Opening the Ukrainian chat changes the layout badge to UA before anything is typed, and the reply comes out in Ukrainian. Opening the English chat changes the badge to EN. End card: The right language, before the first letter. No AI models, no cloud, nothing you type is saved. Coming soon for Windows, typoglot.com.",
       "notes": "Shows Match the chat, which is still in development (milestone M4). Fine as a teaser with \"Coming soon\"; do not present it as a recording of the program."
     },
     {

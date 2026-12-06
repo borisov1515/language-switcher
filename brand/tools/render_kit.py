@@ -1,6 +1,6 @@
 """Набор для соцсетей и магазинов: аватары, обложки, шаблоны постов, галерея Product Hunt, плитки MSIX.
 
-    python3 brand/tools/render_kit.py [--released]
+    python3 brand/tools/render_kit.py [--released] [--only часть-имени]
 
 Берёт логотипы и значок из brand/logo и brand/icon (сначала build.py и render_png.py),
 пишет PNG в brand/social/{avatars,covers,posts,product-hunt} и brand/icon/store.
@@ -117,7 +117,7 @@ POSTS = {
                   t='Open a chat in Ukrainian and your keyboard is already in Ukrainian, before the first letter.',
                   chips=[('UA', 0), ('EN', 1), ('RU', 1)]),
     'private': dict(bg='paper', ov='Private by design', h='Nothing you type leaves your computer. Not even to us.',
-                    t='Works offline. No account. What you type is never saved or logged.'),
+                    t='Works offline. What you type is never saved or logged.'),
     'undo': dict(bg='ink', ov="You're in charge", h='Backspace undoes it.<br>Your choice always wins.',
                  t='Press Backspace right after a fix to get your word back exactly as you typed it.', demo=[('привет', 'ghbdtn')]),
 }
@@ -207,7 +207,10 @@ for name, w, h in [('Square44x44Logo', 44, 44), ('StoreLogo', 50, 50), ('Square1
 
 def main():
     jobs = []
+    only = sys.argv[sys.argv.index('--only') + 1] if '--only' in sys.argv else ''   # часть имени файла
     for i, (out, w, h, html) in enumerate(JOBS):
+        if only not in out:
+            continue
         os.makedirs(os.path.dirname(out), exist_ok=True)
         p = f'{T}/social/_kit{i}.html'
         open(p, 'w').write(html)
