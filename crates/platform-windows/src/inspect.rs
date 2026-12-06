@@ -4,7 +4,7 @@
 //! только длина выделения.
 
 use crate::engine::{Guard, Probe};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -17,6 +17,11 @@ use windows::Win32::UI::Accessibility::{
 
 /// Поток считается зависшим, если один запрос выполняется дольше.
 const STUCK_AFTER: Duration = Duration::from_millis(1000);
+/// Первое обращение к UI Automation в процессе бывает долгим: система поднимает свою часть, и
+/// на загруженной машине это занимает секунды (в CI наблюдалось больше 4 с). Пока в процессе не
+/// выполнен первый запрос, поток зависшим не считается: новый поток ждал бы того же, а при
+/// замене раз в секунду ответа не дождался бы никто.
+const WARMUP_LIMIT: Duration = Duration::from_secs(20);
 /// Длина выделения считается не дальше этого числа знаков: нужен только ответ «есть или нет».
 const SELECTION_LIMIT: i32 = 500;
 /// Сколько последних элементов с фокусом помним, чтобы узнать элемент, на который фокус
@@ -30,12 +35,43 @@ enum Request {
 
 type OnProbe = Arc<dyn Fn(u64, Probe) + Send + Sync>;
 
+/// Разогрев UI Automation в этом процессе; общий для всех рабочих потоков.
+#[derive(Default)]
+pub struct Warm {
+    /// Первый запрос о поле выполнен: дальше действует обычный предел `STUCK_AFTER`.
+    done: AtomicBool,
+    /// Сколько длилось пробное обращение при запуске потока, мс (самое долгое).
+    warmup_ms: AtomicU64,
+    /// Сколько длился первый выполненный запрос, мс.
+    first_ms: AtomicU64,
+}
+
+impl Warm {
+    /// (пробное обращение, первый запрос), мс; 0 — ещё не было.
+    pub fn times(&self) -> (u64, u64) {
+        (
+            self.warmup_ms.load(Ordering::Relaxed),
+            self.first_ms.load(Ordering::Relaxed),
+        )
+    }
+}
+
+/// После какого времени занятый поток считается зависшим.
+fn stuck_limit(warm: bool) -> Duration {
+    if warm {
+        STUCK_AFTER
+    } else {
+        WARMUP_LIMIT
+    }
+}
+
 pub struct Inspector {
     tx: Sender<Request>,
     on_probe: OnProbe,
     /// Когда рабочий поток начал текущий запрос (мс от `epoch`, 0 — свободен).
     busy_since: Arc<AtomicU64>,
     epoch: Instant,
+    warm: Arc<Warm>,
     /// Сколько раз поток пришлось заменить.
     pub respawns: u32,
 }
@@ -111,11 +147,27 @@ fn selection_len(el: &IUIAutomationElement) -> Option<usize> {
     }
 }
 
-fn worker(rx: Receiver<Request>, on_probe: OnProbe, busy_since: Arc<AtomicU64>, epoch: Instant) {
+fn worker(
+    rx: Receiver<Request>,
+    on_probe: OnProbe,
+    busy_since: Arc<AtomicU64>,
+    epoch: Instant,
+    warm: Arc<Warm>,
+) {
     let uia: Option<IUIAutomation> = unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()
     };
+    if !warm.done.load(Ordering::SeqCst) {
+        // Пробное обращение: долгий первый вызов проходит до первого настоящего запроса.
+        // Об элементе ничего не читаем.
+        let started = Instant::now();
+        busy_since.store(epoch.elapsed().as_millis() as u64 + 1, Ordering::SeqCst);
+        let _ = uia.as_ref().and_then(focused);
+        warm.warmup_ms
+            .fetch_max(started.elapsed().as_millis() as u64 + 1, Ordering::Relaxed);
+        busy_since.store(0, Ordering::SeqCst);
+    }
     let mut known = Known::new();
     let mut queued: Option<Request> = None;
     loop {
@@ -144,6 +196,7 @@ fn worker(rx: Receiver<Request>, on_probe: OnProbe, busy_since: Arc<AtomicU64>, 
             }
             other => other,
         };
+        let started = Instant::now();
         busy_since.store(epoch.elapsed().as_millis() as u64 + 1, Ordering::SeqCst);
         match req {
             Request::Probe(token) => {
@@ -178,6 +231,10 @@ fn worker(rx: Receiver<Request>, on_probe: OnProbe, busy_since: Arc<AtomicU64>, 
             }
         }
         busy_since.store(0, Ordering::SeqCst);
+        if !warm.done.swap(true, Ordering::SeqCst) {
+            warm.first_ms
+                .store(started.elapsed().as_millis() as u64 + 1, Ordering::Relaxed);
+        }
     }
 }
 
@@ -186,32 +243,44 @@ impl Inspector {
     pub fn start(on_probe: impl Fn(u64, Probe) + Send + Sync + 'static) -> Inspector {
         let on_probe: OnProbe = Arc::new(on_probe);
         let epoch = Instant::now();
-        let (tx, busy_since) = Self::spawn(on_probe.clone(), epoch);
+        let warm = Arc::new(Warm::default());
+        let (tx, busy_since) = Self::spawn(on_probe.clone(), epoch, warm.clone());
         Inspector {
             tx,
             on_probe,
             busy_since,
             epoch,
+            warm,
             respawns: 0,
         }
     }
 
-    fn spawn(on_probe: OnProbe, epoch: Instant) -> (Sender<Request>, Arc<AtomicU64>) {
+    fn spawn(
+        on_probe: OnProbe,
+        epoch: Instant,
+        warm: Arc<Warm>,
+    ) -> (Sender<Request>, Arc<AtomicU64>) {
         let (tx, rx) = channel();
         let busy = Arc::new(AtomicU64::new(0));
         let busy2 = busy.clone();
         let _ = std::thread::Builder::new()
             .name("ls-inspect".into())
-            .spawn(move || worker(rx, on_probe, busy2, epoch));
+            .spawn(move || worker(rx, on_probe, busy2, epoch, warm));
         (tx, busy)
+    }
+
+    /// Времена разогрева UI Automation для журнала (только числа).
+    pub fn warm_times(&self) -> (u64, u64) {
+        self.warm.times()
     }
 
     /// Если рабочий поток застрял в чужом окне, бросить его и завести новый.
     fn replace_if_stuck(&mut self) {
         let since = self.busy_since.load(Ordering::SeqCst);
         let now = self.epoch.elapsed().as_millis() as u64 + 1;
-        if since != 0 && now.saturating_sub(since) > STUCK_AFTER.as_millis() as u64 {
-            let (tx, busy) = Self::spawn(self.on_probe.clone(), self.epoch);
+        let limit = stuck_limit(self.warm.done.load(Ordering::SeqCst));
+        if since != 0 && now.saturating_sub(since) > limit.as_millis() as u64 {
+            let (tx, busy) = Self::spawn(self.on_probe.clone(), self.epoch, self.warm.clone());
             // Старый поток завершится сам, когда чужое окно ответит: его канал закрыт.
             self.tx = tx;
             self.busy_since = busy;

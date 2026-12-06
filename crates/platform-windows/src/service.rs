@@ -43,9 +43,16 @@ pub struct TypingService {
     _watch: Option<FocusWatch>,
 }
 
-fn stats_line(what: &str, s: &GateStats, reinstalls: u32, respawns: u32) -> String {
+/// `uia`: сколько длились пробное и первое обращение к UI Automation, мс (0 — ещё не было).
+fn stats_line(
+    what: &str,
+    s: &GateStats,
+    reinstalls: u32,
+    respawns: u32,
+    (uia_warmup_ms, uia_first_ms): (u64, u64),
+) -> String {
     format!(
-        "{{\"ev\":\"{what}\",\"hook_calls\":{},\"hook_max_us\":{},\"hook_over_1ms\":{},\"hold_trips\":{},\"overflows\":{},\"hook_reinstalls\":{reinstalls},\"inspector_respawns\":{respawns}}}",
+        "{{\"ev\":\"{what}\",\"hook_calls\":{},\"hook_max_us\":{},\"hook_over_1ms\":{},\"hold_trips\":{},\"overflows\":{},\"hook_reinstalls\":{reinstalls},\"inspector_respawns\":{respawns},\"uia_warmup_ms\":{uia_warmup_ms},\"uia_first_ms\":{uia_first_ms}}}",
         s.hook_calls, s.hook_max_us, s.hook_over_1ms, s.hold_trips, s.overflows
     )
 }
@@ -102,6 +109,7 @@ fn run(
                         &gate.stats(),
                         engine.reinstalls,
                         engine.os().inspector_respawns(),
+                        engine.os().inspector_warm_times(),
                     );
                     engine.os_mut().log_raw(&line);
                     return;
@@ -125,6 +133,7 @@ fn run(
                 &gate.stats(),
                 engine.reinstalls,
                 engine.os().inspector_respawns(),
+                engine.os().inspector_warm_times(),
             );
             engine.os_mut().log_raw(&line);
         }

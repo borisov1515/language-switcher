@@ -15,6 +15,7 @@ use ls_platform_windows::engine::EngineConfig;
 use ls_platform_windows::hook;
 use ls_platform_windows::keyboards;
 use ls_platform_windows::service::TypingService;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -47,9 +48,13 @@ const MIR: [u16; 3] = [0x2F, 0x30, 0x23];
 /// Клавиши h e l l o: в русской раскладке «руддщ».
 const HELLO: [u16; 5] = [0x23, 0x12, 0x26, 0x26, 0x18];
 
-fn wait_for(what: &str, mut cond: impl FnMut() -> bool) {
+fn wait_for(what: &str, cond: impl FnMut() -> bool) {
+    wait_up_to(what, Duration::from_secs(5), cond);
+}
+
+fn wait_up_to(what: &str, limit: Duration, mut cond: impl FnMut() -> bool) {
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(5) {
+    while start.elapsed() < limit {
         if cond() {
             return;
         }
@@ -204,9 +209,24 @@ fn click(raw: isize) {
 }
 
 /// Программа узнаёт о поле не мгновенно: чтение поля идёт в фоне, а пока поле неизвестно,
-/// исправления нет (ADR-013). Первое обращение к UI Automation после запуска бывает долгим.
+/// исправления нет (ADR-013).
+///
+/// Первое обращение к UI Automation в процессе — время системы, а не программы: на загруженной
+/// машине CI оно занимало больше 4 с. Поэтому первый раз ждём дольше; дальше действует обычный
+/// предел, и медленное чтение поля после разогрева остаётся ошибкой теста.
 fn field_ready(service: &TypingService) {
-    wait_for("программа знает поле в фокусе", || service.field_known());
+    static WARM: AtomicBool = AtomicBool::new(false);
+    let limit = if WARM.load(Ordering::SeqCst) {
+        Duration::from_secs(5)
+    } else {
+        Duration::from_secs(30)
+    };
+    wait_up_to(
+        "программа знает поле в фокусе",
+        limit,
+        || service.field_known(),
+    );
+    WARM.store(true, Ordering::SeqCst);
 }
 
 /// Очистить поле и начать в нём с заданной раскладкой. Раскладка меняется, пока фокус в соседнем
