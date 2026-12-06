@@ -1,7 +1,7 @@
 //! Исправление набора без окна настроек, трея и плашки: для проверок в тестовой ВМ и в CI.
 //!
 //!   ls-agent [--diag-log <файл>] [--drop-hooks-after <сек>] [--pace <мс>] [--accept-injected]
-//!            [--before-switch <мс>] [--after-switch <мс>] [--sync <мс>] [--sync-split]
+//!            [--before-switch <мс>] [--after-switch <мс>] [--sync <мс>] [--sync-split] [--replay-pace <мс>]
 //!            [--no-strict-apps]
 //!
 //! Включены все установленные раскладки, для языка которых есть словарь (EN, RU, UA), в порядке
@@ -48,6 +48,10 @@ fn main() {
         cfg.sync_ms = ms;
     }
     cfg.sync_split = args.iter().any(|a| a == "--sync-split");
+    // Клавиши человека, задержанные на время перенабора, подавать с такой паузой.
+    if let Some(ms) = value("--replay-pace").and_then(|p| p.parse().ok()) {
+        cfg.replay_pace_ms = ms;
+    }
     if args.iter().any(|a| a == "--no-strict-apps") {
         cfg.core.strict_apps.clear();
     }
