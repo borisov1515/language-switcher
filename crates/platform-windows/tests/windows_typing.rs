@@ -41,6 +41,9 @@ const ES_AUTOHSCROLL: u32 = 0x80;
 // Скан-коды клавиш.
 const SPACE: u16 = 0x39;
 const BACKSPACE: u16 = 0x0E;
+const LSHIFT: u16 = 0x2A;
+/// Клавиша «/»: с Shift в английской раскладке «?», в русской «,».
+const SLASH: u16 = 0x35;
 /// Клавиши g h b d t n: в английской раскладке «ghbdtn», в русской «привет».
 const PRIVET: [u16; 6] = [0x22, 0x23, 0x30, 0x20, 0x14, 0x31];
 /// Клавиши v b h: в русской раскладке «мир».
@@ -343,6 +346,49 @@ fn typing_is_fixed_undone_and_guarded_on_real_windows() {
     burst(&tail);
     settled(plain, "привет мир ");
 
+    // Shift отпущен, пока идёт исправление (прогон в ВМ 6 декабря: «привет,» выходило как
+    // «привЕТ,»). Запятая в русской раскладке набирается с Shift; исправление длится десятки
+    // миллисекунд, и человек отпускает Shift в любой его момент. Shift не должен ни сделать
+    // буквы заглавными, ни остаться нажатым после исправления.
+    for release_after_ms in [0u64, 3, 6, 10, 14, 18, 23, 28, 35, 45, 60] {
+        fresh(&service, plain, secret, EN);
+        type_keys(&PRIVET);
+        send(&[key(LSHIFT, false)]);
+        std::thread::sleep(Duration::from_millis(20));
+        send(&[key(SLASH, false), key(SLASH, true)]);
+        std::thread::sleep(Duration::from_millis(release_after_ms));
+        send(&[key(LSHIFT, true)]);
+        settled(plain, "привет,");
+        type_keys(&MIR[..1]);
+        assert_eq!(
+            text(plain),
+            "привет,м",
+            "Shift отпущен через {release_after_ms} мс после знака"
+        );
+    }
+
+    // Shift нажат, пока идёт исправление: человек начинает следующее слово с заглавной буквы.
+    // Буквы исправленного слова остаются строчными, следующая буква заглавная, набрана ли она
+    // ещё во время исправления или сразу после него.
+    for press_after_ms in [0u64, 5, 10, 16, 24, 34, 48] {
+        fresh(&service, plain, secret, EN);
+        type_keys(&PRIVET);
+        send(&[key(SPACE, false), key(SPACE, true)]);
+        std::thread::sleep(Duration::from_millis(press_after_ms));
+        send(&[key(LSHIFT, false)]);
+        std::thread::sleep(Duration::from_millis(15));
+        send(&[key(MIR[0], false), key(MIR[0], true)]);
+        std::thread::sleep(Duration::from_millis(30));
+        send(&[key(LSHIFT, true)]);
+        settled(plain, "привет М");
+        type_keys(&MIR[1..]);
+        assert_eq!(
+            text(plain),
+            "привет Мир",
+            "Shift нажат через {press_after_ms} мс после пробела"
+        );
+    }
+
     // FR-08: в поле пароля программа не вмешивается.
     set_layout(plain, EN);
     unsafe { SetWindowTextW(hwnd(secret), w!("")).unwrap() };
@@ -399,6 +445,17 @@ fn typing_is_fixed_undone_and_guarded_on_real_windows() {
     assert!(
         journal.contains("\"hook_reinstalls\":1,"),
         "перехват должен быть переустановлен ровно один раз: после снятия"
+    );
+    // Shift, отпущенный во время исправления, программе подал исполнитель.
+    let settles: u32 = journal
+        .rsplit("\"mod_settles\":")
+        .next()
+        .and_then(|rest| rest.split('}').next())
+        .and_then(|n| n.trim().parse().ok())
+        .expect("в журнале нет счётчика mod_settles");
+    assert!(
+        settles > 0,
+        "ни один Shift не был задержан на время исправления"
     );
     let _ = std::fs::remove_file(&log);
 }

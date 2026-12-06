@@ -41,6 +41,7 @@ pub struct WinOs {
     inspector: Inspector,
     hook_thread: u32,
     diag: Option<DiagFile>,
+    mod_settles: u32,
 }
 
 fn hwnd(value: u64) -> HWND {
@@ -91,6 +92,7 @@ impl WinOs {
             inspector,
             hook_thread,
             diag,
+            mod_settles: 0,
         }
     }
 
@@ -103,6 +105,11 @@ impl WinOs {
 
     pub fn inspector_respawns(&self) -> u32 {
         self.inspector.respawns
+    }
+
+    /// Сколько задержанных нажатий и отпусканий Shift и Ctrl подано после перенабора.
+    pub fn mod_settles(&self) -> u32 {
+        self.mod_settles
     }
 
     /// Сколько длились пробное и первое обращения к UI Automation, мс.
@@ -198,9 +205,10 @@ impl Os for WinOs {
     }
 
     fn tap(&mut self, stroke: Stroke) {
-        // Модификаторы приводятся к тем, с которыми клавиша была нажата. Что человек держит
-        // сейчас, известно из наблюдений перехвата; собственные нажатия туда не попадают.
-        let held = self.gate.phys_bits();
+        // Модификаторы приводятся к тем, с которыми клавиша была нажата. Отсчёт идёт от того, что
+        // считает нажатым система. Во время перенабора Shift и Ctrl человека перехват
+        // задерживает, поэтому между нашими нажатиями это состояние не меняется.
+        let held = self.gate.sys_bits();
         let is = |m: PhysMod| held & m as u8 != 0;
         let mut before: Vec<INPUT> = Vec::with_capacity(4);
         let mut after: Vec<INPUT> = Vec::with_capacity(4);
@@ -241,6 +249,30 @@ impl Os for WinOs {
         inputs.push(key(stroke.pos.scan, stroke.pos.extended, false));
         inputs.push(key(stroke.pos.scan, stroke.pos.extended, true));
         inputs.extend(after.into_iter().rev());
+        unsafe {
+            SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+        }
+    }
+
+    fn settle_mods(&mut self) {
+        let (press, lift) = self.gate.settle_mods();
+        if press | lift == 0 {
+            return;
+        }
+        let mut inputs: Vec<INPUT> = Vec::with_capacity(4);
+        for (which, k) in [
+            (PhysMod::LShift, LSHIFT),
+            (PhysMod::RShift, RSHIFT),
+            (PhysMod::LCtrl, LCTRL),
+            (PhysMod::RCtrl, RCTRL),
+        ] {
+            if lift & which as u8 != 0 {
+                inputs.push(key(k.0, k.1, true));
+            } else if press & which as u8 != 0 {
+                inputs.push(key(k.0, k.1, false));
+            }
+        }
+        self.mod_settles += inputs.len() as u32;
         unsafe {
             SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
         }

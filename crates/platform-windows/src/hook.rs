@@ -104,8 +104,8 @@ fn keyboard_event(gate: &Gate, k: &KBDLLHOOKSTRUCT) -> Verdict {
     }
     let vk = k.vkCode as u16;
     if let Some(which) = phys_mod(vk) {
-        gate.modifier(which, !up);
-        return Verdict::Pass;
+        // Во время перенабора Shift и Ctrl задерживаются вместе с остальными клавишами.
+        return gate.modifier(which, !up, unsafe { GetTickCount() });
     }
     if vk == VK_CAPITAL.0 {
         return Verdict::Pass;

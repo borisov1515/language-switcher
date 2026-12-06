@@ -124,6 +124,9 @@ pub trait Os {
     fn switch_layout(&mut self, focus: &Focus, to: &LayoutId) -> bool;
     /// Нажать и отпустить клавишу; событие помечается как собственное.
     fn tap(&mut self, stroke: Stroke);
+    /// Подать Shift и Ctrl, которые человек нажал или отпустил во время перенабора: перехват их
+    /// задержал (`Gate::modifier`).
+    fn settle_mods(&mut self) {}
     fn pause(&mut self, ms: u32);
     /// Прочитать пароль и выделение в поле с фокусом; ждать не дольше 30 мс.
     fn guard(&mut self, focus: &Focus) -> Guard;
@@ -494,7 +497,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             }
             self.rearm();
             if ev.held {
-                self.gate.release(ev.seq);
+                self.release(ev.seq);
             }
         }
     }
@@ -619,6 +622,16 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         self.gate.beat(self.tick32());
     }
 
+    /// Снять задержку клавиш после события `seq`, если за ним ничего не нажато. Shift и Ctrl,
+    /// задержанные перехватом, подаются до снятия: следующая клавиша человека должна застать
+    /// их в системе. Второй раз — для события, которое пришло между подачей и снятием.
+    fn release(&mut self, seq: u64) {
+        self.os.settle_mods();
+        if self.gate.release(seq) {
+            self.os.settle_mods();
+        }
+    }
+
     fn tap_paced(&mut self, stroke: Stroke) {
         self.tap(stroke);
         self.os.pause(self.cfg.pace_ms);
@@ -713,7 +726,10 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         }
         self.rearm();
         if held {
-            self.gate.engine_release();
+            self.os.settle_mods();
+            if self.gate.engine_release() {
+                self.os.settle_mods();
+            }
         }
         self.pump();
     }
@@ -722,6 +738,11 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
     pub fn idle(&mut self) {
         let now = self.os.now();
         self.gate.beat(now as u32);
+        // Задержку мог снять сам перехват (контроллер долго молчал): тогда задержанные Shift и
+        // Ctrl ещё не поданы.
+        if !self.gate.holding() {
+            self.os.settle_mods();
+        }
         // Чтение поля не ответило (первое обращение к UI Automation бывает долгим, чужое окно
         // может зависнуть): спрашиваем снова. Новый запрос заменит зависший поток чтения.
         if let (Some(f), None, Some(sent)) = (self.focus, &self.field, self.probe_sent) {
