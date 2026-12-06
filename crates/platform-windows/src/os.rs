@@ -104,6 +104,11 @@ impl WinOs {
     pub fn inspector_respawns(&self) -> u32 {
         self.inspector.respawns
     }
+
+    /// Сколько длились пробное и первое обращения к UI Automation, мс.
+    pub fn inspector_warm_times(&self) -> (u64, u64) {
+        self.inspector.warm_times()
+    }
 }
 
 impl Os for WinOs {
