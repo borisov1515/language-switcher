@@ -451,10 +451,10 @@ impl Classifier {
             return Verdict::Keep(Reason::TooShort);
         }
         // Одна буква, которая в своём языке не слово, а на её клавише — слово другого языка.
-        // Кириллическая («ф», «ш» → `a`, `I`) исправляется сразу. Латинскими одиночными буквами
-        // (`d`, `c`, `x`) обозначают что угодно, поэтому сама по себе такая буква исправляется,
-        // только если окно написано на языке кандидата; иначе — вместе со следующим словом
-        // (`retro_ok`).
+        // Кириллическая в латинскую («ф», «ш» → `a`, `I`) исправляется сразу. Латинскими
+        // одиночными буквами (`d`, `c`, `x`) обозначают что угодно, а русское «э» бывает
+        // сокращением («до н. э.»), поэтому такая буква сама по себе исправляется, только если
+        // окно написано на языке кандидата; иначе — вместе со следующим словом (`retro_ok`).
         if natural && whole_len == 1 && cur.text == whole && !strict {
             let low = whole.to_lowercase();
             let cur_is_word = cur
@@ -465,11 +465,23 @@ impl Classifier {
                 let fits = |c: &Candidate| {
                     c.text.chars().count() == 1
                         && c.text.to_lowercase() != low
-                        // В ровном тексте буква другой письменности не появляется сама собой.
-                        && !(steady && is_latin(&c.text) != is_latin(whole))
+                        // В ровном тексте буква другого языка не появляется сама собой.
+                        && !steady
                         && c.lang.as_deref().is_some_and(|l| {
-                            shortwords::is_short_word(l, &c.text.to_lowercase())
-                                && (!is_latin(whole) || ctx.leaning == Some(l))
+                            let cl = c.text.to_lowercase();
+                            // Кириллическая буква в латинскую — сразу. Между русским и
+                            // украинским — если буква кандидата в `ratio_short` раз чаще («ы» →
+                            // «і», но не «э» → «є»: «до н. э.»). В остальных случаях — только
+                            // когда окно написано на языке кандидата.
+                            let much_more_frequent = || {
+                                let f = self.models.get(l).and_then(|m| m.lookup(&cl));
+                                let fu = cur_model.and_then(|m| m.lookup(&low)).unwrap_or(0.0);
+                                f.is_some_and(|f| f >= fu * th.ratio_short)
+                            };
+                            shortwords::is_short_word(l, &cl)
+                                && (ctx.leaning == Some(l)
+                                    || (!is_latin(whole)
+                                        && (is_latin(&c.text) || much_more_frequent())))
                         })
                 };
                 if let Some(candidate) = cands.iter().position(fits) {

@@ -742,3 +742,40 @@ fn camel_case_brand_typed_in_russian_layout() {
     s.type_as("userId ", "en");
     assert_eq!(s.doc, "userId ");
 }
+
+fn sim_with(start: &str, layouts: &[&str]) -> Sim {
+    let mut s = sim(start);
+    s.ctl.config.layouts = layouts.iter().map(|l| LayoutId(l.to_string())).collect();
+    s
+}
+
+#[test]
+fn russian_abbreviation_with_e_is_not_turned_into_ukrainian() {
+    // «э» на клавише украинского «є». В русском тексте это сокращение или междометие.
+    let mut s = sim_with("ru", &["en", "ru", "uk"]);
+    s.type_as("в 5 веке до н. э. было так ", "ru");
+    assert_eq!(s.doc, "в 5 веке до н. э. было так ");
+    assert_eq!(s.layout.0, "ru");
+    let mut s = sim_with("ru", &["en", "ru", "uk"]);
+    s.type_as("это э как сказать ", "ru");
+    assert_eq!(s.doc, "это э как сказать ");
+}
+
+#[test]
+fn ukrainian_single_letter_typed_in_russian_layout() {
+    // «і» — одно из самых частых украинских слов, «ы» в русском словом не бывает.
+    let mut s = sim_with("ru", &["en", "uk", "ru"]);
+    s.type_as("і я тут ", "uk");
+    assert_eq!(s.doc, "і я тут ");
+    assert_eq!(s.layout.0, "uk");
+    // Посреди ровного русского текста буква остаётся.
+    let mut s = sim_with("ru", &["en", "ru", "uk"]);
+    s.type_as("вот эта буква ы тут ", "ru");
+    assert_eq!(s.doc, "вот эта буква ы тут ");
+    // «є» вместо «э» — когда в окне уже пишут по-украински.
+    let mut s = sim_with("uk", &["en", "uk", "ru"]);
+    s.type_as("дякую тобі дуже ", "uk");
+    s.force_layout("ru");
+    s.type_as("є ", "uk");
+    assert_eq!(s.doc, "дякую тобі дуже є ");
+}
