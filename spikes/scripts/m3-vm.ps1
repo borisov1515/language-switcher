@@ -87,6 +87,7 @@ $Scen = @(
  @{ id='d'; desc='EN: cgfcb,j␣ → спасибо␣, RU'; start=$EN; keys='cgfcb,j '; exp='спасибо '; lay=$RU }
  @{ id='e'; desc='EN: быстро ghbdtn vbh␣ (пауза 20 мс) → привет мир␣, RU'; start=$EN; keys='ghbdtn vbh '; delay=20; exp='привет мир '; lay=$RU }
  @{ id='f'; desc='EN: ghbdtn␣ (→ привет␣), смена окна (Alt+Tab и снова Alt+Tab), Backspace → привет (стёрт один знак)'; start=$EN; keys='ghbdtn '; after='switch'; mid='привет '; midlay=$RU; exp='привет'; lay=$RU }
+ @{ id='n'; desc='Enter и сразу ghbdtn␣ → последняя строка привет␣, RU'; start=$EN; keys='ghbdtn '; pre='enter'; exp='привет '; lay=$RU; lastline=$true }
  @{ id='f2'; desc='EN: ghbdtn␣ в #a (→ привет␣), щелчок мышью в #b (там xy), Backspace → #b=x, #a=привет␣'; start=$EN; keys='ghbdtn '; after='click'; web=$true; mid='привет '; midlay=$RU; exp='привет '; expb='x'; lay=$RU }
 )
 
@@ -113,6 +114,7 @@ function Run-App([string]$an, [string]$tag) {
       $lay0 = Set-StartLayout $sc.start $d.win
       & $d.reset; $null = Diag-New
       $delay = if ($sc.delay) { $sc.delay } else { 60 }
+      if ($sc.pre -eq 'enter') { Key-Enter }
       Type-Keys $sc.keys $delay; Start-Sleep -Milliseconds 1500
       $mid = $null; $midlay = $null; $away = $null; $back = $null
       if ($sc.after) {
@@ -126,6 +128,8 @@ function Run-App([string]$an, [string]$tag) {
       }
       $f = SpikeJ 'fg'
       if ($sc.after -eq 'click') { $got = Parse-Title $f.title 'a'; $gotb = Parse-Title $f.title 'b' } else { $got = & $d.read; $gotb = $null }
+      if ($sc.lastline) { $got = ([string]$got -split "?
+")[-1] }
       $dg = Diag-New
       $shot = $null; if ($i -eq 1) { $shot = M3Shot "$tag-$an-$($sc.id)" }
       $tok = ($got -ceq $sc.exp) -and (-not $sc.expb -or $gotb -ceq $sc.expb)
@@ -187,21 +191,26 @@ foreach ($p in $Parts) {
           Mouse-Click 300 $script:BY; Start-Sleep -Milliseconds 300; Sel-All-Del
           Mouse-Click 300 $script:AY; Start-Sleep -Milliseconds 300; Sel-All-Del
           if ($ck -eq 'click') { Mouse-Click 300 $script:BY; Start-Sleep -Milliseconds 300 }
+          # Прогон 4: tabpause — Tab, пауза 1,5 с, слово; splitclick/splittab — ghb в #a, щелчок/Tab в #b, dtn␣ (FR-13: без исправления)
           $lay0 = Set-StartLayout $EN 'LS-Spike Fields'
           $null = Diag-New
           switch ($ck) {
             'first' { Type-Keys 'ghbdtn ' 60 }
             'tab'   { Key-Tab; Type-Keys 'ghbdtn ' 60 }
             'click' { Mouse-Click 300 $script:AY; Type-Keys 'ghbdtn ' 60 }
+            'tabpause'   { Key-Tab; Start-Sleep -Milliseconds 1500; Type-Keys 'ghbdtn ' 60 }
+            'splitclick' { Type-Keys 'ghb' 60; Mouse-Click 300 $script:BY; Type-Keys 'dtn ' 60 }
+            'splittab'   { Type-Keys 'ghb' 60; Key-Tab; Type-Keys 'dtn ' 60 }
           }
           Start-Sleep -Milliseconds 1500
           $f = SpikeJ 'fg'; $dg = Diag-New
           $ga = Parse-Title $f.title 'a'; $gb = Parse-Title $f.title 'b'
-          $ea = if ($ck -eq 'tab') { '' } else { 'привет ' }; $eb = if ($ck -eq 'tab') { 'привет ' } else { '' }
-          $tok = ($ga -ceq $ea) -and ($gb -ceq $eb); $lok = ($f.layout -eq $RU)
+          $exp = @{ first=@('привет ',''); click=@('привет ',''); tab=@('','привет '); tabpause=@('','привет '); splitclick=@('ghb','dtn '); splittab=@('ghb','dtn ') }[$ck]
+          $ea = $exp[0]; $eb = $exp[1]; $elay = if ($ck -like 'split*') { $EN } else { $RU }
+          $tok = ($ga -ceq $ea) -and ($gb -ceq $eb); $lok = ($f.layout -eq $elay)
           $shot = $null; if ($i -eq 1 -or -not ($tok -and $lok)) { $shot = M3Shot "$Tag-$Browser-$ck-$i" }
-          Rec ([ordered]@{ step='M3-web3'; agent_args=$AgentArgs; start_layout=$lay0; app=$bn; exe=$f.exe; field='textarea #a/#b (fields.html)'; scenario=$ck; rep=$i; keys='ghbdtn '
-            expected_a=$ea; observed_a=$ga; expected_b=$eb; observed_b=$gb; text_ok=$tok; layout_expected=$RU; layout_observed=$f.layout; layout_ok=$lok
+          Rec ([ordered]@{ step='M3-web3'; agent_args=$AgentArgs; start_layout=$lay0; app=$bn; exe=$f.exe; field='textarea #a/#b (fields.html)'; scenario=$ck; rep=$i; keys=$(if ($ck -like 'split*') { 'ghb | dtn ' } else { 'ghbdtn ' })
+            expected_a=$ea; observed_a=$ga; expected_b=$eb; observed_b=$gb; text_ok=$tok; layout_expected=$elay; layout_observed=$f.layout; layout_ok=$lok
             diag=(Diag-Sum $dg); diag_lines=@($dg); shot=$shot; verified_by='заголовок окна страницы (a=…, b=…) через ls-spike fg; раскладка — ls-spike fg'; confirmed='автоматически' })
           "{0} {1}#{2}: text={3} lay={4} a=[{5}] b=[{6}] | {7}" -f $Browser,$ck,$i,$tok,$lok,$ga,$gb,(Diag-Sum $dg)
         }
