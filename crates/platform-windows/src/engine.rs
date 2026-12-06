@@ -174,6 +174,12 @@ pub struct EngineConfig {
     pub sync_ms: u32,
     /// Вместе с `sync_ms`: Shift и Ctrl подаются отдельно от клавиши, с ожиданием между ними.
     pub sync_split: bool,
+    /// Вместе с `sync_ms`: сколько раз подряд ждать ответа окна перед стиранием, перед запросом
+    /// раскладки, после её смены и перед клавишей человека, отдаваемой после перенабора.
+    /// Ответ приходит между двумя сообщениями окна, поэтому N ответов означают, что окно
+    /// разобрало не меньше N−1 сообщений из своей очереди или очередь пуста. 0 — как 1 после
+    /// смены раскладки и ни разу в остальных местах. Для опытов.
+    pub sync_barrier: u32,
     /// Клавиши человека, задержанные на время перенабора, подаются не раньше чем через столько
     /// мс после него и друг после друга (ADR-028). Поданные пачкой сразу за перенабором, они
     /// пропадали в Блокноте, и следующее исправление стирало лишнее.
@@ -190,6 +196,7 @@ impl EngineConfig {
             before_switch_ms: 0,
             sync_ms: 0,
             sync_split: false,
+            sync_barrier: 0,
             replay_pace_ms: 10,
         }
     }
@@ -715,7 +722,10 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             self.os.pause(wait as u32);
         }
         match self.focus {
-            Some(f) if self.cfg.sync_ms > 0 => self.tap_in(stroke, &f, false),
+            Some(f) if self.cfg.sync_ms > 0 => {
+                self.barrier(&f);
+                self.tap_in(stroke, &f, false);
+            }
             _ => self.tap(stroke),
         }
         self.retyped_at = Some(self.os.now());
@@ -737,6 +747,23 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         if self.gate.release(seq) {
             self.os.settle_mods();
         }
+    }
+
+    /// Дождаться, пока окно разберёт свою очередь (`EngineConfig::sync_barrier`). На всё
+    /// ожидание не больше `sync_ms`.
+    fn barrier(&mut self, focus: &Focus) {
+        let limit = self.cfg.sync_ms;
+        if limit == 0 {
+            return;
+        }
+        let started = self.os.now();
+        for _ in 0..self.cfg.sync_barrier {
+            self.os.sync(focus, limit);
+            if self.os.now().saturating_sub(started) >= Millis::from(limit) {
+                break;
+            }
+        }
+        self.gate.beat(self.tick32());
     }
 
     /// Нажатие при перенаборе в поле `focus`: с ожиданием окна, если оно включено.
@@ -798,12 +825,16 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             self.note("skip", "password", 0, 0, false);
             return;
         }
+        // Последние клавиши человека должны дойти до поля раньше стирания.
+        self.barrier(&focus);
         if guard.selection.is_some_and(|len| len > 0) {
             self.tap_in(Stroke::plain(scan::DELETE, true), &focus, true);
         }
         for _ in 0..backspaces {
             self.tap_in(Stroke::plain(scan::BACKSPACE, false), &focus, true);
         }
+        // Запрос раскладки идёт в окно в обход очереди ввода: стирания должны быть разобраны.
+        self.barrier(&focus);
         if self.cfg.before_switch_ms > 0 {
             self.os.pause(self.cfg.before_switch_ms);
             self.gate.beat(self.tick32());
@@ -814,10 +845,11 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             self.os.pause(self.cfg.after_switch_ms);
             self.gate.beat(self.tick32());
         }
-        if self.cfg.sync_ms > 0 {
+        if self.cfg.sync_ms > 0 && self.cfg.sync_barrier == 0 {
             self.os.sync(&focus, self.cfg.sync_ms);
             self.gate.beat(self.tick32());
         }
+        self.barrier(&focus);
         // Если раскладка не подтвердилась, те же клавиши вернут в поле исходный текст: слово
         // останется таким, каким его набрал человек.
         for k in &keys {
