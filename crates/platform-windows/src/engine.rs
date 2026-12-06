@@ -239,6 +239,11 @@ const PROBE_RETRY_MS: Millis = 500;
 /// Сколько мс после перенабора задержанные клавиши человека подаются с осторожностью
 /// (`EngineConfig::replay_pace_ms`).
 const REPLAY_CARE_MS: Millis = 500;
+/// Задержанный Shift или Ctrl человека подаётся не раньше чем через столько мс после нашего
+/// последнего нажатия. Блокнот Windows 11 обрабатывает нажатия с запозданием: Shift, поданный
+/// сразу за нашей клавишей и примерно через 10 мс после буквы перед ней, делал эту букву
+/// заглавной («созвон в Zoom» → «созвон В Zoom», прогоны в ВМ 6 декабря).
+const MOD_QUIET_MS: Millis = 30;
 /// Сколько мс фокус должен пробыть на другом поле того же окна, чтобы слово было сброшено:
 /// страница может на десятки мс перевести фокус в другое поле и тут же вернуть его.
 const ELEMENT_SETTLE_MS: Millis = 200;
@@ -757,14 +762,38 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
     /// свои модификаторы, а поданный раньше времени Shift пришлось бы снимать вокруг клавиш,
     /// нажатых до него. Блокнот такую обёртку не выдерживает: «созвон в Zoom» выходило как
     /// «созвон В Zoom» (третий прогон в ВМ, 6 декабря).
+    ///
+    /// Перед подачей выдерживается `MOD_QUIET_MS` после нашего последнего нажатия. Клавиши,
+    /// нажатые за это время, идут первыми.
     fn release(&mut self, seq: u64) {
         if !self.gate.is_empty() {
+            return;
+        }
+        if self.quiet_before_mods() && !self.gate.is_empty() {
             return;
         }
         self.os.settle_mods();
         if self.gate.release(seq) {
             self.os.settle_mods();
         }
+    }
+
+    /// Если задержанные Shift или Ctrl ждут подачи, а наше последнее нажатие было только что,
+    /// выждать остаток `MOD_QUIET_MS`. `true` — пришлось ждать.
+    fn quiet_before_mods(&mut self) -> bool {
+        if !self.gate.mods_pending() {
+            return false;
+        }
+        let Some(t) = self.retyped_at else {
+            return false;
+        };
+        let wait = (t + MOD_QUIET_MS).saturating_sub(self.os.now());
+        if wait == 0 {
+            return false;
+        }
+        self.os.pause(wait as u32);
+        self.gate.beat(self.tick32());
+        true
     }
 
     /// Дождаться, пока окно разберёт свою очередь (`EngineConfig::sync_barrier`). На всё

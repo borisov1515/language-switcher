@@ -580,6 +580,11 @@ impl Gate {
         (press, lift)
     }
 
+    /// Есть Shift или Ctrl, чьё нажатие или отпускание задержано и ещё не подано.
+    pub fn mods_pending(&self) -> bool {
+        (self.phys.load(O) ^ self.sys.load(O)) & HELD_MODS != 0
+    }
+
     pub fn caps_on(&self) -> bool {
         self.caps.load(O)
     }
