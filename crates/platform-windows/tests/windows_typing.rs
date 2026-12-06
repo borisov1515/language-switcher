@@ -450,8 +450,8 @@ fn typing_is_fixed_undone_and_guarded_on_real_windows() {
     let settles: u32 = journal
         .rsplit("\"mod_settles\":")
         .next()
-        .and_then(|rest| rest.split('}').next())
-        .and_then(|n| n.trim().parse().ok())
+        .and_then(|rest| rest.split(|c: char| !c.is_ascii_digit()).next())
+        .and_then(|n| n.parse().ok())
         .expect("в журнале нет счётчика mod_settles");
     assert!(
         settles > 0,
