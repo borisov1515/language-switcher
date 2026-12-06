@@ -1,6 +1,21 @@
 # 09_Video
 
-Videos, animated logo, screen recordings. Empty for now.
+Videos, animated logo, screen recordings.
+
+## What is here (2026-12-06)
+
+Motion graphics built from the brand templates, not recordings of the program. English captions are burned in; the sound track is silent (add music on the platform if you like).
+
+| File | Format | Length | Shows |
+|---|---|---|---|
+| `typoglot-reel-fix-1080x1920.mp4` | vertical, Reels / Shorts / TikTok | 14.4 s | Fix as you type: `ghbdtn → привет`, `руддщ → hello`, `lzre. → дякую` |
+| `typoglot-reel-fix-cover-1080x1920.png` | cover for the clip above | | |
+| `typoglot-short-match-1080x1920.mp4` | vertical | 16 s | Match the chat: Ukrainian chat, English chat, the badge changes before the first letter |
+| `typoglot-short-match-cover-1080x1920.png` | cover for the clip above | | |
+| `typoglot-x-fix-1600x900.mp4` | landscape, X / LinkedIn | 9.6 s | Fix as you type, short loop |
+| `typoglot-x-fix-poster-1600x900.png` | poster frame for the clip above | | |
+
+Built by `brand/tools/video/render_video.js` in the repository; scenes are the `.html` files next to it. Real screen recordings are still to come before release.
 
 ## Ideas, in priority order
 

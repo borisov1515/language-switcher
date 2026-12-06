@@ -1,4 +1,4 @@
-/* Typoglot site: language menu, currency, keys demo, analytics consent. No dependencies. */
+/* Typoglot site: language menu, currency, keys demo, waitlist form, analytics consent. No dependencies. */
 (function () {
   var doc = document, root = doc.documentElement;
   function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
@@ -46,6 +46,27 @@
       }, 320);
     }, 4200);
   }
+
+  // Waitlist: sends the address to /api/subscribe and shows the answer in place.
+  doc.querySelectorAll('form[data-waitlist]').forEach(function (f) {
+    var el = f.elements, msg = f.querySelector('.waitlist__msg'), btn = f.querySelector('button');
+    f.noValidate = true;
+    function say(kind, key) { msg.hidden = false; msg.className = 'waitlist__msg is-' + kind; msg.textContent = msg.dataset[key]; }
+    f.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var email = el.email.value.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { say('bad', 'bad'); el.email.focus(); return; }
+      btn.disabled = true;
+      fetch(f.action, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email, lang: el.lang.value, src: el.src.value, company: el.company.value }) })
+        .then(function (r) {
+          if (r.ok) { f.classList.add('is-done'); say('ok', 'ok'); }
+          else say('bad', r.status === 400 ? 'bad' : 'err');
+        })
+        .catch(function () { say('bad', 'err'); })
+        .then(function () { btn.disabled = false; });
+    });
+  });
 
   // Google Analytics loads only after the visitor allows it.
   var ga = doc.body.dataset.ga, box = doc.querySelector('.consent');

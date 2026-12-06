@@ -2,7 +2,7 @@
 
 Each post names the picture to attach from `04_Social/posts/`. Pick the size by platform: Instagram feed `1080x1350` (or `1080x1080`), Stories and Reels covers `story-*-1080x1920`, X and LinkedIn `1600x900`, Facebook and Threads `1080x1350` or `1080x1080`.
 
-Rules: no claims about speed or accuracy, no "available now", no prices with "sale". One hashtag set per post at most, at the end. After release, swap the last line for "Download for Windows: typoglot.com/download".
+Rules: no claims about speed or accuracy, no "available now", no prices with "sale". Every post carries the positioning line "No AI models. No cloud." (wording rules: `AI_BRIEF.md`, section 3a); add it as the last line before "Coming soon" to posts 1–10 below. One hashtag set per post at most, at the end. After release, swap the last line for "Download for Windows: typoglot.com/download".
 
 ---
 
@@ -48,6 +48,17 @@ Every fix and every skip comes with its reason, in plain words: "Left userId as 
 Pay once or pay monthly: 19.99 once, or 4.99 a month. The same Typoglot either way.
 You'll be able to buy it at typoglot.com when it comes out.
 
+**11. No AI models, no cloud** · picture `post-noai` (1600x900) or clip `09_Video/typoglot-x-fix-1600x900.mp4`
+No AI models. No cloud.
+Typoglot fixes words typed in the wrong layout with dictionaries and letter statistics, right on your computer. Turn off Wi-Fi and nothing changes.
+Coming soon for Windows. typoglot.com
+
+**12. Waitlist** · picture `post-intro`
+Typoglot is coming soon for Windows. Leave your email at typoglot.com and get a month free at launch.
+One email on launch day, with your code. No newsletter.
+
+Ready campaign sets (texts, video, covers, alt text) are in `12_Campaigns`; the first is `2026-12-trial-posts`.
+
 ---
 
 ## Hashtags
@@ -59,7 +70,7 @@ Use 3 to 5, never more. English only.
 - Developers: `#devtools #programming #windowsdev`
 - Languages: `#ukrainian #russian #languagelearning` (only with posts that actually show that language)
 
-Never: flags, country hashtags, political tags, `#AI`.
+Never: flags, country hashtags, political tags, `#AI`, `#NoAI`.
 
 ## Launch-day short post (X, Threads, Bluesky)
 

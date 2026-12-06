@@ -58,7 +58,18 @@
         <p class="muted">Typoglot non è ancora uscito. Il download comparirà in questa pagina.</p>
       </div>
     </div>
-    <div class="dl__actions"><span class="soon-tag"><i></i>Presto per Windows</span></div>
+    <div class="dl__actions"><span class="soon-tag"><i></i>Presto per Windows</span><form class="waitlist" id="waitlist-download" action="/api/subscribe" method="post" data-waitlist>
+      <p class="waitlist__h">Lascia la tua email e ricevi un mese di Typoglot gratis all'uscita.</p>
+      <div class="waitlist__row">
+        <label class="sr-only" for="wl-download">Email</label>
+        <input class="waitlist__input" id="wl-download" type="email" name="email" required maxlength="254" autocomplete="email" inputmode="email" placeholder="tu@esempio.com">
+        <input class="waitlist__hp" type="text" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <input type="hidden" name="lang" value="it"><input type="hidden" name="src" value="download">
+        <button class="btn btn--primary btn--lg" type="submit">Avvisami</button>
+      </div>
+      <p class="small waitlist__note">Una sola email il giorno dell'uscita, con il tuo codice. Niente newsletter. <a href="/it/privacy">Privacy</a></p>
+      <p class="waitlist__msg" role="status" aria-live="polite" hidden data-ok="Fatto. Ti scriveremo il giorno dell&#x27;uscita." data-bad="Controlla l&#x27;indirizzo email." data-err="Invio non riuscito. Riprova tra poco."></p>
+    </form></div>
     <dl class="specs">
       <div><dt>Funziona su</dt><dd>Windows 10 (22H2) e Windows 11</dd></div>
       <div><dt>Diritti di installazione</dt><dd>Non servono diritti di amministratore</dd></div>

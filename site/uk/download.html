@@ -58,7 +58,18 @@
         <p class="muted">Typoglot ще не вийшов. Посилання для завантаження з'явиться на цій сторінці.</p>
       </div>
     </div>
-    <div class="dl__actions"><span class="soon-tag"><i></i>Незабаром для Windows</span></div>
+    <div class="dl__actions"><span class="soon-tag"><i></i>Незабаром для Windows</span><form class="waitlist" id="waitlist-download" action="/api/subscribe" method="post" data-waitlist>
+      <p class="waitlist__h">Залиште пошту й отримайте місяць Typoglot у подарунок, коли він вийде.</p>
+      <div class="waitlist__row">
+        <label class="sr-only" for="wl-download">Електронна пошта</label>
+        <input class="waitlist__input" id="wl-download" type="email" name="email" required maxlength="254" autocomplete="email" inputmode="email" placeholder="you@example.com">
+        <input class="waitlist__hp" type="text" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <input type="hidden" name="lang" value="uk"><input type="hidden" name="src" value="download">
+        <button class="btn btn--primary btn--lg" type="submit">Повідомити мене</button>
+      </div>
+      <p class="small waitlist__note">Один лист у день запуску, з вашим кодом. Жодних розсилок. <a href="/uk/privacy">Приватність</a></p>
+      <p class="waitlist__msg" role="status" aria-live="polite" hidden data-ok="Готово. Напишемо в день запуску." data-bad="Перевірте адресу пошти." data-err="Не вдалося надіслати. Спробуйте трохи пізніше."></p>
+    </form></div>
     <dl class="specs">
       <div><dt>Працює на</dt><dd>Windows 10 (22H2) і Windows 11</dd></div>
       <div><dt>Права для встановлення</dt><dd>Права адміністратора не потрібні</dd></div>

@@ -1,7 +1,7 @@
 {
   "lang_name": "English",
   "title_home": "Typoglot: type in any language, never the wrong one",
-  "desc_home": "Typoglot fixes words typed in the wrong keyboard layout and switches to the right language before you start. For Windows. Works offline.",
+  "desc_home": "Typoglot fixes words typed in the wrong keyboard layout and switches to the right language before you start. For Windows. No AI models, no cloud, works offline.",
   "nav_how": "How it works",
   "nav_pricing": "Pricing",
   "nav_privacy": "Privacy",
@@ -17,7 +17,7 @@
   "cta_download": "Download for Windows",
   "cta_soon": "Coming soon for Windows",
   "cta_how": "See how it works",
-  "hero_meta": "For Windows 10 and 11. Works offline, no account.",
+  "hero_meta": "For Windows 10 and 11. No AI models, no cloud, no account.",
   "demo_aria": "You pressed G, H, B, D, T, N and space in the English layout and got ghbdtn. Typoglot fixed it to привет and switched the layout to Russian.",
   "demo_pressed": "You pressed",
   "demo_got": "You got",
@@ -156,5 +156,19 @@
   "nf_home": "Go to the home page",
   "consent_text": "This site would like to count visits with Google Analytics. It sets cookies only if you agree.",
   "consent_yes": "Allow",
-  "consent_no": "No, thanks"
+  "consent_no": "No, thanks",
+  "fact5_h": "No AI models",
+  "fact5": "Typoglot checks words against dictionaries and letter statistics. No model, no cloud.",
+  "faq9_q": "Does Typoglot use AI?",
+  "faq9_a": "No. There are no AI models in Typoglot and nothing runs in a cloud. It checks each word against dictionaries and letter statistics, right on your computer.",
+  "wl_h": "Leave your email and get a month of Typoglot free at launch.",
+  "wl_label": "Email",
+  "wl_ph": "you@example.com",
+  "wl_btn": "Notify me",
+  "wl_note": "One email on launch day, with your code. No newsletter.",
+  "wl_ok": "Done. We'll write on launch day.",
+  "wl_bad": "Check the email address.",
+  "wl_err": "That didn't go through. Try again a bit later.",
+  "priv7_h": "Launch email",
+  "priv7": "If you leave your email on this site, we keep it, with the date and the page language, to send you one message when Typoglot comes out, with the code for your free month. We don't share it or use it for anything else. The list is stored with Vercel, the company that hosts this site. To have your address deleted, write to <a href=\"mailto:hello@typoglot.com\">hello@typoglot.com</a>."
 }

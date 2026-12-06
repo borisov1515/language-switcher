@@ -1,391 +1,423 @@
 {
- "schema": "typoglot-brand-facts/1",
- "updated": "2026-12-05",
- "how_to_use": "Single source of facts for people and AI agents writing about Typoglot. If something is not here or in AI_BRIEF.md, do not invent it: ask the owner. Values marked status=planned or verified=false must not be presented as done.",
- "product": {
-  "name": "Typoglot",
-  "name_rules": "One word, capital T only: Typoglot. Never TypoGlot, TYPOGLOT, Typo-glot. Not declined in Russian or Ukrainian text (в Typoglot). Possessive in English is fine: Typoglot's.",
-  "pronunciation": "TY-po-glot, /ˈtaɪ.pə.ɡlɒt/",
-  "etymology": "typo + polyglot",
-  "category": "Keyboard layout fixer and automatic language switcher for Windows",
-  "one_liner": "Typoglot fixes words typed in the wrong keyboard layout and switches to the right language before you start, by reading the chat you're in.",
-  "promise": "The right language, before the first letter.",
-  "slogan": "Type in any language. Never the wrong one.",
-  "status": "pre-release",
-  "status_note": "Not released yet. Use 'Coming soon for Windows'. Never say it is available, downloadable or for sale until release.date is set.",
-  "release": {
-   "version": "1.0.0",
-   "date": null,
-   "download_url": null
-  },
-  "platforms": {
-   "windows": "Windows 10 (22H2) and Windows 11",
-   "macos": "planned next, no date"
-  },
-  "install": "Small installer, no administrator rights needed",
-  "launch_languages": [
-   {
-    "name": "English",
-    "code": "EN"
-   },
-   {
-    "name": "Russian",
-    "code": "RU"
-   },
-   {
-    "name": "Ukrainian",
-    "code": "UA"
-   }
-  ],
-  "launch_languages_note": "Typoglot works with keyboard layouts installed in Windows. Only these three are verified for release. Greek, German and others are 'on the way': do not list them as supported.",
-  "features": [
-   {
-    "name": "Fix as you type",
-    "what": "Type a word in the wrong layout and press space: Typoglot retypes it in the right layout and switches the layout, so the next word comes out right too. Keeps capitals and punctuation.",
-    "example": "ghbdtn → привет"
-   },
-   {
-    "name": "Match the chat",
-    "what": "Open a chat in another language and the keyboard is already in that language before the first letter. Reads the visible conversation on the computer, not the app menus. Never switches mid-word."
-   },
-   {
-    "name": "Leaves what you meant",
-    "what": "Links, emails, code and names stay as they are. When unsure, Typoglot does nothing."
-   },
-   {
-    "name": "Undo fix",
-    "what": "Backspace right after a fix restores the word exactly as typed; that word is left alone for the rest of the session."
-   },
-   {
-    "name": "Pause",
-    "what": "Pause for an hour or for one app from the tray."
-   },
-   {
-    "name": "Layout badge",
-    "what": "Small badge near the cursor with the language code (EN, RU, UA)."
-   },
-   {
-    "name": "Why panel",
-    "what": "Lists recent decisions, each with its reason in plain words."
-   }
-  ],
-  "works_in": "Any Windows app: messengers, browsers, editors, mail. No plug-ins or extensions."
- },
- "privacy": {
-  "facts": [
-   "Works fully offline: the program has no network code.",
-   "No account, no sign-up.",
-   "What you type and what is on your screen is never written to disk or logged.",
-   "Nothing is sent anywhere, not even to the publisher.",
-   "Password fields: Typoglot does nothing and remembers nothing.",
-   "The program has no analytics."
-  ],
-  "website": "typoglot.com counts visits with Google Analytics only after consent (planned; not active until the owner provides the GA ID)."
- },
- "pricing": {
-  "one_time": {
-   "amount": "19.99",
-   "note": "Pay once. Yours to keep."
-  },
-  "monthly": {
-   "amount": "4.99",
-   "note": "Cancel any time."
-  },
-  "currency": "USD or EUR depending on the visitor's country",
-  "same_product": "Both options give the whole program.",
-  "status": "announced on the site, purchase not available yet",
-  "do_not_say": [
-   "free",
-   "free trial",
-   "discount",
-   "lifetime deal"
-  ]
- },
- "publisher": {
-  "name": "Andrii Borysov",
-  "type": "individual developer",
-  "email": "hello@typoglot.com",
-  "email_status": "planned: mailbox to be created by the owner"
- },
- "web": {
-  "site": "https://typoglot.com",
-  "pages": {
-   "home": "https://typoglot.com/",
-   "download": "https://typoglot.com/download",
-   "privacy": "https://typoglot.com/privacy"
-  },
-  "site_languages": [
-   "en",
-   "es",
-   "uk",
-   "ru",
-   "fr",
-   "it",
-   "pt",
-   "tr"
-  ],
-  "social_handle_wanted": "@typoglot",
-  "social_accounts": "see 11_Accounts/Typoglot-accounts (Google Sheet); none registered as of 2026-12-05"
- },
- "audience": {
-  "who": "People who type in more than one alphabet every day.",
-  "markets": [
-   "USA",
-   "Canada",
-   "UK",
-   "Germany",
-   "Israel",
-   "EU"
-  ],
-  "segments": [
-   {
-    "name": "Bilingual emigrants and their families",
-    "message": "Your family chat, your work chat. Typoglot knows which is which."
-   },
-   {
-    "name": "Developers and IT",
-    "message": "Code in English, chat in Ukrainian. No Alt+Shift in between."
-   },
-   {
-    "name": "Translators and teachers",
-    "message": "Leaves what you meant. Fixes what you didn't."
-   },
-   {
-    "name": "Students and newcomers learning a language",
-    "message": "One less thing to think about while you learn."
-   }
-  ],
-  "persona": "Olena, 34, product designer in Berlin: Slack in English, clients in German, family in Ukrainian on Telegram; Windows laptop with three layouts."
- },
- "brand": {
-  "pillars": [
-   {
-    "name": "Invisible",
-    "line": "You won't notice it. That's the point."
-   },
-   {
-    "name": "Private by design",
-    "line": "Nothing you type leaves your computer. Not even to us."
-   },
-   {
-    "name": "You're in charge",
-    "line": "Backspace undoes it. Your choice always wins."
-   },
-   {
-    "name": "Explains itself",
-    "line": "Wondering why? Typoglot will tell you."
-   }
-  ],
-  "personality": "A quiet polyglot friend: attentive, restrained, lightly witty, never preachy.",
-  "voice_rules": [
-   "Show, don't claim: give an example like ghbdtn → привет instead of adjectives.",
-   "Short and plain: one thought per sentence.",
-   "Never blame the user.",
-   "A wink, not a joke.",
-   "Precise about privacy: concrete and checkable.",
-   "Sentence case everywhere.",
-   "US English spelling.",
-   "No exclamation marks in UI; at most one per web page, better none.",
-   "Verb first in buttons.",
-   "Numbers as digits."
-  ],
-  "banned_words": [
-   "AI-powered",
-   "AI",
-   "magic",
-   "seamless",
-   "revolutionary",
-   "intelligent",
-   "smart",
-   "effortless",
-   "game-changer",
-   "spy",
-   "keylogger",
-   "military-grade"
-  ],
-  "vocabulary": {
-   "Fix as you type": "not auto-correct",
-   "Match the chat": "not AI detection or smart switch",
-   "Layout badge": "not indicator or flag",
-   "Undo fix": "not revert",
-   "Pause": "not disable",
-   "Why panel": "not logs or debug",
-   "Layout": "not keyboard language"
-  },
-  "language_rules": [
-   "Never use country flags for languages.",
-   "Ukrainian code is UA, not UK.",
-   "Name languages in English in English text; in their own script in pickers (Українська, Русский).",
-   "No language is shown as the main one; vary the order."
-  ],
-  "competitors": "Never name or criticise competitors. Talk about Typoglot's own properties.",
-  "colors": {
-   "ink": {
-    "hex": "#1C2360",
-    "rgb": [
-     28,
-     35,
-     96
+  "schema": "typoglot-brand-facts/1",
+  "updated": "2026-12-06",
+  "how_to_use": "Single source of facts for people and AI agents writing about Typoglot. If something is not here or in AI_BRIEF.md, do not invent it: ask the owner. Values marked status=planned or verified=false must not be presented as done.",
+  "product": {
+    "name": "Typoglot",
+    "name_rules": "One word, capital T only: Typoglot. Never TypoGlot, TYPOGLOT, Typo-glot. Not declined in Russian or Ukrainian text (в Typoglot). Possessive in English is fine: Typoglot's.",
+    "pronunciation": "TY-po-glot, /ˈtaɪ.pə.ɡlɒt/",
+    "etymology": "typo + polyglot",
+    "category": "Keyboard layout fixer and automatic language switcher for Windows",
+    "one_liner": "Typoglot fixes words typed in the wrong keyboard layout and switches to the right language before you start, by reading the chat you're in.",
+    "promise": "The right language, before the first letter.",
+    "slogan": "Type in any language. Never the wrong one.",
+    "status": "pre-release",
+    "status_note": "Not released yet. Use 'Coming soon for Windows'. Never say it is available, downloadable or for sale until release.date is set.",
+    "release": {
+      "version": "1.0.0",
+      "date": null,
+      "download_url": null
+    },
+    "platforms": {
+      "windows": "Windows 10 (22H2) and Windows 11",
+      "macos": "planned next, no date"
+    },
+    "install": "Small installer, no administrator rights needed",
+    "launch_languages": [
+      {
+        "name": "English",
+        "code": "EN"
+      },
+      {
+        "name": "Russian",
+        "code": "RU"
+      },
+      {
+        "name": "Ukrainian",
+        "code": "UA"
+      }
     ],
-    "role": "'Blue ink', main dark: text and dark backgrounds"
-   },
-   "paper": {
-    "hex": "#F6F4EF",
-    "rgb": [
-     246,
-     244,
-     239
+    "launch_languages_note": "Typoglot works with keyboard layouts installed in Windows. Only these three are verified for release. Greek, German and others are 'on the way': do not list them as supported.",
+    "features": [
+      {
+        "name": "Fix as you type",
+        "what": "Type a word in the wrong layout and press space: Typoglot retypes it in the right layout and switches the layout, so the next word comes out right too. Keeps capitals and punctuation.",
+        "example": "ghbdtn → привет"
+      },
+      {
+        "name": "Match the chat",
+        "what": "Open a chat in another language and the keyboard is already in that language before the first letter. Reads the visible conversation on the computer, not the app menus. Never switches mid-word."
+      },
+      {
+        "name": "Leaves what you meant",
+        "what": "Links, emails, code and names stay as they are. When unsure, Typoglot does nothing."
+      },
+      {
+        "name": "Undo fix",
+        "what": "Backspace right after a fix restores the word exactly as typed; that word is left alone for the rest of the session."
+      },
+      {
+        "name": "Pause",
+        "what": "Pause for an hour or for one app from the tray."
+      },
+      {
+        "name": "Layout badge",
+        "what": "Small badge near the cursor with the language code (EN, RU, UA)."
+      },
+      {
+        "name": "Why panel",
+        "what": "Lists recent decisions, each with its reason in plain words."
+      }
     ],
-    "role": "Main light background, warm"
-   },
-   "signal": {
-    "hex": "#FF5B2E",
-    "rgb": [
-     255,
-     91,
-     46
+    "works_in": "Any Windows app: messengers, browsers, editors, mail. No plug-ins or extensions.",
+    "one_liner_with_positioning": "Typoglot fixes words typed in the wrong keyboard layout and switches to the right language before you start. No AI models, no cloud: everything happens on your computer."
+  },
+  "positioning": {
+    "line": "No AI models. No cloud.",
+    "decided": "2026-12-06, by the owner",
+    "use": "The main difference of Typoglot. Put it in every post, bio and page, next to the slogan.",
+    "row_of_facts": "No AI models · No cloud · No account",
+    "approved_sentences": [
+      "There are no AI models in Typoglot and nothing runs in a cloud.",
+      "It checks each word against dictionaries and letter statistics, right on your computer.",
+      "Typoglot has no network code. Turn off Wi-Fi and nothing changes."
     ],
-    "role": "Accent and left half of the split o; at most 10% of any layout; never body text on paper"
-   },
-   "signal_deep": {
-    "hex": "#C93A12",
-    "role": "Accent text and links on light backgrounds"
-   },
-   "ink_raised": {
-    "hex": "#2C3682",
-    "role": "Cards and demo blocks on ink"
-   },
-   "graphite": {
-    "hex": "#4551A3",
-    "role": "Secondary dark for illustrations"
-   },
-   "stone": {
-    "hex": "#B4BBE3",
-    "role": "Muted text on ink, inactive"
-   },
-   "mist": {
-    "hex": "#E4E1DA",
-    "role": "Light neutral blocks"
-   },
-   "proportion": "ink 60 / paper 30 / signal 10"
+    "how_it_works": "Wrong-layout words: dictionaries with word frequencies, letter statistics (character n-grams) and exception rules. Chat language: the text an app exposes, or the text recognition built into Windows when it exposes none, then a letter-statistics language detector. Everything on the computer.",
+    "do_not_say": [
+      "We don't use AI",
+      "made without AI",
+      "AI-free company",
+      "no machine learning anywhere",
+      "anything against AI or other products",
+      "#AI",
+      "#NoAI"
+    ],
+    "why_scoped": "The claim is about what is inside the program. The program's code, site and promo materials are made with AI tools, so a broader claim would be untrue."
   },
-  "fonts": {
-   "display": "Manrope 700-800 (headlines, logo)",
-   "text": "Inter 400-600",
-   "mono": "JetBrains Mono 500-700 (language codes, typing demos)",
-   "license": "SIL OFL 1.1, all three"
+  "privacy": {
+    "facts": [
+      "No AI models: nothing you type is sent to a model, on the computer or in a cloud.",
+      "Works fully offline: the program has no network code.",
+      "No account, no sign-up.",
+      "What you type and what is on your screen is never written to disk or logged.",
+      "Nothing is sent anywhere, not even to the publisher.",
+      "Password fields: Typoglot does nothing and remembers nothing.",
+      "The program has no analytics."
+    ],
+    "website": "typoglot.com counts visits with Google Analytics only after consent (planned; not active until the owner provides the GA ID)."
   },
-  "logo": {
-   "idea": "The letter o looks the same in Latin, Cyrillic and Greek. It is split in two: left half signal, right half text colour, halves offset vertically like a word typed in the wrong layout.",
-   "rules": [
-    "Use logo files only; never type the name in a font as a logo.",
-    "Halves are always offset; never align, recolour or swap them.",
-    "Clear space = x-height on all sides.",
-    "Minimum size: wordmark 72 px wide; symbol 16 px (small icon version).",
-    "Colour version on paper/white; inverse on ink; mono-white on signal.",
-    "No shadows, outlines, gradients, all-caps."
-   ]
+  "pricing": {
+    "one_time": {
+      "amount": "19.99",
+      "note": "Pay once. Yours to keep."
+    },
+    "monthly": {
+      "amount": "4.99",
+      "note": "Cancel any time."
+    },
+    "currency": "USD or EUR depending on the visitor's country",
+    "same_product": "Both options give the whole program.",
+    "status": "announced on the site, purchase not available yet",
+    "do_not_say": [
+      "free (except the waitlist offer)",
+      "free trial",
+      "discount",
+      "lifetime deal"
+    ]
   },
-  "signature_visual": "Before → after typing demo: wrong word in muted colour struck through in signal, signal arrow, right word. Show EN, RU and UA examples, not only one language.",
-  "demo_examples_public": [
-   "ghbdtn → привет",
-   "руддщ → hello",
-   "lzre. → дякую"
-  ],
-  "demo_examples_not_yet": [
-   "ηελλο → hello (Greek, after verification)",
-   "Yahl → Zahl (German, after verification)"
-  ],
-  "imagery": "Real people at real work, natural light. Never stock smiles, pointing at screens, globes, flags, robots, brains or 'digital' blue backgrounds.",
-  "motion": "Signature motion: the two halves align for 240 ms, pause 400 ms, return in 240 ms, cubic-bezier(0.2,0,0,1). Never animate the layout badge or tray icon."
- },
- "claims": {
-  "allowed": [
-   "Works offline",
-   "No account",
-   "Nothing you type is stored or sent",
-   "Works in any app",
-   "Backspace undoes any fix",
-   "For Windows 10 and 11",
-   "English, Russian and Ukrainian at launch",
-   "macOS is next"
-  ],
-  "not_yet": [
-   "Fix speed under 80 ms",
-   "False fixes under 0.1%",
-   "Any download counts, ratings, reviews or user numbers"
-  ],
-  "rule": "Numbers from requirements are targets; publish only after measurement on the release build."
- },
- "localized": {
-  "en": {
-   "language": "English",
-   "slogan": "Type in any language. Never the wrong one.",
-   "short_description": "Typoglot fixes words typed in the wrong keyboard layout and switches to the right language before you start. For Windows. Works offline.",
-   "cta_pre_release": "Coming soon for Windows",
-   "site_url": "https://typoglot.com/",
-   "proofread_by_native_speaker": true
+  "publisher": {
+    "name": "Andrii Borysov",
+    "type": "individual developer",
+    "email": "hello@typoglot.com",
+    "email_status": "planned: mailbox to be created by the owner"
   },
-  "es": {
-   "language": "Español",
-   "slogan": "Escribe en cualquier idioma. Nunca en el equivocado.",
-   "short_description": "Typoglot corrige las palabras escritas con la distribución de teclado equivocada y cambia al idioma correcto antes de que empieces. Para Windows. Funciona sin conexión.",
-   "cta_pre_release": "Pronto para Windows",
-   "site_url": "https://typoglot.com/es/",
-   "proofread_by_native_speaker": false
+  "web": {
+    "site": "https://typoglot.com",
+    "pages": {
+      "home": "https://typoglot.com/",
+      "download": "https://typoglot.com/download",
+      "privacy": "https://typoglot.com/privacy"
+    },
+    "site_languages": [
+      "en",
+      "es",
+      "uk",
+      "ru",
+      "fr",
+      "it",
+      "pt",
+      "tr"
+    ],
+    "social_handle_wanted": "@typoglot",
+    "social_accounts": "registered by the owner (2026-12-06); handles and links in 11_Accounts/Typoglot-accounts (Google Sheet)"
   },
-  "uk": {
-   "language": "Українська",
-   "slogan": "Пишіть будь-якою мовою. Завжди потрібною.",
-   "short_description": "Typoglot виправляє слова, набрані не в тій розкладці, і вмикає потрібну мову ще до першої літери. Для Windows. Працює без інтернету.",
-   "cta_pre_release": "Незабаром для Windows",
-   "site_url": "https://typoglot.com/uk/",
-   "proofread_by_native_speaker": false
+  "audience": {
+    "who": "People who type in more than one alphabet every day.",
+    "markets": [
+      "USA",
+      "Canada",
+      "UK",
+      "Germany",
+      "Israel",
+      "EU"
+    ],
+    "segments": [
+      {
+        "name": "Bilingual emigrants and their families",
+        "message": "Your family chat, your work chat. Typoglot knows which is which."
+      },
+      {
+        "name": "Developers and IT",
+        "message": "Code in English, chat in Ukrainian. No Alt+Shift in between."
+      },
+      {
+        "name": "Translators and teachers",
+        "message": "Leaves what you meant. Fixes what you didn't."
+      },
+      {
+        "name": "Students and newcomers learning a language",
+        "message": "One less thing to think about while you learn."
+      }
+    ],
+    "persona": "Olena, 34, product designer in Berlin: Slack in English, clients in German, family in Ukrainian on Telegram; Windows laptop with three layouts."
   },
-  "ru": {
-   "language": "Русский",
-   "slogan": "Пишите на любом языке. Всегда на нужном.",
-   "short_description": "Typoglot исправляет слова, набранные не в той раскладке, и включает нужный язык ещё до первой буквы. Для Windows. Работает без интернета.",
-   "cta_pre_release": "Скоро для Windows",
-   "site_url": "https://typoglot.com/ru/",
-   "proofread_by_native_speaker": true
+  "brand": {
+    "pillars": [
+      {
+        "name": "Invisible",
+        "line": "You won't notice it. That's the point."
+      },
+      {
+        "name": "Private by design",
+        "line": "Nothing you type leaves your computer. Not even to us."
+      },
+      {
+        "name": "You're in charge",
+        "line": "Backspace undoes it. Your choice always wins."
+      },
+      {
+        "name": "Explains itself",
+        "line": "Wondering why? Typoglot will tell you."
+      }
+    ],
+    "personality": "A quiet polyglot friend: attentive, restrained, lightly witty, never preachy.",
+    "voice_rules": [
+      "Show, don't claim: give an example like ghbdtn → привет instead of adjectives.",
+      "Short and plain: one thought per sentence.",
+      "Never blame the user.",
+      "A wink, not a joke.",
+      "Precise about privacy: concrete and checkable.",
+      "Sentence case everywhere.",
+      "US English spelling.",
+      "No exclamation marks in UI; at most one per web page, better none.",
+      "Verb first in buttons.",
+      "Numbers as digits."
+    ],
+    "banned_words": [
+      "AI-powered",
+      "AI",
+      "magic",
+      "seamless",
+      "revolutionary",
+      "intelligent",
+      "smart",
+      "effortless",
+      "game-changer",
+      "spy",
+      "keylogger",
+      "military-grade"
+    ],
+    "vocabulary": {
+      "Fix as you type": "not auto-correct",
+      "Match the chat": "not AI detection or smart switch",
+      "Layout badge": "not indicator or flag",
+      "Undo fix": "not revert",
+      "Pause": "not disable",
+      "Why panel": "not logs or debug",
+      "Layout": "not keyboard language"
+    },
+    "language_rules": [
+      "Never use country flags for languages.",
+      "Ukrainian code is UA, not UK.",
+      "Name languages in English in English text; in their own script in pickers (Українська, Русский).",
+      "No language is shown as the main one; vary the order."
+    ],
+    "competitors": "Never name or criticise competitors. Talk about Typoglot's own properties.",
+    "colors": {
+      "ink": {
+        "hex": "#1C2360",
+        "rgb": [
+          28,
+          35,
+          96
+        ],
+        "role": "'Blue ink', main dark: text and dark backgrounds"
+      },
+      "paper": {
+        "hex": "#F6F4EF",
+        "rgb": [
+          246,
+          244,
+          239
+        ],
+        "role": "Main light background, warm"
+      },
+      "signal": {
+        "hex": "#FF5B2E",
+        "rgb": [
+          255,
+          91,
+          46
+        ],
+        "role": "Accent and left half of the split o; at most 10% of any layout; never body text on paper"
+      },
+      "signal_deep": {
+        "hex": "#C93A12",
+        "role": "Accent text and links on light backgrounds"
+      },
+      "ink_raised": {
+        "hex": "#2C3682",
+        "role": "Cards and demo blocks on ink"
+      },
+      "graphite": {
+        "hex": "#4551A3",
+        "role": "Secondary dark for illustrations"
+      },
+      "stone": {
+        "hex": "#B4BBE3",
+        "role": "Muted text on ink, inactive"
+      },
+      "mist": {
+        "hex": "#E4E1DA",
+        "role": "Light neutral blocks"
+      },
+      "proportion": "ink 60 / paper 30 / signal 10"
+    },
+    "fonts": {
+      "display": "Manrope 700-800 (headlines, logo)",
+      "text": "Inter 400-600",
+      "mono": "JetBrains Mono 500-700 (language codes, typing demos)",
+      "license": "SIL OFL 1.1, all three"
+    },
+    "logo": {
+      "idea": "The letter o looks the same in Latin, Cyrillic and Greek. It is split in two: left half signal, right half text colour, halves offset vertically like a word typed in the wrong layout.",
+      "rules": [
+        "Use logo files only; never type the name in a font as a logo.",
+        "Halves are always offset; never align, recolour or swap them.",
+        "Clear space = x-height on all sides.",
+        "Minimum size: wordmark 72 px wide; symbol 16 px (small icon version).",
+        "Colour version on paper/white; inverse on ink; mono-white on signal.",
+        "No shadows, outlines, gradients, all-caps."
+      ]
+    },
+    "signature_visual": "Before → after typing demo: wrong word in muted colour struck through in signal, signal arrow, right word. Show EN, RU and UA examples, not only one language.",
+    "demo_examples_public": [
+      "ghbdtn → привет",
+      "руддщ → hello",
+      "lzre. → дякую"
+    ],
+    "demo_examples_not_yet": [
+      "ηελλο → hello (Greek, after verification)",
+      "Yahl → Zahl (German, after verification)"
+    ],
+    "imagery": "Real people at real work, natural light. Never stock smiles, pointing at screens, globes, flags, robots, brains or 'digital' blue backgrounds.",
+    "motion": "Signature motion: the two halves align for 240 ms, pause 400 ms, return in 240 ms, cubic-bezier(0.2,0,0,1). Never animate the layout badge or tray icon."
   },
-  "fr": {
-   "language": "Français",
-   "slogan": "Écrivez dans n'importe quelle langue. Jamais dans la mauvaise.",
-   "short_description": "Typoglot corrige les mots tapés avec la mauvaise disposition de clavier et passe à la bonne langue avant que vous commenciez. Pour Windows. Fonctionne hors ligne.",
-   "cta_pre_release": "Bientôt pour Windows",
-   "site_url": "https://typoglot.com/fr/",
-   "proofread_by_native_speaker": false
+  "claims": {
+    "allowed": [
+      "Works offline",
+      "No account",
+      "Nothing you type is stored or sent",
+      "Works in any app",
+      "Backspace undoes any fix",
+      "For Windows 10 and 11",
+      "English, Russian and Ukrainian at launch",
+      "macOS is next"
+    ],
+    "not_yet": [
+      "Fix speed under 80 ms",
+      "False fixes under 0.1%",
+      "Any download counts, ratings, reviews or user numbers"
+    ],
+    "rule": "Numbers from requirements are targets; publish only after measurement on the release build."
   },
-  "it": {
-   "language": "Italiano",
-   "slogan": "Scrivi in qualsiasi lingua. Mai in quella sbagliata.",
-   "short_description": "Typoglot corregge le parole scritte con il layout di tastiera sbagliato e passa alla lingua giusta prima che inizi a scrivere. Per Windows. Funziona offline.",
-   "cta_pre_release": "Presto per Windows",
-   "site_url": "https://typoglot.com/it/",
-   "proofread_by_native_speaker": false
+  "localized": {
+    "en": {
+      "language": "English",
+      "slogan": "Type in any language. Never the wrong one.",
+      "short_description": "Typoglot fixes words typed in the wrong keyboard layout and switches to the right language before you start. For Windows. Works offline.",
+      "cta_pre_release": "Coming soon for Windows",
+      "site_url": "https://typoglot.com/",
+      "proofread_by_native_speaker": true
+    },
+    "es": {
+      "language": "Español",
+      "slogan": "Escribe en cualquier idioma. Nunca en el equivocado.",
+      "short_description": "Typoglot corrige las palabras escritas con la distribución de teclado equivocada y cambia al idioma correcto antes de que empieces. Para Windows. Funciona sin conexión.",
+      "cta_pre_release": "Pronto para Windows",
+      "site_url": "https://typoglot.com/es/",
+      "proofread_by_native_speaker": false
+    },
+    "uk": {
+      "language": "Українська",
+      "slogan": "Пишіть будь-якою мовою. Завжди потрібною.",
+      "short_description": "Typoglot виправляє слова, набрані не в тій розкладці, і вмикає потрібну мову ще до першої літери. Для Windows. Працює без інтернету.",
+      "cta_pre_release": "Незабаром для Windows",
+      "site_url": "https://typoglot.com/uk/",
+      "proofread_by_native_speaker": false
+    },
+    "ru": {
+      "language": "Русский",
+      "slogan": "Пишите на любом языке. Всегда на нужном.",
+      "short_description": "Typoglot исправляет слова, набранные не в той раскладке, и включает нужный язык ещё до первой буквы. Для Windows. Работает без интернета.",
+      "cta_pre_release": "Скоро для Windows",
+      "site_url": "https://typoglot.com/ru/",
+      "proofread_by_native_speaker": true
+    },
+    "fr": {
+      "language": "Français",
+      "slogan": "Écrivez dans n'importe quelle langue. Jamais dans la mauvaise.",
+      "short_description": "Typoglot corrige les mots tapés avec la mauvaise disposition de clavier et passe à la bonne langue avant que vous commenciez. Pour Windows. Fonctionne hors ligne.",
+      "cta_pre_release": "Bientôt pour Windows",
+      "site_url": "https://typoglot.com/fr/",
+      "proofread_by_native_speaker": false
+    },
+    "it": {
+      "language": "Italiano",
+      "slogan": "Scrivi in qualsiasi lingua. Mai in quella sbagliata.",
+      "short_description": "Typoglot corregge le parole scritte con il layout di tastiera sbagliato e passa alla lingua giusta prima che inizi a scrivere. Per Windows. Funziona offline.",
+      "cta_pre_release": "Presto per Windows",
+      "site_url": "https://typoglot.com/it/",
+      "proofread_by_native_speaker": false
+    },
+    "pt": {
+      "language": "Português",
+      "slogan": "Escreva em qualquer idioma. Nunca no errado.",
+      "short_description": "O Typoglot corrige palavras digitadas com o layout de teclado errado e muda para o idioma certo antes de você começar. Para Windows. Funciona offline.",
+      "cta_pre_release": "Em breve para Windows",
+      "site_url": "https://typoglot.com/pt/",
+      "proofread_by_native_speaker": false
+    },
+    "tr": {
+      "language": "Türkçe",
+      "slogan": "Her dilde yazın. Yanlış dilde asla.",
+      "short_description": "Typoglot, yanlış klavye düzeninde yazılan kelimeleri düzeltir ve siz yazmaya başlamadan doğru dile geçer. Windows için. Çevrimdışı çalışır.",
+      "cta_pre_release": "Yakında Windows'ta",
+      "site_url": "https://typoglot.com/tr/",
+      "proofread_by_native_speaker": false
+    }
   },
-  "pt": {
-   "language": "Português",
-   "slogan": "Escreva em qualquer idioma. Nunca no errado.",
-   "short_description": "O Typoglot corrige palavras digitadas com o layout de teclado errado e muda para o idioma certo antes de você começar. Para Windows. Funciona offline.",
-   "cta_pre_release": "Em breve para Windows",
-   "site_url": "https://typoglot.com/pt/",
-   "proofread_by_native_speaker": false
+  "brand_book": {
+    "artifact": "https://claude.ai/artifact/F87phSuQNH2doVq1TBfVE3",
+    "pdf": "01_Brand-book/Typoglot-brand-book.pdf",
+    "repo": "https://github.com/borisov1515/language-switcher/tree/main/brand"
   },
-  "tr": {
-   "language": "Türkçe",
-   "slogan": "Her dilde yazın. Yanlış dilde asla.",
-   "short_description": "Typoglot, yanlış klavye düzeninde yazılan kelimeleri düzeltir ve siz yazmaya başlamadan doğru dile geçer. Windows için. Çevrimdışı çalışır.",
-   "cta_pre_release": "Yakında Windows'ta",
-   "site_url": "https://typoglot.com/tr/",
-   "proofread_by_native_speaker": false
+  "waitlist": {
+    "status": "open on typoglot.com since 2026-12-06",
+    "offer": "Leave your email and get a month of Typoglot free at launch.",
+    "what_happens": "One email on launch day, with a code for the free month. No newsletter.",
+    "where": "https://typoglot.com (home page, top and bottom) and https://typoglot.com/download",
+    "do_not_promise": "A date, a discount on the one-time purchase, more than one month, anything not written here.",
+    "data": "Address, page language and date, stored with Vercel (the site's host). Deleted on request: hello@typoglot.com."
   }
- },
- "brand_book": {
-  "artifact": "https://claude.ai/artifact/F87phSuQNH2doVq1TBfVE3",
-  "pdf": "01_Brand-book/Typoglot-brand-book.pdf",
-  "repo": "https://github.com/borisov1515/language-switcher/tree/main/brand"
- }
 }

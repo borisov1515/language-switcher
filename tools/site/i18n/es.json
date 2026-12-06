@@ -1,7 +1,7 @@
 {
   "lang_name": "Español",
   "title_home": "Typoglot: escribe en cualquier idioma, nunca en el equivocado",
-  "desc_home": "Typoglot corrige las palabras escritas con la distribución de teclado equivocada y cambia al idioma correcto antes de que empieces. Para Windows. Funciona sin conexión.",
+  "desc_home": "Typoglot corrige las palabras escritas con la distribución de teclado equivocada y cambia al idioma correcto antes de que empieces. Para Windows. Sin modelos de IA ni nube, funciona sin conexión.",
   "nav_how": "Cómo funciona",
   "nav_pricing": "Precio",
   "nav_privacy": "Privacidad",
@@ -17,7 +17,7 @@
   "cta_download": "Descargar para Windows",
   "cta_soon": "Pronto para Windows",
   "cta_how": "Ver cómo funciona",
-  "hero_meta": "Para Windows 10 y 11. Funciona sin conexión y sin cuenta.",
+  "hero_meta": "Para Windows 10 y 11. Sin modelos de IA, sin nube, sin cuenta.",
   "demo_aria": "Has pulsado G, H, B, D, T, N y espacio con la distribución inglesa y ha salido ghbdtn. Typoglot lo ha corregido a привет y ha cambiado la distribución a ruso.",
   "demo_pressed": "Has pulsado",
   "demo_got": "Ha salido",
@@ -156,5 +156,19 @@
   "nf_home": "Ir al inicio",
   "consent_text": "Este sitio quiere contar las visitas con Google Analytics. Solo instala cookies si das tu permiso.",
   "consent_yes": "Permitir",
-  "consent_no": "No, gracias"
+  "consent_no": "No, gracias",
+  "fact5_h": "Sin modelos de IA",
+  "fact5": "Typoglot compara las palabras con diccionarios y estadísticas de letras. Sin modelo y sin nube.",
+  "faq9_q": "¿Typoglot usa IA?",
+  "faq9_a": "No. En Typoglot no hay modelos de IA y nada se ejecuta en la nube. Compara cada palabra con diccionarios y estadísticas de letras, en tu propio ordenador.",
+  "wl_h": "Deja tu correo y llévate un mes de Typoglot gratis cuando salga.",
+  "wl_label": "Correo electrónico",
+  "wl_ph": "tu@ejemplo.com",
+  "wl_btn": "Avísame",
+  "wl_note": "Un solo correo el día del lanzamiento, con tu código. Sin boletines.",
+  "wl_ok": "Listo. Te escribiremos el día del lanzamiento.",
+  "wl_bad": "Revisa la dirección de correo.",
+  "wl_err": "No se ha podido enviar. Inténtalo un poco más tarde.",
+  "priv7_h": "Correo de lanzamiento",
+  "priv7": "Si dejas tu correo en este sitio, lo guardamos, junto con la fecha y el idioma de la página, para escribirte una sola vez cuando salga Typoglot y enviarte el código de tu mes gratis. No lo compartimos ni lo usamos para nada más. La lista se guarda en Vercel, la empresa que aloja este sitio. Para que borremos tu dirección, escribe a <a href=\"mailto:hello@typoglot.com\">hello@typoglot.com</a>."
 }

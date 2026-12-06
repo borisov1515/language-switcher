@@ -1,7 +1,7 @@
 {
   "lang_name": "Türkçe",
   "title_home": "Typoglot: her dilde yazın, yanlış dilde asla",
-  "desc_home": "Typoglot, yanlış klavye düzeninde yazılan kelimeleri düzeltir ve siz yazmaya başlamadan doğru dile geçer. Windows için. Çevrimdışı çalışır.",
+  "desc_home": "Typoglot, yanlış klavye düzeninde yazılan kelimeleri düzeltir ve siz yazmaya başlamadan doğru dile geçer. Windows için. Yapay zekâ modeli ve bulut yok, çevrimdışı çalışır.",
   "nav_how": "Nasıl çalışır",
   "nav_pricing": "Fiyat",
   "nav_privacy": "Gizlilik",
@@ -17,7 +17,7 @@
   "cta_download": "Windows için indir",
   "cta_soon": "Yakında Windows'ta",
   "cta_how": "Nasıl çalıştığını görün",
-  "hero_meta": "Windows 10 ve 11 için. Çevrimdışı çalışır, hesap gerekmez.",
+  "hero_meta": "Windows 10 ve 11 için. Yapay zekâ modeli yok, bulut yok, hesap yok.",
   "demo_aria": "İngilizce düzende G, H, B, D, T, N ve boşluk tuşlarına bastınız ve ghbdtn çıktı. Typoglot bunu привет olarak düzeltti ve düzeni Rusçaya çevirdi.",
   "demo_pressed": "Bastığınız tuşlar",
   "demo_got": "Çıkan",
@@ -156,5 +156,19 @@
   "nf_home": "Ana sayfaya git",
   "consent_text": "Bu site ziyaretleri Google Analytics ile saymak istiyor. Yalnızca izin verirseniz çerez yerleştirir.",
   "consent_yes": "İzin ver",
-  "consent_no": "Hayır, teşekkürler"
+  "consent_no": "Hayır, teşekkürler",
+  "fact5_h": "Yapay zekâ modeli yok",
+  "fact5": "Typoglot kelimeleri sözlüklerle ve harf istatistikleriyle karşılaştırır. Model yok, bulut yok.",
+  "faq9_q": "Typoglot yapay zekâ kullanıyor mu?",
+  "faq9_a": "Hayır. Typoglot'ta yapay zekâ modeli yoktur ve hiçbir şey bulutta çalışmaz. Her kelimeyi doğrudan bilgisayarınızda sözlüklerle ve harf istatistikleriyle karşılaştırır.",
+  "wl_h": "E-postanızı bırakın, Typoglot çıktığında bir ay hediye edelim.",
+  "wl_label": "E-posta",
+  "wl_ph": "siz@ornek.com",
+  "wl_btn": "Haber ver",
+  "wl_note": "Çıkış günü, kodunuzla birlikte tek bir e-posta. Bülten yok.",
+  "wl_ok": "Tamam. Çıkış günü yazacağız.",
+  "wl_bad": "E-posta adresini kontrol edin.",
+  "wl_err": "Gönderilemedi. Biraz sonra yeniden deneyin.",
+  "priv7_h": "Çıkış e-postası",
+  "priv7": "Bu sitede e-postanızı bırakırsanız, Typoglot çıktığında size bir kez yazmak ve ücretsiz ayınızın kodunu göndermek için adresinizi tarih ve sayfa diliyle birlikte saklarız. Kimseyle paylaşmayız ve başka bir amaçla kullanmayız. Liste, bu siteyi barındıran Vercel şirketinde saklanır. Adresinizin silinmesi için <a href=\"mailto:hello@typoglot.com\">hello@typoglot.com</a> adresine yazın."
 }
