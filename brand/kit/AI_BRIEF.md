@@ -1,0 +1,82 @@
+# Typoglot: brief for AI agents
+
+Read this file first, then `brand-facts.json`. Together they are everything you may say about Typoglot. If a fact is not in them, ask the owner instead of guessing.
+
+Owner: Andrii Borysov (Andrew). He writes in Russian; reply to him in Russian. Everything public-facing is in English unless a task says otherwise.
+
+## 1. What Typoglot is
+
+A Windows app that fixes words typed in the wrong keyboard layout and switches to the right language before you start, by reading the chat you're in. Works offline, no account, stores nothing you type.
+
+- Slogan: **Type in any language. Never the wrong one.**
+- Promise: **The right language, before the first letter.**
+- Website: https://typoglot.com · Contact: hello@typoglot.com · Publisher: Andrii Borysov
+
+## 2. Current status — check before every post
+
+| Fact | Now (2026-12-05) |
+|---|---|
+| Released? | **No.** Say "Coming soon for Windows". Never "download now", "available", "try it". |
+| Price | 19.99 once or 4.99 a month, USD or EUR by country. Announced, **not on sale yet**. Never "free", "trial", "discount". |
+| Languages | English, Russian, Ukrainian only. Others are "on the way"; never list Greek, German etc. as supported. |
+| macOS | "Next", no date. |
+| Social accounts | None registered yet. See `11_Accounts`. |
+| Numbers | No speed, accuracy, download or user numbers may be published. |
+
+When `brand-facts.json` → `product.release.date` is filled, the product is out: switch CTAs to "Download for Windows" and use the release-day texts.
+
+## 3. Voice in 8 rules
+
+1. Show, don't claim. `ghbdtn → привет` beats any adjective.
+2. Short and plain. One thought per sentence.
+3. Never blame the user for a wrong layout.
+4. A wink, not a joke. Light self-irony about typos is fine on social, never in product UI.
+5. Precise about privacy: say what exactly does not leave the computer. Copy privacy answers from `06_Copy/faq.md` word for word.
+6. Sentence case. US spelling. No exclamation marks (at most one per page).
+7. Never use: AI-powered, AI, magic, seamless, revolutionary, intelligent, smart, effortless, game-changer, spy, keylogger (not even "we're not a keylogger"), military-grade.
+8. Never name or criticise competitors. Never use country flags for languages; Ukrainian is **UA**, not UK. No language is "the main one".
+
+Product words: Fix as you type · Match the chat · Layout badge · Undo fix · Pause / Pause for this app · Why panel · layout (not "keyboard language").
+
+## 4. Which file to use
+
+| Task | Use |
+|---|---|
+| Write a post, ad or reply | `06_Copy/launch-posts.md`, `taglines.md`, `faq.md` |
+| Fill a profile (bio, about) | `06_Copy/social-bios.md` (lengths already checked) |
+| Avatar / cover for a platform | `04_Social/avatars`, `04_Social/covers` — table in `06_Copy/social-bios.md` |
+| Picture for a post | `04_Social/posts` (square, portrait, landscape, story) |
+| Link preview, repo preview | `04_Social/link-previews` |
+| Product Hunt | `04_Social/product-hunt`, tagline in `social-bios.md` |
+| Logo on someone else's page | `02_Logo` — colour version on light, inverse on dark; PNG for docs, SVG for web |
+| App icon, store tiles | `03_App-icon`, `03_App-icon/store` |
+| Journalist or partner asks for info | `07_Press-kit` (PDF + fact sheet) |
+| Store listing | `06_Copy/descriptions.md` |
+| Colours, fonts in code | `01_Brand-book/tokens.json` |
+| Any doubt about brand rules | `01_Brand-book/Typoglot-brand-book.pdf` |
+
+Never redraw or retype the logo; use the files. Never edit images in this folder in place: put new versions in `_Inbox` and tell the owner.
+
+## 5. Making new pictures
+
+Prefer the ready images. For new ones:
+
+- Colours: ink `#1C2360` background or paper `#F6F4EF`; signal `#FF5B2E` only for the arrow, strike-through and small accents (≤ 10% of the area).
+- Fonts: Manrope ExtraBold for headlines, Inter for text, JetBrains Mono for typing demos and language codes.
+- Signature visual: wrong word muted and struck through in signal → signal arrow → right word. Show at least two different languages across a series.
+- Bottom line: "Coming soon for Windows · typoglot.com".
+- The templates live in the repository: `brand/tools/render_kit.py` (`--released` switches the bottom line).
+
+## 6. Before you publish anything
+
+- [ ] Status rules in section 2 respected (not released, no prices "on sale", only EN/RU/UA).
+- [ ] No banned words, no competitor names, no flags.
+- [ ] Every number is in `brand-facts.json`.
+- [ ] Privacy statements copied, not paraphrased.
+- [ ] Right image size for the platform.
+- [ ] Logged in `12_Campaigns/Typoglot-content-log` (date, platform, text, image, link).
+- [ ] Anything paid, anything that speaks for Andrew personally, and every account sign-up: ask Andrew first.
+
+## 7. Where to put things
+
+New files go to `_Inbox` unless the task says otherwise. Names: Latin letters, lowercase, hyphens, size in the name for images (`typoglot-post-launch-1080x1350.png`). Campaign material: `12_Campaigns/YYYY-MM-name/`. Real product screenshots: `08_Product-screenshots`. Never store passwords or 2FA codes anywhere in this folder.
