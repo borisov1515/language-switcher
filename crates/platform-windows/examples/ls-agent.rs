@@ -43,8 +43,8 @@ fn main() {
     if let Some(ms) = value("--before-switch").and_then(|p| p.parse().ok()) {
         cfg.before_switch_ms = ms;
     }
-    // Ждать окно после каждого нажатия при перенаборе (не дольше стольких мс); с `--sync-split`
-    // Shift подаётся отдельно от клавиши.
+    // Ждать окно после каждого нажатия при перенаборе не дольше стольких мс (по умолчанию 100,
+    // 0 — не ждать); с `--sync-split` Shift подаётся отдельно от клавиши.
     if let Some(ms) = value("--sync").and_then(|p| p.parse().ok()) {
         cfg.sync_ms = ms;
     }

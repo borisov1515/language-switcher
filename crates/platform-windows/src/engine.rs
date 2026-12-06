@@ -155,8 +155,10 @@ pub trait Os {
     /// задержал (`Gate::modifier`).
     fn settle_mods(&mut self) {}
     /// Дождаться, пока поток окна с фокусом вернётся к разбору сообщений; не дольше `limit_ms`.
-    /// Для опытов (`EngineConfig::sync_ms`).
-    fn sync(&mut self, _focus: &Focus, _limit_ms: u32) {}
+    /// `false` — окно за это время не ответило (`EngineConfig::sync_ms`).
+    fn sync(&mut self, _focus: &Focus, _limit_ms: u32) -> bool {
+        true
+    }
     /// То же, что `tap`, но модификаторы подаются отдельно от клавиши, и после каждой части
     /// ожидается `sync`. Для опытов (`EngineConfig::sync_split`).
     fn tap_split(&mut self, stroke: Stroke, _focus: &Focus, _limit_ms: u32) {
@@ -192,7 +194,11 @@ pub struct EngineConfig {
     /// последний Backspace.
     pub before_switch_ms: u32,
     /// После каждого нажатия при перенаборе и после смены раскладки ждать, пока поток окна
-    /// вернётся к разбору сообщений, но не дольше стольких мс. 0 — не ждать. Для опытов.
+    /// вернётся к разбору сообщений, но не дольше стольких мс (ADR-028). 0 — не ждать. Если
+    /// окно не ответило в срок, до конца этого перенабора его больше не ждём. Блокнот
+    /// Windows 11 при шаге 10 мс изредка всё же терял пробел или букву (3 сообщения из 160
+    /// в наборе с чередованием языков); с ожиданием 200 из 200, цена 0,15 мс на нажатие
+    /// (четвёртый прогон в ВМ, 6 декабря).
     pub sync_ms: u32,
     /// Вместе с `sync_ms`: Shift и Ctrl подаются отдельно от клавиши, с ожиданием между ними.
     pub sync_split: bool,
@@ -216,7 +222,7 @@ impl EngineConfig {
             pace_ms: 10,
             after_switch_ms: 0,
             before_switch_ms: 0,
-            sync_ms: 0,
+            sync_ms: 100,
             sync_split: false,
             sync_barrier: 0,
             replay_pace_ms: 10,
@@ -284,6 +290,8 @@ pub struct Engine<O: Os, C: LayoutCatalog> {
     last_seq: u64,
     /// Когда закончился последний перенабор (для `replay_pace_ms`).
     retyped_at: Option<Millis>,
+    /// Окно не ответило в срок (`sync_ms`): до следующего перенабора его не ждём.
+    sync_off: bool,
     last_reinstall: Millis,
     /// Сколько раз сторож переустановил перехват.
     pub reinstalls: u32,
@@ -316,6 +324,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             probe_sent: None,
             last_seq: 0,
             retyped_at: None,
+            sync_off: false,
             last_reinstall: 0,
             reinstalls: 0,
         };
@@ -714,7 +723,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
     }
 
     /// Отдать программе клавишу человека, которую перехват задержал, а ядро оставило как есть.
-    /// Вскоре после перенабора (опыты `replay_pace_ms`, `sync_ms`) — с паузой и ожиданием окна:
+    /// Вскоре после перенабора (`replay_pace_ms`, `sync_ms`) — с паузой и ожиданием окна:
     /// программа может не успевать за пачкой нажатий.
     fn replay(&mut self, stroke: Stroke) {
         let now = self.os.now();
@@ -767,12 +776,25 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         }
         let started = self.os.now();
         for _ in 0..self.cfg.sync_barrier {
-            self.os.sync(focus, limit);
+            self.wait_window(focus);
             if self.os.now().saturating_sub(started) >= Millis::from(limit) {
                 break;
             }
         }
         self.gate.beat(self.tick32());
+    }
+
+    /// Дождаться, пока окно вернётся к разбору сообщений (`EngineConfig::sync_ms`). Окно,
+    /// которое не ответило в срок, до конца перенабора больше не ждём: иначе зависшая
+    /// программа растянула бы исправление на срок ожидания, умноженный на число нажатий.
+    fn wait_window(&mut self, focus: &Focus) {
+        let limit = self.cfg.sync_ms;
+        if limit == 0 || self.sync_off {
+            return;
+        }
+        if !self.os.sync(focus, limit) {
+            self.sync_off = true;
+        }
     }
 
     /// Нажатие при перенаборе в поле `focus`: с ожиданием окна, если оно включено.
@@ -782,9 +804,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             self.os.tap_split(stroke, focus, limit);
         } else {
             self.os.tap(stroke);
-            if limit > 0 {
-                self.os.sync(focus, limit);
-            }
+            self.wait_window(focus);
         }
         self.gate.beat(self.tick32());
         if paced {
@@ -834,6 +854,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             self.note("skip", "password", 0, 0, false);
             return;
         }
+        self.sync_off = false;
         // Последние клавиши человека должны дойти до поля раньше стирания.
         self.barrier(&focus);
         if guard.selection.is_some_and(|len| len > 0) {
@@ -855,7 +876,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             self.gate.beat(self.tick32());
         }
         if self.cfg.sync_ms > 0 && self.cfg.sync_barrier == 0 {
-            self.os.sync(&focus, self.cfg.sync_ms);
+            self.wait_window(&focus);
             self.gate.beat(self.tick32());
         }
         self.barrier(&focus);
