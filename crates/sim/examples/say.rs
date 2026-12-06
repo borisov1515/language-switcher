@@ -1,6 +1,6 @@
 //! Набрать сообщение «как в жизни» и показать, что получилось:
 //! say <язык текста> <раскладка в начале> <раскладки через запятую> сообщение…
-use ls_sim::stream::{word_lang, normalize};
+use ls_sim::stream::{normalize, word_lang};
 use ls_sim::Sim;
 use std::sync::Arc;
 fn main() {

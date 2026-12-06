@@ -375,6 +375,21 @@ fn backspace_right_after_fix_restores_text_and_layout() {
 }
 
 #[test]
+fn short_word_is_fixed_together_with_the_next_one_and_undone_with_it() {
+    // ADR-034: «z ljvf» → «я дома» одним перенабором; пробел между словами нажимается заново.
+    let mut r = Rig::new("en");
+    r.type_as("я ", "ru");
+    assert_eq!(r.doc(), "z ");
+    r.type_as("дома ", "ru");
+    assert_eq!(r.doc(), "я дома ");
+    assert_eq!(r.layout(), "ru");
+    assert_eq!(r.slipped(), 0);
+    r.press(scan::BACKSPACE, false);
+    assert_eq!(r.doc(), "z ljvf ");
+    assert_eq!(r.layout(), "en");
+}
+
+#[test]
 fn mouse_click_makes_backspace_ordinary_again() {
     let mut r = Rig::new("en");
     r.type_as("привет ", "ru");

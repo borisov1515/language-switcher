@@ -568,3 +568,177 @@ fn fr12_backspace_undo_can_be_switched_off_and_hotkey_still_works() {
     s.hotkey_undo();
     assert_eq!(s.doc, "ghbdtn ");
 }
+
+// --- Короткие слова (ADR-034) и примеры владельца от 6 декабря ---
+
+#[test]
+fn owner_example_hi_typed_in_russian_layout() {
+    let mut s = sim("ru");
+    s.type_as("hi ", "en");
+    assert_eq!(
+        s.doc, "hi ",
+        "«рш» — не слово, хотя и есть в словаре субтитров"
+    );
+    assert_eq!(s.layout.0, "en");
+}
+
+#[test]
+fn owner_example_tak_nu_typed_in_english_layout() {
+    let mut s = sim("en");
+    s.type_as("так ну ", "ru");
+    assert_eq!(s.doc, "так ну ");
+    // И «ну» само по себе: `ye` — не слово.
+    let mut s = sim("en");
+    s.type_as("ну ", "ru");
+    assert_eq!(s.doc, "ну ");
+    assert_eq!(s.layout.0, "ru");
+}
+
+#[test]
+fn owner_example_my_name_is_typed_in_russian_layout() {
+    let mut s = sim("ru");
+    s.type_as("my name is Vova ", "en");
+    assert_eq!(s.doc, "my name is Vova ");
+}
+
+#[test]
+fn mixed_phrase_with_latin_word_inside() {
+    let mut s = sim("ru");
+    s.type_as("скинь ", "ru");
+    s.type_as("pdf ", "en");
+    s.type_as("в чат ", "ru");
+    assert_eq!(s.doc, "скинь pdf в чат ");
+    assert_eq!(s.layout.0, "ru");
+}
+
+#[test]
+fn single_letter_word_is_fixed_together_with_the_next_word() {
+    let mut s = sim("en");
+    s.type_as("Я ", "ru");
+    assert_eq!(
+        s.doc, "Z ",
+        "одна латинская буква сама по себе не исправляется"
+    );
+    s.type_as("дома ", "ru");
+    assert_eq!(s.doc, "Я дома ");
+    assert_eq!(s.layout.0, "ru");
+    let fixes: Vec<Reason> = s.ctl.diag().records().map(|r| r.reason).collect();
+    assert!(fixes.contains(&Reason::CorrectedWithNext), "{fixes:?}");
+}
+
+#[test]
+fn several_short_words_are_fixed_together_with_the_next_word() {
+    let mut s = sim("en");
+    s.type_as("я в офисе ", "ru");
+    assert_eq!(s.doc, "я в офисе ");
+    let mut s = sim("en");
+    s.type_as("И, я тут ", "ru");
+    assert_eq!(s.doc, "И, я тут ");
+}
+
+#[test]
+fn real_english_short_word_before_a_fixed_word_is_left_alone() {
+    // `a`, `I`, `to` — слова; `ok`, `pdf` — сокращения: перед русским словом в EN они остаются.
+    for head in ["a", "I", "to", "ok", "pdf"] {
+        let mut s = sim("en");
+        s.type_as(head, "en");
+        s.type_as(" ", "en");
+        s.type_as("привет ", "ru");
+        assert_eq!(s.doc, format!("{head} привет "));
+    }
+}
+
+#[test]
+fn short_word_is_not_fixed_with_the_next_one_after_click_or_backspace() {
+    let mut s = sim("en");
+    s.type_as("я ", "ru");
+    s.click();
+    s.type_as("дома ", "ru");
+    assert_eq!(
+        s.doc, "z дома ",
+        "после щелчка мышью неизвестно, что стоит перед кареткой"
+    );
+    let mut s = sim("en");
+    s.type_as("я ", "ru");
+    s.backspace();
+    s.type_as(" ", "ru");
+    s.type_as("дома ", "ru");
+    assert_eq!(s.doc, "z дома ");
+    let mut s = sim("en");
+    s.type_as("я  ", "ru");
+    s.type_as("дома ", "ru");
+    assert_eq!(
+        s.doc, "z  дома ",
+        "два пробела: между словами уже не один пробел"
+    );
+}
+
+#[test]
+fn undo_of_a_fix_with_the_previous_word_restores_both() {
+    let mut s = sim("en");
+    s.type_as("я дома ", "ru");
+    assert_eq!(s.doc, "я дома ");
+    s.backspace();
+    assert_eq!(s.doc, "z ljvf ");
+    assert_eq!(s.layout.0, "en");
+}
+
+#[test]
+fn short_abbreviation_followed_by_russian_word() {
+    let mut s = sim("en");
+    s.type_as("мы уже тут ", "ru");
+    assert_eq!(
+        s.doc, "мы уже тут ",
+        "`vs` перед словом в чужой раскладке — это «мы»"
+    );
+    let mut s = sim("en");
+    s.type_as("React vs Vue ", "en");
+    assert_eq!(s.doc, "React vs Vue ");
+}
+
+#[test]
+fn two_letter_non_word_inside_steady_english_text_is_left_alone() {
+    let mut s = sim("en");
+    s.type_as("this is some text ye ", "en");
+    assert_eq!(s.doc, "this is some text ye ");
+    // Но если за ним идёт слово в чужой раскладке, исправляются оба.
+    let mut s = sim("en");
+    s.type_as("this is some text ", "en");
+    s.type_as("ну что ", "ru");
+    assert_eq!(s.doc, "this is some text ну что ");
+}
+
+#[test]
+fn single_latin_letter_is_fixed_at_once_when_the_window_is_russian() {
+    let mut s = sim("ru");
+    s.type_as("сделай там ", "ru");
+    s.type_as("commit ", "en");
+    assert_eq!(s.layout.0, "en");
+    s.type_as("и ", "ru");
+    assert_eq!(s.doc, "сделай там commit и ");
+    assert_eq!(s.layout.0, "ru");
+}
+
+#[test]
+fn chat_words_ok_and_shcha() {
+    let mut s = sim("en");
+    s.type_as("ок ", "ru");
+    assert_eq!(s.doc, "ок ");
+    let mut s = sim("ru");
+    s.type_as("ща приду ", "ru");
+    assert_eq!(
+        s.doc, "ща приду ",
+        "`of` на тех же клавишах не перевешивает «ща»"
+    );
+}
+
+#[test]
+fn camel_case_brand_typed_in_russian_layout() {
+    let mut s = sim("ru");
+    s.type_as("iPhone ", "en");
+    assert_eq!(s.doc, "iPhone ");
+    // Настоящий идентификатор в EN остаётся идентификатором.
+    let mut s = sim("en");
+    s.type_as("userId ", "en");
+    assert_eq!(s.doc, "userId ");
+}

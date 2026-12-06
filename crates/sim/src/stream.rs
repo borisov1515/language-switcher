@@ -136,7 +136,12 @@ impl Report {
         for (k, v) in &o.misses {
             *self.misses.entry(k.clone()).or_insert(0) += v;
         }
-        self.bad.extend(o.bad.iter().take(BAD_MAX - self.bad.len().min(BAD_MAX)).cloned());
+        self.bad.extend(
+            o.bad
+                .iter()
+                .take(BAD_MAX - self.bad.len().min(BAD_MAX))
+                .cloned(),
+        );
     }
 
     pub fn top_misses(&self, n: usize) -> Vec<(&(String, String, String), u32)> {

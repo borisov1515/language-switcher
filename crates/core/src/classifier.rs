@@ -215,7 +215,7 @@ impl Default for Thresholds {
 /// Частота, которую получает слово из списка коротких слов, если в словаре его нет.
 const SHORT_WORD_FLOOR: f64 = 1e-5;
 /// Частота слов переписки («ок», «ща»): в субтитрах и книгах их почти нет, в чатах — много.
-const CHAT_WORD_FLOOR: f64 = 1e-3;
+const CHAT_WORD_FLOOR: f64 = 1e-2;
 
 /// Что известно об окне к моменту решения (ADR-024, ADR-034).
 #[derive(Debug, Clone, Copy, Default)]
@@ -240,22 +240,21 @@ fn weak(word: &str) -> bool {
 }
 
 /// Частота слова (строчными буквами) в языке. Для строк из одной-двух букв решает список
-/// коротких слов, а не словарь (ADR-034); `by_dictionary` возвращает прежнее поведение — оно
-/// нужно для сокращений заглавными («РФ» есть в словаре и не должно стать `HA`).
+/// коротких слов, а не словарь (ADR-034); с `by_dictionary` годится и словарь — это нужно для
+/// сокращений заглавными («РФ» есть в словаре и не должно стать `HA`).
 fn known(lang: Option<&str>, model: &LangModel, word: &str, by_dictionary: bool) -> Option<f64> {
-    match lang {
-        Some(l) if !by_dictionary && word.chars().count() <= 2 && shortwords::has_lists(l) => {
-            shortwords::is_short_word(l, word).then(|| {
-                let floor = if shortwords::CHAT.contains(&word) {
-                    CHAT_WORD_FLOOR
-                } else {
-                    SHORT_WORD_FLOOR
-                };
-                model.lookup(word).unwrap_or(0.0).max(floor)
-            })
-        }
-        _ => model.lookup(word),
+    let Some(l) = lang.filter(|l| word.chars().count() <= 2 && shortwords::has_lists(l)) else {
+        return model.lookup(word);
+    };
+    if shortwords::is_short_word(l, word) {
+        let floor = if shortwords::CHAT.contains(&word) {
+            CHAT_WORD_FLOOR
+        } else {
+            SHORT_WORD_FLOOR
+        };
+        return Some(model.lookup(word).unwrap_or(0.0).max(floor));
     }
+    by_dictionary.then(|| model.lookup(word)).flatten()
 }
 
 /// То же для строки, которая сейчас стоит в поле. Отличие одно: латинская строка из двух букв,
@@ -456,7 +455,7 @@ impl Classifier {
         // (`d`, `c`, `x`) обозначают что угодно, поэтому сама по себе такая буква исправляется,
         // только если окно написано на языке кандидата; иначе — вместе со следующим словом
         // (`retro_ok`).
-        if natural && whole_len == 1 && cur.text == whole && !strict && !steady {
+        if natural && whole_len == 1 && cur.text == whole && !strict {
             let low = whole.to_lowercase();
             let cur_is_word = cur
                 .lang
@@ -466,6 +465,8 @@ impl Classifier {
                 let fits = |c: &Candidate| {
                     c.text.chars().count() == 1
                         && c.text.to_lowercase() != low
+                        // В ровном тексте буква другой письменности не появляется сама собой.
+                        && !(steady && is_latin(&c.text) != is_latin(whole))
                         && c.lang.as_deref().is_some_and(|l| {
                             shortwords::is_short_word(l, &c.text.to_lowercase())
                                 && (!is_latin(whole) || ctx.leaning == Some(l))
@@ -556,8 +557,7 @@ impl Classifier {
             let low = core.to_lowercase();
             let span_latin = is_latin(core_of(&span));
             if (span_latin && exceptions::is_camel(&span))
-                || (exceptions::is_camel(&core)
-                    && (span_latin || model.lookup(&low).is_none()))
+                || (exceptions::is_camel(&core) && (span_latin || model.lookup(&low).is_none()))
             {
                 identifier = true;
                 continue;
