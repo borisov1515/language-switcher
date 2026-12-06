@@ -27,6 +27,8 @@ $SetDef = @{
   ru = @{ file='messages-ru-start-en.jsonl'; lang='ru'; start='en' }
   en = @{ file='messages-en-start-ru.jsonl'; lang='en'; start='ru' }
   uk = @{ file='messages-uk-start-en.jsonl'; lang='uk'; start='en' }
+  # «чередование»: русские и английские слова через одно, каждое слово исправляется со сменой раскладки
+  stress = @{ file='messages-stress-ru-start-en.jsonl'; lang='ru'; start='en' }
 }
 $Klid = @{ en=$EN; ru=$RU; uk=$UK }
 
@@ -185,14 +187,14 @@ function Run-App([string]$an) {
       if ($f0.layout -ne $startKlid -or $f0.title -notlike "*$($d.win)*") { throw "стенд: начальная раскладка $startKlid не установлена за 3 попытки ($an $sn#$($m.n): раскладка $($f0.layout), окно [$($f0.title)])" }
       Sel-All-Del
       $pre = Diag-New   # всё, что было до сообщения (смена фокуса, очистка), к сообщению не относится
-      $seed = 100000 * ([array]::IndexOf(@('notepad','edge','chrome','vscode'), $an) + 1) + 1000 * ([array]::IndexOf(@('ru','en','uk'), $sn)) + $m.n + 1000000 * $rp
+      $seed = 100000 * ([array]::IndexOf(@('notepad','edge','chrome','vscode'), $an) + 1) + 1000 * ([array]::IndexOf(@('ru','en','uk','stress'), $sn)) + $m.n + 1000000 * $rp
       $gapMs = Type-Stream $m.keys (New-Object Random $seed)
       Start-Sleep -Milliseconds $SettleMs
       $got = [string](& $d.read)
       $f1 = (Ui @('fg'))[0]
       $dg = @(Diag-New)
       $okText = ($got -ceq $m.text); $okSim = ($got -ceq $m.sim)
-      $rec = [ordered]@{ app=$an; set="$($sd.lang)-start-$($sd.start)"; n=$m.n; lang=$sd.lang; start=$sd.start
+      $rec = [ordered]@{ app=$an; set=$(if ($sn -in 'ru','en','uk') { "$($sd.lang)-start-$($sd.start)" } else { "$sn-$($sd.lang)-start-$($sd.start)" }); n=$m.n; lang=$sd.lang; start=$sd.start
         start_layout=$f0.layout; start_tries=$tries; ok_text=$okText; ok_sim=$okSim; sim_ok=($m.sim -ceq $m.text) }
       if (-not ($okText -and $okSim)) { $rec['got'] = $got; $rec['text'] = $m.text; $rec['sim'] = $m.sim }
       $rec['layout_end'] = $f1.layout; $rec['fg_exe'] = $f1.exe; $rec['keys'] = $m.keys.Count; $rec['gap_ms'] = $gapMs; $rec['seed'] = $seed; if ($Repeat -gt 1) { $rec['rep'] = $rp }; if ($AgentArgs) { $rec['agent_args'] = $AgentArgs }
