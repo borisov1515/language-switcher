@@ -172,7 +172,24 @@ pub fn run(
     first: &str,
     start: Start,
 ) -> Report {
+    run_in("notepad", c, messages, text_lang, layouts, first, start)
+}
+
+/// То же в программе `app` (имя файла без «.exe»): для редакторов кода ядро включает строгий
+/// режим (`Config::strict_apps`).
+pub fn run_in(
+    app: &str,
+    c: &Arc<Classifier>,
+    messages: &[String],
+    text_lang: &str,
+    layouts: &[&str],
+    first: &str,
+    start: Start,
+) -> Report {
     let mut s = Sim::new(c.clone(), first);
+    if app != "notepad" {
+        s.change_field(app);
+    }
     s.ctl.config.layouts = layouts.iter().map(|l| LayoutId(l.to_string())).collect();
     let mut rep = Report::default();
     for msg in messages {

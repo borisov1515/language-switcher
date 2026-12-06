@@ -3,7 +3,10 @@
 //! Shift) и то, что получилось в симуляторе. Скрипт в ВМ нажимает эти клавиши настоящей
 //! клавиатурой и сравнивает поле с задуманным текстом и с симулятором.
 //!
-//! export_stream <файл> <язык текста> <раскладка в начале> <раскладки через запятую> [сколько] [шаг]
+//! export_stream <файл> <язык текста> <раскладка в начале> <раскладки через запятую> [сколько] [шаг] [программа]
+//!
+//! «Программа» — имя файла без «.exe» (по умолчанию notepad): для `code` и `cursor` симулятор
+//! считает в строгом режиме, как ядро в этих программах.
 //!
 //! Каждое сообщение начинается с раскладки «в начале» и заканчивается пробелом. Сообщения идут
 //! подряд в одном окне, как в `ls_sim::stream::run` с `Start::Force`.
@@ -31,7 +34,7 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     if a.len() < 5 {
         eprintln!(
-            "export_stream <файл> <язык текста> <раскладка в начале> <раскладки> [сколько] [шаг]"
+            "export_stream <файл> <язык текста> <раскладка в начале> <раскладки> [сколько] [шаг] [программа]"
         );
         std::process::exit(2);
     }
@@ -42,10 +45,18 @@ fn main() {
     let c = Arc::new(ls_langdata::builtin_classifier());
     let mut s = Sim::new(c, start);
     s.ctl.config.layouts = a[4].split(',').map(|l| LayoutId(l.to_string())).collect();
+    // Программа, в которой идёт набор: для `code` и `cursor` ядро включает строгий режим.
+    if let Some(app) = a.get(7) {
+        s.change_field(app);
+    }
     let messages = text
         .lines()
         .map(normalize)
-        .filter(|m| !m.trim().is_empty() && typeable_message(m, lang))
+        // Строки с «#» в файлах корпусов — комментарии, а не сообщения.
+        .filter(|m| {
+            let t = m.trim();
+            !t.is_empty() && !t.starts_with('#') && typeable_message(m, lang)
+        })
         .step_by(step)
         .take(max);
     for (n, msg) in messages.enumerate() {
