@@ -31,6 +31,8 @@ const KNOWN_ELEMENTS: usize = 8;
 enum Request {
     Probe(u64),
     Guard(Sender<Guard>),
+    /// Только номер элемента с фокусом (`Probe::element`).
+    Element(Sender<u32>),
 }
 
 type OnProbe = Arc<dyn Fn(u64, Probe) + Send + Sync>;
@@ -229,6 +231,14 @@ fn worker(
                     selection,
                 });
             }
+            Request::Element(reply) => {
+                let el = uia.as_ref().and_then(focused);
+                let element = match &uia {
+                    Some(uia) => known.id(uia, el.as_ref()),
+                    None => 0,
+                };
+                let _ = reply.send(element);
+            }
         }
         busy_since.store(0, Ordering::SeqCst);
         if !warm.done.swap(true, Ordering::SeqCst) {
@@ -300,6 +310,16 @@ impl Inspector {
         let (tx, rx) = channel();
         if self.tx.send(Request::Guard(tx)).is_err() {
             return Guard::default();
+        }
+        rx.recv_timeout(timeout).unwrap_or_default()
+    }
+
+    /// Номер элемента, который сейчас в фокусе; 0 — прочитать не удалось или не успели.
+    pub fn element(&mut self, timeout: Duration) -> u32 {
+        self.replace_if_stuck();
+        let (tx, rx) = channel();
+        if self.tx.send(Request::Element(tx)).is_err() {
+            return 0;
         }
         rx.recv_timeout(timeout).unwrap_or_default()
     }
