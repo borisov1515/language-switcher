@@ -33,6 +33,10 @@ struct World {
     tap_at: Vec<Millis>,
     /// Сколько всего исполнитель простоял в паузах.
     paused: Millis,
+    /// Сколько раз исполнитель ждал ответа окна и сколько мс окно отвечает; `None` — не
+    /// отвечает вовсе.
+    syncs: usize,
+    answers_in: Option<Millis>,
     /// Сколько раз исполнителю пришлось снимать Shift вокруг клавиши без Shift.
     unshifted: usize,
     /// После нажатия номер N исполнителя человек нажимает клавишу (скан-код, Shift, Ctrl).
@@ -227,6 +231,14 @@ impl Os for FakeOs {
         w.now += Millis::from(ms);
         w.paused += Millis::from(ms);
     }
+    fn sync(&mut self, _: &Focus, limit_ms: u32) -> bool {
+        let mut w = self.0.borrow_mut();
+        w.syncs += 1;
+        let limit = Millis::from(limit_ms);
+        let took = w.answers_in.map_or(limit, |ms| ms.min(limit));
+        w.now += took;
+        w.answers_in.is_some_and(|ms| ms < limit)
+    }
     fn guard(&mut self, _: &Focus) -> Guard {
         let mut w = self.0.borrow_mut();
         w.retyping = true;
@@ -297,6 +309,8 @@ impl Rig {
             taps: 0,
             tap_at: Vec::new(),
             paused: 0,
+            syncs: 0,
+            answers_in: Some(0),
             unshifted: 0,
             script: Vec::new(),
             shift_script: Vec::new(),
@@ -969,6 +983,32 @@ fn nothing_is_fixed_while_focus_is_on_another_element() {
     r.type_as(" ", "en");
     assert_eq!(r.doc(), "ghbdtn ");
     assert!(r.notes("fix").is_empty());
+}
+
+#[test]
+fn retype_waits_for_the_window_after_every_key() {
+    let mut r = Rig::new("en");
+    r.type_as("ghbdtn ", "en");
+    assert_eq!(r.doc(), "привет ");
+    // 6 стираний, смена раскладки, 6 букв и пробел.
+    assert_eq!(r.w.borrow().syncs, 14);
+}
+
+#[test]
+fn window_that_does_not_answer_is_waited_for_once_per_retype() {
+    let mut r = Rig::with("en", |w| w.answers_in = None);
+    r.type_as("ghbdtn", "en");
+    let before = r.w.borrow().now;
+    r.type_as(" ", "en");
+    assert_eq!(r.doc(), "привет ");
+    assert_eq!(r.w.borrow().syncs, 1);
+    // Одно ожидание в 100 мс, а не четырнадцать.
+    let took = r.w.borrow().now - before;
+    assert!(took < 400, "исправление заняло {took} мс");
+    // В следующем перенаборе окно спрашиваем снова.
+    r.type_as("hello ", "en");
+    assert!(r.doc().ends_with("hello "), "{}", r.doc());
+    assert_eq!(r.w.borrow().syncs, 2);
 }
 
 /// Фокус объявлен на элементе, в который текст не набирают (VS Code: строка подсказки).

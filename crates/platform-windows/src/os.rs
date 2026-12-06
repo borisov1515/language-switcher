@@ -279,7 +279,7 @@ impl Os for WinOs {
         }
     }
 
-    fn sync(&mut self, focus: &Focus, limit_ms: u32) {
+    fn sync(&mut self, focus: &Focus, limit_ms: u32) -> bool {
         let started = Instant::now();
         let mut result = 0usize;
         // Ответ приходит, когда поток окна закончил текущую работу и вернулся за сообщениями.
@@ -301,6 +301,7 @@ impl Os for WinOs {
         if answered.0 == 0 {
             self.sync.timeouts += 1;
         }
+        answered.0 != 0
     }
 
     fn tap_split(&mut self, stroke: Stroke, focus: &Focus, limit_ms: u32) {

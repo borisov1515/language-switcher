@@ -172,13 +172,17 @@ pub fn run(
     first: &str,
     start: Start,
 ) -> Report {
-    run_in("notepad", c, messages, text_lang, layouts, first, start)
+    run_in(
+        "notepad", false, c, messages, text_lang, layouts, first, start,
+    )
 }
 
-/// То же в программе `app` (имя файла без «.exe»): для редакторов кода ядро включает строгий
-/// режим (`Config::strict_apps`).
+/// То же в программе `app` (имя файла без «.exe»); `strict` — программа внесена в список со
+/// строгим порогом (`Config::strict_apps`).
+#[allow(clippy::too_many_arguments)]
 pub fn run_in(
     app: &str,
+    strict: bool,
     c: &Arc<Classifier>,
     messages: &[String],
     text_lang: &str,
@@ -191,6 +195,9 @@ pub fn run_in(
         s.change_field(app);
     }
     s.ctl.config.layouts = layouts.iter().map(|l| LayoutId(l.to_string())).collect();
+    if strict {
+        s.ctl.config.strict_apps = vec![app.to_string()];
+    }
     let mut rep = Report::default();
     for msg in messages {
         if let Start::Force(l) = start {

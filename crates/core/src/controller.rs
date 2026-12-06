@@ -22,7 +22,9 @@ pub struct Config {
     /// какую из RU и UA выбрать для слова, подходящего обеим, когда в окне ещё нет текста (ADR-024).
     pub layouts: Vec<LayoutId>,
     pub excluded_apps: Vec<String>,
-    /// Приложения со строгим порогом (редакторы кода).
+    /// Приложения со строгим порогом: слова короче 4 букв не исправляются, пороги в 10 раз
+    /// выше. По умолчанию список пуст (ADR-014, решение владельца 6 декабря): в редакторах кода
+    /// строгий порог отнимал больше половины исправлений обычного текста.
     pub strict_apps: Vec<String>,
     /// Исправлять ли «очевидное» при ручной блокировке (ADR-009).
     pub fix_obvious_when_locked: bool,
@@ -45,7 +47,7 @@ impl Config {
             paused: false,
             layouts,
             excluded_apps: Vec::new(),
-            strict_apps: vec!["cursor".into(), "code".into()],
+            strict_apps: Vec::new(),
             fix_obvious_when_locked: false,
             allow_unknown_field: false,
             undo_with_backspace: true,

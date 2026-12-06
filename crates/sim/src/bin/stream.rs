@@ -6,7 +6,8 @@
 //! русского и украинского текста набираются клавишами EN). Строки, начинающиеся с `#`, и пустые
 //! пропускаются. LS_MAX — сколько сообщений брать из файла (по умолчанию 3000, равномерно по
 //! файлу). LS_MISSES — сколько частых промахов показать (по умолчанию 25). LS_APP — программа,
-//! в которой идёт набор (по умолчанию notepad; `code` — строгий режим редакторов кода).
+//! в которой идёт набор (по умолчанию notepad). LS_STRICT=1 — считать эту программу внесённой
+//! в список со строгим порогом (`Config::strict_apps`; до 6 декабря в нём были `code` и `cursor`).
 
 use ls_sim::stream::*;
 use std::sync::Arc;
@@ -54,8 +55,8 @@ fn main() {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(25);
-    // Программа, в которой идёт набор: `code` и `cursor` включают строгий режим ядра.
     let app = std::env::var("LS_APP").unwrap_or_else(|_| "notepad".into());
+    let strict = std::env::var("LS_STRICT").is_ok_and(|v| v == "1");
     let c = Arc::new(ls_langdata::builtin_classifier());
     let dirs: Vec<String> = std::env::args().skip(1).collect();
     println!("| тексты | язык | раскладки (по приоритету) | начало | сообщений | слов в чужой раскладке | исправлено, % | осталось, % | испорчено, % | из них 1–3 буквы: исправлено, % | первое слово: исправлено, % | слов в своей раскладке | испорчено, % | сообщения без ошибок, % |");
@@ -83,7 +84,7 @@ fn main() {
                         Start::Force(l) => l,
                         Start::Carry => lang,
                     };
-                    let r = run_in(&app, &c, &msgs, lang, &set, first, st);
+                    let r = run_in(&app, strict, &c, &msgs, lang, &set, first, st);
                     let wrong = r.sum(|k, _, _| k == Kind::Wrong);
                     let short = r.sum(|k, l, _| k == Kind::Wrong && l <= 3);
                     let firstw = r.sum(|k, _, f| k == Kind::Wrong && f);
