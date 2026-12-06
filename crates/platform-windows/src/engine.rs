@@ -151,6 +151,10 @@ pub struct EngineConfig {
     /// Параметр для опытов в тестовой ВМ: Блокнот терял знаки сразу после смены раскладки
     /// (прогон 6 декабря), причина не установлена.
     pub after_switch_ms: u32,
+    /// Пауза после последнего стирания, перед запросом раскладки, мс. По умолчанию 0. Тоже для
+    /// опытов: запрос раскладки приходит в окно в обход очереди ввода и может обогнать
+    /// последний Backspace.
+    pub before_switch_ms: u32,
 }
 
 impl EngineConfig {
@@ -160,6 +164,7 @@ impl EngineConfig {
             hotkeys: Vec::new(),
             pace_ms: 3,
             after_switch_ms: 0,
+            before_switch_ms: 0,
         }
     }
 }
@@ -689,6 +694,10 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         }
         for _ in 0..backspaces {
             self.tap_paced(Stroke::plain(scan::BACKSPACE, false));
+        }
+        if self.cfg.before_switch_ms > 0 {
+            self.os.pause(self.cfg.before_switch_ms);
+            self.gate.beat(self.tick32());
         }
         let switched = self.os.switch_layout(&focus, &set_layout);
         self.gate.beat(self.tick32());
