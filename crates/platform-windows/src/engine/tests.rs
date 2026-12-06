@@ -49,6 +49,10 @@ struct World {
     shift_held_back: usize,
     /// Сколько задержанных событий Shift исполнитель подал после перенабора.
     shift_settled: usize,
+    /// Когда исполнитель подал задержанный Shift.
+    shift_settled_at: Vec<Millis>,
+    /// Во время первой паузы не короче 15 мс человек нажимает клавишу (скан-код, Shift).
+    key_in_pause: Option<(u16, bool)>,
     /// Клавиши человека, проскочившие в программу мимо задержки во время перенабора.
     slipped: usize,
     retyping: bool,
@@ -225,11 +229,20 @@ impl Os for FakeOs {
             w.shift_sys = false;
         }
         w.shift_settled += ((press | lift) & bit).count_ones() as usize;
+        if (press | lift) & bit != 0 {
+            let at = w.now;
+            w.shift_settled_at.push(at);
+        }
     }
     fn pause(&mut self, ms: u32) {
         let mut w = self.0.borrow_mut();
         w.now += Millis::from(ms);
         w.paused += Millis::from(ms);
+        if ms >= 15 {
+            if let Some((scan, shift)) = w.key_in_pause.take() {
+                w.user_key(scan, shift, false);
+            }
+        }
     }
     fn sync(&mut self, _: &Focus, limit_ms: u32) -> bool {
         let mut w = self.0.borrow_mut();
@@ -317,6 +330,8 @@ impl Rig {
             shift_sys: false,
             shift_held_back: 0,
             shift_settled: 0,
+            shift_settled_at: Vec::new(),
+            key_in_pause: None,
             slipped: 0,
             retyping: false,
             probes: Vec::new(),
@@ -554,6 +569,46 @@ fn shift_pressed_after_keys_typed_during_the_retype_does_not_reach_them() {
         "Shift человека не дошёл до программы"
     );
     assert!(!r.w.borrow().gate.holding());
+}
+
+#[test]
+fn shift_held_back_is_given_some_time_after_our_last_key() {
+    // Блокнот обрабатывает нажатия с запозданием: Shift, поданный сразу за нашей клавишей,
+    // делал заглавной букву перед ней («созвон В Zoom» в четвёртом прогоне в ВМ).
+    let v = keys_of("в ", "ru");
+    let mut r = Rig::with("en", |w| {
+        w.script = vec![(3, v[0].0, false, false), (6, v[1].0, false, false)];
+        w.shift_script = vec![(9, true)];
+    });
+    r.type_as("привет ", "ru");
+    assert_eq!(r.doc(), "привет в ");
+    let w = r.w.borrow();
+    let last_tap = *w.tap_at.last().unwrap();
+    assert_eq!(w.shift_settled_at.len(), 1);
+    let gap = w.shift_settled_at[0] - last_tap;
+    assert!(gap >= 29, "Shift подан через {gap} мс после нашей клавиши");
+    assert!(w.shift_sys);
+    assert!(!w.gate.holding());
+}
+
+#[test]
+fn key_pressed_while_shift_waits_goes_before_it() {
+    // Пока задержанный Shift ждёт своей паузы, человек нажал с ним букву: буква идёт первой
+    // и несёт свой Shift сама, а Shift подаётся после неё.
+    let v = keys_of("в ", "ru");
+    let z = keys_of("Я", "ru");
+    let mut r = Rig::with("en", |w| {
+        w.script = vec![(3, v[0].0, false, false), (6, v[1].0, false, false)];
+        w.shift_script = vec![(9, true)];
+    });
+    r.type_as("привет", "ru");
+    // Клавиша придёт во время паузы перед подачей Shift (первая пауза от 15 мс).
+    r.w.borrow_mut().key_in_pause = Some((z[0].0, false));
+    r.type_as(" ", "ru");
+    let w = r.w.borrow();
+    assert_eq!(w.doc, "привет в Я");
+    assert_eq!(w.unshifted, 0);
+    assert_eq!(w.slipped, 0);
 }
 
 #[test]
