@@ -1,12 +1,12 @@
 //! Исправление набора без окна настроек, трея и плашки: для проверок в тестовой ВМ и в CI.
 //!
 //!   ls-agent [--diag-log <файл>] [--drop-hooks-after <сек>] [--pace <мс>] [--accept-injected]
-//!            [--after-switch <мс>] [--no-strict-apps]
+//!            [--before-switch <мс>] [--after-switch <мс>] [--no-strict-apps]
 //!
 //! Включены все установленные раскладки, для языка которых есть словарь (EN, RU, UA), в порядке
 //! EN, RU, UA. `--drop-hooks-after` снимает перехват, как это молча делает Windows: так
 //! проверяется сторож (NFR-07). `--accept-injected` — только для стендов без аппаратной клавиатуры:
-//! ввод через `SendInput` разбирается как набор человека. `--after-switch` (пауза после смены
+//! ввод через `SendInput` разбирается как набор человека. `--before-switch` и `--after-switch` (паузы до и после смены
 //! раскладки) и `--no-strict-apps` (редакторы кода как остальные программы) — для опытов в ВМ. Журнал диагностики не содержит текста (ADR-016).
 
 #[cfg(windows)]
@@ -37,6 +37,9 @@ fn main() {
     // Опыты в тестовой ВМ: пауза после смены раскладки и обычный режим в редакторах кода.
     if let Some(ms) = value("--after-switch").and_then(|p| p.parse().ok()) {
         cfg.after_switch_ms = ms;
+    }
+    if let Some(ms) = value("--before-switch").and_then(|p| p.parse().ok()) {
+        cfg.before_switch_ms = ms;
     }
     if args.iter().any(|a| a == "--no-strict-apps") {
         cfg.core.strict_apps.clear();
