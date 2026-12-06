@@ -219,11 +219,10 @@ const ELEMENT_SETTLE_MS: Millis = 200;
 /// считается её следствием. Браузеры сообщают о новом поле с опозданием, когда первые буквы
 /// в нём уже набраны: эти буквы относятся к новому полю, и сбрасывать их нельзя.
 const NAV_LAG_MS: Millis = 1_000;
-/// Разделитель пришёл, пока фокус числится на другом элементе: столько раз спрашиваем, не
-/// вернулся ли он, с такой паузой между вопросами. VS Code держит фокус на строке подсказки
-/// 46–78 мс (опыты в ВМ), а новость о возврате опаздывает.
-const MOVED_RECHECKS: u32 = 3;
-const MOVED_RECHECK_PAUSE_MS: u32 = 25;
+/// Разделитель пришёл, пока фокус числится на другом элементе: до конца срока
+/// `ELEMENT_SETTLE_MS` спрашиваем, не вернулся ли он, с такой паузой между вопросами. VS Code
+/// держит фокус на строке подсказки 46–125 мс (прогоны в ВМ), а новость о возврате опаздывает.
+const MOVED_RECHECK_PAUSE_MS: u32 = 20;
 
 /// Клавиша, которой человек переходит в другое поле или отдаёт команду, а не набирает текст.
 fn is_navigation(ev: &RawEvent) -> bool {
@@ -633,26 +632,28 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         }
     }
 
-    /// Задержанная клавиша пришла, пока фокус числится на другом элементе того же окна, а срок
-    /// `ELEMENT_SETTLE_MS` не вышел. Спрашиваем напрямую, не вернулся ли фокус: новость о
-    /// возврате опаздывает, а без неё слово осталось бы неисправленным.
+    /// Задержанная клавиша пришла, пока фокус числится на другом элементе того же окна.
+    /// Спрашиваем напрямую, не вернулся ли фокус, пока не выйдет срок `ELEMENT_SETTLE_MS`:
+    /// новость о возврате опаздывает, а без неё слово осталось бы неисправленным.
     fn settle_moved(&mut self) {
         let (Some(f), Some(since)) = (self.focus, self.moved) else {
             return;
         };
-        for attempt in 0..MOVED_RECHECKS {
-            if attempt > 0 {
-                self.os.pause(MOVED_RECHECK_PAUSE_MS);
-            }
+        loop {
             let element = self.os.focused_element(&f);
             self.gate.beat(self.tick32());
+            let waited = self.os.now().saturating_sub(since);
             if element != 0 && element == self.element {
                 self.moved = None;
                 self.gate.set_field_known(self.field.is_some());
-                let waited = self.os.now().saturating_sub(since);
                 self.note("focus", "returned", 0, waited, true);
                 return;
             }
+            if waited >= ELEMENT_SETTLE_MS {
+                // Фокус остался на другом элементе: поле неизвестно, разделитель уйдёт как есть.
+                return;
+            }
+            self.os.pause(MOVED_RECHECK_PAUSE_MS);
         }
     }
 

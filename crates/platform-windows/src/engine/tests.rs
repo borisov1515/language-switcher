@@ -1003,8 +1003,8 @@ fn separator_while_focus_is_away_waits_a_little_for_it_to_return() {
     r.w.borrow_mut().element = 2;
     r.e.on_focus_hint();
     r.answer_probes();
-    // Фокус вернётся через 40 мс: это вторая или третья проверка.
-    let back = r.w.borrow().now + 40;
+    // Фокус вернётся через 130 мс (VS Code в четвёртом прогоне: 78–141 мс).
+    let back = r.w.borrow().now + 130;
     r.w.borrow_mut().element_later = Some((back, 1));
     r.type_as(" ", "en");
     assert_eq!(r.doc(), "привет ");
@@ -1021,8 +1021,9 @@ fn separator_while_focus_stays_away_is_passed_on_after_the_checks() {
     let before = r.w.borrow().now;
     r.type_as(" ", "en");
     assert_eq!(r.doc(), "ghbdtn ");
-    assert_eq!(r.w.borrow().element_asks, 3);
-    assert!(r.w.borrow().now - before < 100, "пробел задержан надолго");
+    assert!(r.w.borrow().element_asks > 3);
+    let held = r.w.borrow().now - before;
+    assert!((150..=300).contains(&held), "пробел задержан на {held} мс");
     // Ответ о поле не читается: тоже не исправляем.
     let mut r = Rig::new("en");
     r.type_as("ghbdtn", "en");
