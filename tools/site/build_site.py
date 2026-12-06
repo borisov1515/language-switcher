@@ -22,6 +22,10 @@ GA = CFG["ga_id"]
 DOMAIN = CFG["domain"]
 LANGS = CFG["languages"]          # order of the language menu, as on buildeya.com
 BRAND = OUT / "assets" / "img"
+# Browsers and the CDN in front of the site keep the style sheet and the script for hours.
+# A short hash of the file in the link makes every page load the current one.
+import hashlib
+ASSET_V = {n: hashlib.sha256((OUT / "assets" / n).read_bytes()).hexdigest()[:8] for n in ("site.css", "site.js")}
 
 STR = {l: json.loads((HERE / "i18n" / f"{l}.json").read_text(encoding="utf-8")) for l in LANGS}
 MISSING = {}
@@ -119,9 +123,9 @@ class Page:
 <link rel="icon" href="/assets/img/typoglot-app-icon-small.svg" type="image/svg+xml">
 <link rel="preload" href="/assets/fonts/Manrope-VF.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/Inter-VF.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="/assets/site.css?v={ASSET_V["site.css"]}">
 {THEME_JS}
-<script src="/assets/site.js" defer></script>
+<script src="/assets/site.js?v={ASSET_V["site.js"]}" defer></script>
 </head>
 <body{f' data-ga="{GA}"' if GA else ''}>
 """
