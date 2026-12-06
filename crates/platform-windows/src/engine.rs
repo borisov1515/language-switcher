@@ -169,6 +169,9 @@ pub struct EngineConfig {
     pub sync_ms: u32,
     /// Вместе с `sync_ms`: Shift и Ctrl подаются отдельно от клавиши, с ожиданием между ними.
     pub sync_split: bool,
+    /// Клавиши человека, задержанные на время перенабора, подаются не раньше чем через столько
+    /// мс после него и друг после друга. 0 — сразу. Для опытов: Блокнот терял такие клавиши.
+    pub replay_pace_ms: u32,
 }
 
 impl EngineConfig {
@@ -181,6 +184,7 @@ impl EngineConfig {
             before_switch_ms: 0,
             sync_ms: 0,
             sync_split: false,
+            replay_pace_ms: 0,
         }
     }
 }
@@ -191,6 +195,9 @@ const REINSTALL_EVERY_MS: Millis = 10_000;
 const HOOK_LAG_MS: u32 = 1_000;
 /// Через сколько мс без ответа сведения о поле запрашиваются снова.
 const PROBE_RETRY_MS: Millis = 500;
+/// Сколько мс после перенабора задержанные клавиши человека подаются с осторожностью
+/// (`EngineConfig::replay_pace_ms`).
+const REPLAY_CARE_MS: Millis = 500;
 /// Сколько мс фокус должен пробыть на другом элементе того же окна, чтобы слово было сброшено.
 /// Программы на Chromium (VS Code) посреди слова на десятки мс объявляют элементом с фокусом
 /// строку своей подсказки и тут же возвращают его в редактор: это не смена поля.
@@ -239,6 +246,8 @@ pub struct Engine<O: Os, C: LayoutCatalog> {
     token: u64,
     probe_sent: Option<Millis>,
     last_seq: u64,
+    /// Когда закончился последний перенабор (для `replay_pace_ms`).
+    retyped_at: Option<Millis>,
     last_reinstall: Millis,
     /// Сколько раз сторож переустановил перехват.
     pub reinstalls: u32,
@@ -269,6 +278,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             token: 0,
             probe_sent: None,
             last_seq: 0,
+            retyped_at: None,
             last_reinstall: 0,
             reinstalls: 0,
         };
@@ -580,7 +590,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         match (act, ev.held) {
             (None, false) => {}
             // Клавиша задержана, а действия нет: отдаём её программе как есть.
-            (None, true) => self.os.tap(stroke),
+            (None, true) => self.replay(stroke),
             (Some(a), true) => self.execute(a, Some(stroke)),
             (Some(a), false) => {
                 // Перехват не задержал клавишу (список был устаревшим), она уже в программе.
@@ -646,6 +656,30 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
     fn tap(&mut self, stroke: Stroke) {
         self.os.tap(stroke);
         self.gate.beat(self.tick32());
+    }
+
+    /// Отдать программе клавишу человека, которую перехват задержал, а ядро оставило как есть.
+    /// Вскоре после перенабора (опыты `replay_pace_ms`, `sync_ms`) — с паузой и ожиданием окна:
+    /// программа может не успевать за пачкой нажатий.
+    fn replay(&mut self, stroke: Stroke) {
+        let now = self.os.now();
+        let after_retype = self
+            .retyped_at
+            .filter(|t| now.saturating_sub(*t) < REPLAY_CARE_MS);
+        let Some(t) = after_retype else {
+            self.retyped_at = None;
+            self.os.tap(stroke);
+            return;
+        };
+        let wait = (t + Millis::from(self.cfg.replay_pace_ms)).saturating_sub(now);
+        if wait > 0 {
+            self.os.pause(wait as u32);
+        }
+        match self.focus {
+            Some(f) if self.cfg.sync_ms > 0 => self.tap_in(stroke, &f, false),
+            _ => self.tap(stroke),
+        }
+        self.retyped_at = Some(self.os.now());
     }
 
     /// Снять задержку клавиш после события `seq`, если за ним ничего не нажато. Shift и Ctrl,
@@ -748,6 +782,9 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             self.tap_in(s, &focus, false);
         }
         let at = self.os.now();
+        if self.cfg.replay_pace_ms > 0 || self.cfg.sync_ms > 0 {
+            self.retyped_at = Some(at);
+        }
         self.feed(InputEvent::RetypeDone {
             completed: switched,
             at,
