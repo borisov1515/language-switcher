@@ -15,6 +15,7 @@ use ls_platform_windows::engine::EngineConfig;
 use ls_platform_windows::hook;
 use ls_platform_windows::keyboards;
 use ls_platform_windows::service::TypingService;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -40,6 +41,9 @@ const ES_AUTOHSCROLL: u32 = 0x80;
 // Скан-коды клавиш.
 const SPACE: u16 = 0x39;
 const BACKSPACE: u16 = 0x0E;
+const LSHIFT: u16 = 0x2A;
+/// Клавиша «/»: с Shift в английской раскладке «?», в русской «,».
+const SLASH: u16 = 0x35;
 /// Клавиши g h b d t n: в английской раскладке «ghbdtn», в русской «привет».
 const PRIVET: [u16; 6] = [0x22, 0x23, 0x30, 0x20, 0x14, 0x31];
 /// Клавиши v b h: в русской раскладке «мир».
@@ -47,9 +51,13 @@ const MIR: [u16; 3] = [0x2F, 0x30, 0x23];
 /// Клавиши h e l l o: в русской раскладке «руддщ».
 const HELLO: [u16; 5] = [0x23, 0x12, 0x26, 0x26, 0x18];
 
-fn wait_for(what: &str, mut cond: impl FnMut() -> bool) {
+fn wait_for(what: &str, cond: impl FnMut() -> bool) {
+    wait_up_to(what, Duration::from_secs(5), cond);
+}
+
+fn wait_up_to(what: &str, limit: Duration, mut cond: impl FnMut() -> bool) {
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(5) {
+    while start.elapsed() < limit {
         if cond() {
             return;
         }
@@ -204,9 +212,24 @@ fn click(raw: isize) {
 }
 
 /// Программа узнаёт о поле не мгновенно: чтение поля идёт в фоне, а пока поле неизвестно,
-/// исправления нет (ADR-013). Первое обращение к UI Automation после запуска бывает долгим.
+/// исправления нет (ADR-013).
+///
+/// Первое обращение к UI Automation в процессе — время системы, а не программы: на загруженной
+/// машине CI оно занимало больше 4 с. Поэтому первый раз ждём дольше; дальше действует обычный
+/// предел, и медленное чтение поля после разогрева остаётся ошибкой теста.
 fn field_ready(service: &TypingService) {
-    wait_for("программа знает поле в фокусе", || service.field_known());
+    static WARM: AtomicBool = AtomicBool::new(false);
+    let limit = if WARM.load(Ordering::SeqCst) {
+        Duration::from_secs(5)
+    } else {
+        Duration::from_secs(30)
+    };
+    wait_up_to(
+        "программа знает поле в фокусе",
+        limit,
+        || service.field_known(),
+    );
+    WARM.store(true, Ordering::SeqCst);
 }
 
 /// Очистить поле и начать в нём с заданной раскладкой. Раскладка меняется, пока фокус в соседнем
@@ -323,6 +346,49 @@ fn typing_is_fixed_undone_and_guarded_on_real_windows() {
     burst(&tail);
     settled(plain, "привет мир ");
 
+    // Shift отпущен, пока идёт исправление (прогон в ВМ 6 декабря: «привет,» выходило как
+    // «привЕТ,»). Запятая в русской раскладке набирается с Shift; исправление длится десятки
+    // миллисекунд, и человек отпускает Shift в любой его момент. Shift не должен ни сделать
+    // буквы заглавными, ни остаться нажатым после исправления.
+    for release_after_ms in [0u64, 3, 6, 10, 14, 18, 23, 28, 35, 45, 60] {
+        fresh(&service, plain, secret, EN);
+        type_keys(&PRIVET);
+        send(&[key(LSHIFT, false)]);
+        std::thread::sleep(Duration::from_millis(20));
+        send(&[key(SLASH, false), key(SLASH, true)]);
+        std::thread::sleep(Duration::from_millis(release_after_ms));
+        send(&[key(LSHIFT, true)]);
+        settled(plain, "привет,");
+        type_keys(&MIR[..1]);
+        assert_eq!(
+            text(plain),
+            "привет,м",
+            "Shift отпущен через {release_after_ms} мс после знака"
+        );
+    }
+
+    // Shift нажат, пока идёт исправление: человек начинает следующее слово с заглавной буквы.
+    // Буквы исправленного слова остаются строчными, следующая буква заглавная, набрана ли она
+    // ещё во время исправления или сразу после него.
+    for press_after_ms in [0u64, 5, 10, 16, 24, 34, 48] {
+        fresh(&service, plain, secret, EN);
+        type_keys(&PRIVET);
+        send(&[key(SPACE, false), key(SPACE, true)]);
+        std::thread::sleep(Duration::from_millis(press_after_ms));
+        send(&[key(LSHIFT, false)]);
+        std::thread::sleep(Duration::from_millis(15));
+        send(&[key(MIR[0], false), key(MIR[0], true)]);
+        std::thread::sleep(Duration::from_millis(30));
+        send(&[key(LSHIFT, true)]);
+        settled(plain, "привет М");
+        type_keys(&MIR[1..]);
+        assert_eq!(
+            text(plain),
+            "привет Мир",
+            "Shift нажат через {press_after_ms} мс после пробела"
+        );
+    }
+
     // FR-08: в поле пароля программа не вмешивается.
     set_layout(plain, EN);
     unsafe { SetWindowTextW(hwnd(secret), w!("")).unwrap() };
@@ -379,6 +445,17 @@ fn typing_is_fixed_undone_and_guarded_on_real_windows() {
     assert!(
         journal.contains("\"hook_reinstalls\":1,"),
         "перехват должен быть переустановлен ровно один раз: после снятия"
+    );
+    // Shift, отпущенный во время исправления, программе подал исполнитель.
+    let settles: u32 = journal
+        .rsplit("\"mod_settles\":")
+        .next()
+        .and_then(|rest| rest.split(|c: char| !c.is_ascii_digit()).next())
+        .and_then(|n| n.parse().ok())
+        .expect("в журнале нет счётчика mod_settles");
+    assert!(
+        settles > 0,
+        "ни один Shift не был задержан на время исправления"
     );
     let _ = std::fs::remove_file(&log);
 }
