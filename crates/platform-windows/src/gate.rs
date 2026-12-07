@@ -75,6 +75,10 @@ pub enum PhysMod {
     RWin = 128,
 }
 
+/// Shift и Ctrl: во время перенабора их нажатия и отпускания задерживаются (см. `Gate::modifier`).
+const HELD_MODS: u8 =
+    PhysMod::LShift as u8 | PhysMod::RShift as u8 | PhysMod::LCtrl as u8 | PhysMod::RCtrl as u8;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// Нажатие клавиши человеком.
@@ -192,6 +196,9 @@ pub struct Gate {
     beat: AtomicU32,
     /// Какие клавиши-модификаторы физически нажаты (по собственным наблюдениям перехвата).
     phys: AtomicU8,
+    /// Какие из них дошли до программ. Отличается от `phys`, пока Shift или Ctrl нажат или
+    /// отпущен во время перенабора: такое событие задержано, и система о нём ещё не знает.
+    sys: AtomicU8,
     caps: AtomicBool,
     /// Контроллер знает, что за поле в фокусе (пароль или нет). Только для состояния и проверок.
     field_known: AtomicBool,
@@ -229,6 +236,7 @@ impl Gate {
             hold_since: AtomicU32::new(0),
             beat: AtomicU32::new(0),
             phys: AtomicU8::new(0),
+            sys: AtomicU8::new(0),
             caps: AtomicBool::new(false),
             field_known: AtomicBool::new(false),
             swallowed: Default::default(),
@@ -268,20 +276,64 @@ impl Gate {
     }
 
     /// Физическая клавиша-модификатор нажата или отпущена.
-    pub fn modifier(&self, which: PhysMod, down: bool) {
+    ///
+    /// Shift и Ctrl во время перенабора задерживаются. Иначе событие человека вклинивается между
+    /// нашими собственными нажатиями: исполнитель отпускает Shift перед буквой и возвращает после
+    /// неё, и отпускание человека, попавшее в середину, оставляло Shift нажатым («привЕТ,»), а
+    /// нажатие делало букву заглавной. Задержанное событие исполнитель подаёт сам, когда
+    /// перенабор закончен (`settle_mods`). Alt и Win не задерживаются: исполнитель их не трогает.
+    pub fn modifier(&self, which: PhysMod, down: bool, tick: u32) -> Verdict {
+        let bit = which as u8;
+        // Сначала наблюдение, потом сведения о системе: исполнитель подгоняет второе к первому.
         if down {
-            self.phys.fetch_or(which as u8, O);
+            self.phys.fetch_or(bit, O);
         } else {
-            self.phys.fetch_and(!(which as u8), O);
+            self.phys.fetch_and(!bit, O);
         }
+        if bit & HELD_MODS != 0 && self.live_hold(tick) != 0 {
+            return Verdict::Swallow;
+        }
+        if down {
+            self.sys.fetch_or(bit, O);
+        } else {
+            self.sys.fetch_and(!bit, O);
+        }
+        Verdict::Pass
+    }
+
+    /// Номер действующей задержки или 0. Если контроллер молчит дольше `HOLD_LIMIT_MS`, задержка
+    /// снимается: клавиатура возвращается человеку.
+    fn live_hold(&self, tick: u32) -> u64 {
+        let hold = self.hold.load(O);
+        if hold == 0 {
+            return 0;
+        }
+        let since = self.hold_since.load(O);
+        let beat = self.beat.load(O);
+        // Признак жизни считается от более позднего из двух моментов (часы идут по кругу).
+        let alive = if beat.wrapping_sub(since) < u32::MAX / 2 {
+            beat
+        } else {
+            since
+        };
+        let waited = tick.wrapping_sub(alive);
+        if waited > HOLD_LIMIT_MS && waited < u32::MAX / 2 {
+            self.hold.store(0, O);
+            self.hold_trips.fetch_add(1, O);
+            return 0;
+        }
+        hold
     }
 
     /// Модификаторы, которые держит человек: нажаты и по нашим наблюдениям, и по сведениям
     /// системы. Одних сведений системы мало: во время перенабора там видны наши собственные
     /// нажатия Shift. Одних наблюдений тоже мало: отпускание можно не увидеть (экран блокировки).
-    fn mods(&self, system: Mods, caps_on: bool) -> Mods {
+    ///
+    /// `holding`: идёт перенабор. Тогда верим одним наблюдениям: Shift, нажатый во время
+    /// перенабора, до системы ещё не дошёл, а наш собственный Shift в ней виден.
+    fn mods(&self, system: Mods, caps_on: bool, holding: bool) -> Mods {
         let phys = self.phys.load(O);
-        let both = |bits: u8, sys: u8| phys & bits != 0 && system.has(sys);
+        let both = |bits: u8, sys: u8| phys & bits != 0 && (holding || system.has(sys));
         let mut m = 0;
         if both(PhysMod::LShift as u8 | PhysMod::RShift as u8, Mods::SHIFT) {
             m |= Mods::SHIFT;
@@ -331,27 +383,10 @@ impl Gate {
 
     /// Нажатие клавиши человеком (не модификатора). Решение мгновенное.
     pub fn key_down(&self, k: KeyInput) -> Verdict {
-        let mods = self.mods(k.system_mods, k.caps_on);
         self.caps.store(k.caps_on, O);
         let last_seq = self.head.load(O);
-        let mut hold = self.hold.load(O);
-        if hold != 0 {
-            let since = self.hold_since.load(O);
-            let beat = self.beat.load(O);
-            // Признак жизни считается от более позднего из двух моментов (часы идут по кругу).
-            let alive = if beat.wrapping_sub(since) < u32::MAX / 2 {
-                beat
-            } else {
-                since
-            };
-            let waited = k.tick.wrapping_sub(alive);
-            if waited > HOLD_LIMIT_MS && waited < u32::MAX / 2 {
-                // Контроллер молчит: возвращаем клавиатуру человеку.
-                self.hold.store(0, O);
-                self.hold_trips.fetch_add(1, O);
-                hold = 0;
-            }
-        }
+        let hold = self.live_hold(k.tick);
+        let mods = self.mods(k.system_mods, k.caps_on, hold != 0);
         let ev = RawEvent {
             seq: 0,
             kind: Kind::Key,
@@ -515,12 +550,39 @@ impl Gate {
         self.mods(
             Mods(Mods::SHIFT | Mods::CTRL | Mods::ALT | Mods::WIN),
             self.caps.load(O),
+            false,
         )
     }
 
     /// Какие именно клавиши-модификаторы нажаты (биты `PhysMod`).
     pub fn phys_bits(&self) -> u8 {
         self.phys.load(O)
+    }
+
+    /// Какие клавиши-модификаторы считает нажатыми система (биты `PhysMod`): от них исполнитель
+    /// отсчитывает свои нажатия. Во время перенабора события человека это значение не меняют.
+    pub fn sys_bits(&self) -> u8 {
+        self.sys.load(O)
+    }
+
+    /// Shift и Ctrl, чьё нажатие или отпускание было задержано: (нажать, отпустить). Исполнитель
+    /// подаёт эти события сам; здесь они сразу считаются дошедшими до программ.
+    pub fn settle_mods(&self) -> (u8, u8) {
+        let phys = self.phys.load(O);
+        let diff = (phys ^ self.sys.load(O)) & HELD_MODS;
+        let (press, lift) = (diff & phys, diff & !phys);
+        if press != 0 {
+            self.sys.fetch_or(press, O);
+        }
+        if lift != 0 {
+            self.sys.fetch_and(!lift, O);
+        }
+        (press, lift)
+    }
+
+    /// Есть Shift или Ctrl, чьё нажатие или отпускание задержано и ещё не подано.
+    pub fn mods_pending(&self) -> bool {
+        (self.phys.load(O) ^ self.sys.load(O)) & HELD_MODS != 0
     }
 
     pub fn caps_on(&self) -> bool {
@@ -632,12 +694,12 @@ mod tests {
         g.key_down(key(0x22, 1));
         let ev = g.pop().unwrap();
         g.publish(ev.seq, &separators());
-        g.modifier(PhysMod::LCtrl, true);
+        g.modifier(PhysMod::LCtrl, true, 1);
         let mut k = key(SPACE, 2);
         k.system_mods = Mods(Mods::CTRL);
         assert_eq!(g.key_down(k), Verdict::Pass);
         assert!(g.pop().unwrap().mods.ctrl());
-        g.modifier(PhysMod::LCtrl, false);
+        g.modifier(PhysMod::LCtrl, false, 1);
         g.publish(2, &separators());
         let mut k = key(0x1C, 3);
         k.extended = true; // Enter цифрового блока
@@ -665,7 +727,7 @@ mod tests {
         assert_eq!(g.key_down(key(0x35, 2)), Verdict::Pass);
         let ev = g.pop().unwrap();
         g.publish(ev.seq, &armed);
-        g.modifier(PhysMod::RShift, true);
+        g.modifier(PhysMod::RShift, true, 1);
         let mut k = key(0x35, 3);
         k.system_mods = Mods(Mods::SHIFT);
         assert_eq!(g.key_down(k), Verdict::Swallow);
@@ -681,13 +743,88 @@ mod tests {
         g.key_down(k);
         assert!(!g.pop().unwrap().mods.shift());
         // Человек нажал Shift, а отпускание мы не увидели: система говорит «не нажат».
-        g.modifier(PhysMod::LShift, true);
+        g.modifier(PhysMod::LShift, true, 1);
         g.key_down(key(0x10, 2));
         assert!(!g.pop().unwrap().mods.shift());
         let mut k = key(0x10, 3);
         k.system_mods = Mods(Mods::SHIFT);
         g.key_down(k);
         assert!(g.pop().unwrap().mods.shift());
+    }
+
+    #[test]
+    fn shift_and_ctrl_are_held_back_during_hold_and_settled_after() {
+        let g = Gate::new();
+        let (shift, ctrl, alt) = (
+            PhysMod::LShift as u8,
+            PhysMod::RCtrl as u8,
+            PhysMod::LAlt as u8,
+        );
+        // Без задержки модификаторы проходят сразу.
+        assert_eq!(g.modifier(PhysMod::LShift, true, 1), Verdict::Pass);
+        assert_eq!((g.phys_bits(), g.sys_bits()), (shift, shift));
+        assert_eq!(g.settle_mods(), (0, 0));
+        // Задержка: клавиша-запуск с Shift.
+        g.key_down(key(0x22, 1));
+        let ev = g.pop().unwrap();
+        let armed = Armed {
+            signs: vec![TypedKey {
+                pos: KeyPos {
+                    scan: 0x35,
+                    extended: false,
+                },
+                shift: true,
+                caps: false,
+            }],
+            ..Armed::default()
+        };
+        g.publish(ev.seq, &armed);
+        let mut sign = key(0x35, 2);
+        sign.system_mods = Mods(Mods::SHIFT);
+        assert_eq!(g.key_down(sign), Verdict::Swallow);
+        let trigger = g.pop().unwrap();
+        assert!(trigger.mods.shift());
+        // Человек отпустил Shift и нажал Ctrl: программа пока не знает ни о том, ни о другом.
+        assert_eq!(g.modifier(PhysMod::LShift, false, 3), Verdict::Swallow);
+        assert_eq!(g.modifier(PhysMod::RCtrl, true, 3), Verdict::Swallow);
+        assert_eq!((g.phys_bits(), g.sys_bits()), (ctrl, shift));
+        // Alt исполнитель не трогает: он проходит и во время задержки.
+        assert_eq!(g.modifier(PhysMod::LAlt, true, 3), Verdict::Pass);
+        assert_eq!(g.modifier(PhysMod::LAlt, false, 3), Verdict::Pass);
+        assert_eq!(g.sys_bits() & alt, 0);
+        // Клавиша во время задержки: модификаторы берутся из наблюдений, а не из системы, где
+        // ещё виден прежний Shift и не виден новый Ctrl.
+        let mut k = key(0x2F, 4);
+        k.system_mods = Mods(Mods::SHIFT);
+        assert_eq!(g.key_down(k), Verdict::Swallow);
+        let held = g.pop().unwrap();
+        assert!(held.mods.ctrl() && !held.mods.shift());
+        // После перенабора исполнитель подаёт оба события сам, один раз.
+        assert_eq!(g.settle_mods(), (ctrl, shift));
+        assert_eq!((g.phys_bits(), g.sys_bits()), (ctrl, ctrl));
+        assert_eq!(g.settle_mods(), (0, 0));
+        assert!(g.release(held.seq));
+        assert_eq!(g.modifier(PhysMod::RCtrl, false, 5), Verdict::Pass);
+        assert_eq!(g.sys_bits(), 0);
+    }
+
+    #[test]
+    fn shift_is_not_held_back_when_engine_is_silent() {
+        let g = Gate::new();
+        g.key_down(key(0x22, 1));
+        let ev = g.pop().unwrap();
+        g.publish(ev.seq, &separators());
+        assert_eq!(g.key_down(key(SPACE, 2)), Verdict::Swallow);
+        assert_eq!(g.modifier(PhysMod::LShift, true, 3), Verdict::Swallow);
+        assert_eq!(g.modifier(PhysMod::LShift, false, 4), Verdict::Swallow);
+        // Контроллер молчит дольше предела: Shift проходит, задержка снята.
+        assert_eq!(
+            g.modifier(PhysMod::LShift, true, 3 + HOLD_LIMIT_MS + 10),
+            Verdict::Pass
+        );
+        assert!(!g.holding());
+        assert_eq!(g.stats().hold_trips, 1);
+        assert_eq!(g.sys_bits(), PhysMod::LShift as u8);
     }
 
     #[test]

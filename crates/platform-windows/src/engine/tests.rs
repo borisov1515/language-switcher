@@ -23,11 +23,36 @@ struct World {
     password: Option<bool>,
     /// Номер элемента с фокусом, который вернёт чтение поля.
     element: u32,
+    /// Тип этого элемента по UI Automation и его признаки (`Probe::traits`).
+    kind: u32,
+    traits: u32,
     selection_readable: bool,
     switch_ok: bool,
     taps: usize,
+    /// Время каждого нажатия исполнителя.
+    tap_at: Vec<Millis>,
+    /// Сколько всего исполнитель простоял в паузах.
+    paused: Millis,
+    /// Сколько раз исполнитель ждал ответа окна и сколько мс окно отвечает; `None` — не
+    /// отвечает вовсе.
+    syncs: usize,
+    answers_in: Option<Millis>,
+    /// Сколько раз исполнителю пришлось снимать Shift вокруг клавиши без Shift.
+    unshifted: usize,
     /// После нажатия номер N исполнителя человек нажимает клавишу (скан-код, Shift, Ctrl).
     script: Vec<(usize, u16, bool, bool)>,
+    /// После нажатия номер N исполнителя человек нажимает (`true`) или отпускает Shift.
+    shift_script: Vec<(usize, bool)>,
+    /// Программа считает Shift нажатым.
+    shift_sys: bool,
+    /// Сколько нажатий и отпусканий Shift перехват задержал.
+    shift_held_back: usize,
+    /// Сколько задержанных событий Shift исполнитель подал после перенабора.
+    shift_settled: usize,
+    /// Когда исполнитель подал задержанный Shift.
+    shift_settled_at: Vec<Millis>,
+    /// Во время первой паузы не короче 15 мс человек нажимает клавишу (скан-код, Shift).
+    key_in_pause: Option<(u16, bool)>,
     /// Клавиши человека, проскочившие в программу мимо задержки во время перенабора.
     slipped: usize,
     retyping: bool,
@@ -84,13 +109,15 @@ impl World {
             scan,
             extended: false,
         };
-        let mut system = 0;
         if shift {
-            self.gate.modifier(PhysMod::LShift, true);
+            self.user_shift(true);
+        }
+        let mut system = 0;
+        if self.shift_sys {
             system |= Mods::SHIFT;
         }
         if ctrl {
-            self.gate.modifier(PhysMod::LCtrl, true);
+            self.gate.modifier(PhysMod::LCtrl, true, self.now as u32);
             system |= Mods::CTRL;
         }
         let verdict = self.gate.key_down(KeyInput {
@@ -101,8 +128,12 @@ impl World {
             system_mods: Mods(system),
             caps_on: self.caps,
         });
-        self.gate.modifier(PhysMod::LShift, false);
-        self.gate.modifier(PhysMod::LCtrl, false);
+        // Клавиша, дошедшая до программы сама, получает тот Shift, который видит программа.
+        let seen_shift = self.shift_sys;
+        if shift {
+            self.user_shift(false);
+        }
+        self.gate.modifier(PhysMod::LCtrl, false, self.now as u32);
         self.gate.key_up(scan, false);
         self.last_input = self.now as u32;
         self.gate.touch(self.now as u32);
@@ -113,8 +144,16 @@ impl World {
             if ctrl {
                 self.chords.push((self.doc.chars().count(), scan));
             } else {
-                self.apply(pos, shift);
+                self.apply(pos, seen_shift);
             }
+        }
+    }
+
+    /// Человек нажал или отпустил Shift: то же, что делает перехват.
+    fn user_shift(&mut self, down: bool) {
+        match self.gate.modifier(PhysMod::LShift, down, self.now as u32) {
+            Verdict::Pass => self.shift_sys = down,
+            Verdict::Swallow => self.shift_held_back += 1,
         }
     }
 }
@@ -145,6 +184,16 @@ impl Os for FakeOs {
     fn tap(&mut self, stroke: Stroke) {
         let mut w = self.0.borrow_mut();
         w.now += 1;
+        // Исполнитель приводит Shift к нужному, отсчитывая от `sys_bits`: это значение обязано
+        // совпадать с тем, что видит программа, иначе буква выйдет не в том регистре.
+        assert_eq!(
+            w.gate.sys_bits() & PhysMod::LShift as u8 != 0,
+            w.shift_sys,
+            "исполнитель и программа расходятся в том, нажат ли Shift"
+        );
+        if !stroke.shift && w.shift_sys {
+            w.unshifted += 1;
+        }
         if stroke.ctrl {
             let at = w.doc.chars().count();
             w.chords.push((at, stroke.pos.scan));
@@ -152,14 +201,56 @@ impl Os for FakeOs {
             w.apply(stroke.pos, stroke.shift);
         }
         w.taps += 1;
+        let at = w.now;
+        w.tap_at.push(at);
         let n = w.taps;
         let due: Vec<_> = w.script.iter().filter(|s| s.0 == n).copied().collect();
         for (_, scan, shift, ctrl) in due {
             w.user_key(scan, shift, ctrl);
         }
+        let due: Vec<_> = w
+            .shift_script
+            .iter()
+            .filter(|s| s.0 == n)
+            .copied()
+            .collect();
+        for (_, down) in due {
+            w.user_shift(down);
+        }
+    }
+    fn settle_mods(&mut self) {
+        let mut w = self.0.borrow_mut();
+        let (press, lift) = w.gate.settle_mods();
+        let bit = PhysMod::LShift as u8;
+        if press & bit != 0 {
+            w.shift_sys = true;
+        }
+        if lift & bit != 0 {
+            w.shift_sys = false;
+        }
+        w.shift_settled += ((press | lift) & bit).count_ones() as usize;
+        if (press | lift) & bit != 0 {
+            let at = w.now;
+            w.shift_settled_at.push(at);
+        }
     }
     fn pause(&mut self, ms: u32) {
-        self.0.borrow_mut().now += Millis::from(ms);
+        let mut w = self.0.borrow_mut();
+        w.now += Millis::from(ms);
+        w.paused += Millis::from(ms);
+        if ms >= 15 {
+            if let Some((scan, shift)) = w.key_in_pause.take() {
+                w.user_key(scan, shift, false);
+            }
+        }
+    }
+    fn sync(&mut self, _: &Focus, limit_ms: u32) -> bool {
+        let mut w = self.0.borrow_mut();
+        w.syncs += 1;
+        let limit = Millis::from(limit_ms);
+        let took = w.answers_in.map_or(limit, |ms| ms.min(limit));
+        w.now += took;
+        w.answers_in.is_some_and(|ms| ms < limit)
     }
     fn guard(&mut self, _: &Focus) -> Guard {
         let mut w = self.0.borrow_mut();
@@ -192,6 +283,10 @@ struct Rig {
     e: Engine<FakeOs, BuiltinLayouts>,
 }
 
+/// Типы элементов по UI Automation: поле ввода и группа (так VS Code называет строку подсказки).
+const EDIT: u32 = 50004;
+const GROUP: u32 = 50026;
+
 const NOTEPAD: Focus = Focus {
     top: 100,
     field: 101,
@@ -220,10 +315,23 @@ impl Rig {
             },
             password: Some(false),
             element: 1,
+            kind: EDIT,
+            traits: 0,
             selection_readable: true,
             switch_ok: true,
             taps: 0,
+            tap_at: Vec::new(),
+            paused: 0,
+            syncs: 0,
+            answers_in: Some(0),
+            unshifted: 0,
             script: Vec::new(),
+            shift_script: Vec::new(),
+            shift_sys: false,
+            shift_held_back: 0,
+            shift_settled: 0,
+            shift_settled_at: Vec::new(),
+            key_in_pause: None,
             slipped: 0,
             retyping: false,
             probes: Vec::new(),
@@ -244,19 +352,18 @@ impl Rig {
 
     /// Поток чтения поля ответил на все запросы.
     fn answer_probes(&mut self) {
-        let (tokens, password, element) = {
+        let (tokens, probe) = {
             let mut w = self.w.borrow_mut();
-            (std::mem::take(&mut w.probes), w.password, w.element)
+            let probe = Probe {
+                password: w.password,
+                element: w.element,
+                kind: w.kind,
+                traits: w.traits,
+            };
+            (std::mem::take(&mut w.probes), probe)
         };
         for t in tokens {
-            self.e.on_probe(
-                t,
-                Probe {
-                    password,
-                    element,
-                    kind: 50004,
-                },
-            );
+            self.e.on_probe(t, probe);
         }
     }
 
@@ -375,6 +482,21 @@ fn backspace_right_after_fix_restores_text_and_layout() {
 }
 
 #[test]
+fn short_word_is_fixed_together_with_the_next_one_and_undone_with_it() {
+    // ADR-034: «z ljvf» → «я дома» одним перенабором; пробел между словами нажимается заново.
+    let mut r = Rig::new("en");
+    r.type_as("я ", "ru");
+    assert_eq!(r.doc(), "z ");
+    r.type_as("дома ", "ru");
+    assert_eq!(r.doc(), "я дома ");
+    assert_eq!(r.layout(), "ru");
+    assert_eq!(r.slipped(), 0);
+    r.press(scan::BACKSPACE, false);
+    assert_eq!(r.doc(), "z ljvf ");
+    assert_eq!(r.layout(), "en");
+}
+
+#[test]
 fn mouse_click_makes_backspace_ordinary_again() {
     let mut r = Rig::new("en");
     r.type_as("привет ", "ru");
@@ -403,6 +525,105 @@ fn keys_typed_during_the_retype_come_after_it_in_order() {
 }
 
 #[test]
+fn keys_typed_during_the_retype_are_given_back_at_the_retype_pace() {
+    // Третий прогон в ВМ: клавиши человека, поданные пачкой сразу за перенабором, пропадали
+    // в Блокноте. Между любыми двумя нашими нажатиями проходит не меньше шага перенабора.
+    let v = keys_of("мир", "ru");
+    let mut r = Rig::with("en", |w| {
+        w.script = vec![
+            (2, v[0].0, false, false),
+            (7, v[1].0, false, false),
+            (12, v[2].0, false, false),
+        ];
+    });
+    r.type_as("привет ", "ru");
+    assert_eq!(r.doc(), "привет мир");
+    let at = r.w.borrow().tap_at.clone();
+    // 6 стираний, 6 букв, пробел и три клавиши человека.
+    assert_eq!(at.len(), 16);
+    for pair in at.windows(2) {
+        assert!(pair[1] - pair[0] >= 10, "нажатия идут пачкой: {at:?}");
+    }
+    assert!(!r.w.borrow().gate.holding());
+}
+
+#[test]
+fn shift_pressed_after_keys_typed_during_the_retype_does_not_reach_them() {
+    // «созвон в Zoom»: «в» и пробел нажаты во время перенабора, потом человек нажал Shift для
+    // следующей буквы. Shift подаётся программе после этих клавиш, а не до них.
+    let v = keys_of("в ", "ru");
+    let mut r = Rig::with("en", |w| {
+        w.script = vec![(3, v[0].0, false, false), (6, v[1].0, false, false)];
+        w.shift_script = vec![(9, true)];
+    });
+    r.type_as("привет ", "ru");
+    assert_eq!(r.doc(), "привет в ");
+    assert_eq!(r.w.borrow().shift_held_back, 1);
+    assert_eq!(
+        r.w.borrow().unshifted,
+        0,
+        "Shift подан раньше клавиш, нажатых до него"
+    );
+    assert!(
+        r.w.borrow().shift_sys,
+        "Shift человека не дошёл до программы"
+    );
+    assert!(!r.w.borrow().gate.holding());
+}
+
+#[test]
+fn shift_held_back_is_given_some_time_after_our_last_key() {
+    // Блокнот обрабатывает нажатия с запозданием: Shift, поданный сразу за нашей клавишей,
+    // делал заглавной букву перед ней («созвон В Zoom» в четвёртом прогоне в ВМ).
+    let v = keys_of("в ", "ru");
+    let mut r = Rig::with("en", |w| {
+        w.script = vec![(3, v[0].0, false, false), (6, v[1].0, false, false)];
+        w.shift_script = vec![(9, true)];
+    });
+    r.type_as("привет ", "ru");
+    assert_eq!(r.doc(), "привет в ");
+    let w = r.w.borrow();
+    let last_tap = *w.tap_at.last().unwrap();
+    assert_eq!(w.shift_settled_at.len(), 1);
+    let gap = w.shift_settled_at[0] - last_tap;
+    assert!(gap >= 29, "Shift подан через {gap} мс после нашей клавиши");
+    assert!(w.shift_sys);
+    assert!(!w.gate.holding());
+}
+
+#[test]
+fn key_pressed_while_shift_waits_goes_before_it() {
+    // Пока задержанный Shift ждёт своей паузы, человек нажал с ним букву: буква идёт первой
+    // и несёт свой Shift сама, а Shift подаётся после неё.
+    let v = keys_of("в ", "ru");
+    let z = keys_of("Я", "ru");
+    let mut r = Rig::with("en", |w| {
+        w.script = vec![(3, v[0].0, false, false), (6, v[1].0, false, false)];
+        w.shift_script = vec![(9, true)];
+    });
+    r.type_as("привет", "ru");
+    // Клавиша придёт во время паузы перед подачей Shift (первая пауза от 15 мс).
+    r.w.borrow_mut().key_in_pause = Some((z[0].0, false));
+    r.type_as(" ", "ru");
+    let w = r.w.borrow();
+    assert_eq!(w.doc, "привет в Я");
+    assert_eq!(w.unshifted, 0);
+    assert_eq!(w.slipped, 0);
+}
+
+#[test]
+fn key_held_long_after_a_retype_is_given_back_at_once() {
+    let mut r = Rig::new("en");
+    r.type_as("привет ", "ru");
+    r.w.borrow_mut().now += 2_000;
+    let before = r.w.borrow().paused;
+    // Слово в своей раскладке: пробел задержан перехватом и отдан без исправления и без паузы.
+    r.type_as("мир ", "ru");
+    assert_eq!(r.doc(), "привет мир ");
+    assert_eq!(r.w.borrow().paused, before);
+}
+
+#[test]
 fn second_word_typed_entirely_during_the_first_retype_comes_out_right() {
     let second = keys_of("привет ", "ru");
     let mut r = Rig::with("en", |w| {
@@ -424,6 +645,79 @@ fn shortcut_pressed_during_the_retype_keeps_its_place_and_modifier() {
     // Ctrl+V дошло до программы после исправленного слова и пробела, с Ctrl.
     assert_eq!(r.w.borrow().chords, [(7, 0x2F)]);
     assert_eq!(r.slipped(), 0);
+}
+
+#[test]
+fn shift_released_during_the_retype_does_not_stick() {
+    // Прогон в ВМ 6 декабря: «привет,» выходило как «привЕТ,». Запятая в русской раскладке —
+    // Shift и клавиша; человек отпускал Shift, пока шёл перенабор.
+    for released_after in 1..=13 {
+        let mut r = Rig::new("en");
+        r.type_as("привет", "ru");
+        let (comma, shifted) = *keys_of(",", "ru").last().unwrap();
+        assert!(shifted);
+        {
+            let mut w = r.w.borrow_mut();
+            w.shift_script = vec![(released_after, false)];
+            w.now += 40;
+            w.user_shift(true);
+            w.user_key(comma, false, false);
+        }
+        r.e.pump();
+        assert_eq!(
+            r.doc(),
+            "привет,",
+            "Shift отпущен после нажатия {released_after}"
+        );
+        let w = r.w.borrow();
+        assert_eq!(w.taps, 13, "шесть стираний, шесть букв, знак");
+        assert_eq!((w.shift_held_back, w.shift_settled), (1, 1));
+        assert!(!w.shift_sys, "после перенабора Shift в программе отпущен");
+        assert_eq!(w.gate.sys_bits(), 0);
+        assert!(!w.gate.holding());
+    }
+}
+
+#[test]
+fn shift_pressed_during_the_retype_reaches_the_next_letter() {
+    // Человек начал следующее слово с заглавной буквы, пока шёл перенабор: буквы перенабора
+    // остаются строчными, а Shift доходит до программы к следующей клавише.
+    for pressed_after in 1..=12 {
+        let mut r = Rig::with("en", |w| w.shift_script = vec![(pressed_after, true)]);
+        r.type_as("привет ", "ru");
+        assert_eq!(
+            r.doc(),
+            "привет ",
+            "Shift нажат после нажатия {pressed_after}"
+        );
+        assert!(
+            r.w.borrow().shift_sys,
+            "Shift подан программе после перенабора"
+        );
+        let (letter, _) = keys_of("м", "ru")[0];
+        r.press(letter, false);
+        r.w.borrow_mut().user_shift(false);
+        r.type_as("ир ", "ru");
+        assert_eq!(r.doc(), "привет Мир ");
+        assert!(!r.w.borrow().shift_sys);
+        assert_eq!(r.slipped(), 0);
+    }
+}
+
+#[test]
+fn letter_with_shift_typed_during_the_retype_stays_capital() {
+    // И Shift, и буква нажаты во время перенабора: обе задержаны, буква повторяется заглавной.
+    let (letter, _) = keys_of("м", "ru")[0];
+    let mut r = Rig::with("en", |w| {
+        w.shift_script = vec![(4, true), (9, false)];
+        w.script = vec![(6, letter, false, false)];
+    });
+    r.type_as("привет ", "ru");
+    assert_eq!(r.doc(), "привет М");
+    let w = r.w.borrow();
+    assert_eq!(w.shift_held_back, 2);
+    assert!(!w.shift_sys);
+    assert_eq!(w.gate.sys_bits(), 0);
 }
 
 #[test]
@@ -550,14 +844,23 @@ fn separator_that_outran_the_controller_is_not_fixed_over() {
 }
 
 #[test]
-fn manual_layout_choice_is_respected_until_focus_changes() {
+fn manual_layout_choice_protects_one_word_and_lasts_for_the_field() {
     let mut r = Rig::new("en");
     // Человек сам включил русскую раскладку (ADR-009) и пишет латиницей по-русски.
     r.w.borrow_mut().layout = LayoutId("ru".into());
     r.type_as("hello ", "en");
-    assert_eq!(r.doc(), "руддщ ");
+    assert_eq!(
+        r.doc(),
+        "руддщ ",
+        "слово после ручного переключения не трогаем"
+    );
+    // Выбор человека помнится до смены поля (для функции 2), но исправления уже работают.
     assert!(r.e.controller().manual_lock());
-    // Другое окно: блокировка снята.
+    assert!(!r.e.controller().manual_word());
+    r.type_as("hello ", "en");
+    assert_eq!(r.doc(), "руддщ hello ", "следующее слово исправляется");
+    assert!(r.e.controller().manual_lock());
+    // Другое окно: выбор забыт.
     {
         let mut w = r.w.borrow_mut();
         w.focus = Some(Focus {
@@ -664,11 +967,10 @@ fn element_change_long_after_navigation_is_not_taken_for_it() {
 fn focus_that_comes_back_after_navigation_was_not_a_field_change() {
     // VS Code: Enter, новое слово, и посреди него фокус на миг уходит на другой элемент.
     let mut r = Rig::new("en");
-    // Человек сам включил русскую раскладку (ADR-009).
+    // Человек сам включил русскую раскладку (ADR-009): следующее слово не трогаем.
     r.w.borrow_mut().layout = LayoutId("ru".into());
-    r.type_as("hello", "en");
     r.press(scan::ENTER, false);
-    assert!(r.e.controller().manual_lock());
+    assert!(r.e.controller().manual_word());
     r.type_as("hel", "en");
     late_element(&mut r, 2);
     late_element(&mut r, 1);
@@ -686,9 +988,8 @@ fn focus_that_comes_back_after_navigation_was_not_a_field_change() {
 fn entering_another_field_ends_the_manual_layout_choice() {
     let mut r = Rig::new("en");
     r.w.borrow_mut().layout = LayoutId("ru".into());
-    r.type_as("hello", "en");
     r.press(scan::TAB, false);
-    assert!(r.e.controller().manual_lock());
+    assert!(r.e.controller().manual_word());
     r.type_as("hel", "en");
     late_element(&mut r, 2);
     // Фокус остался в новом поле: к пробелу это уже подтверждено.
@@ -711,7 +1012,7 @@ fn same_element_reported_again_keeps_the_word() {
 
 #[test]
 fn focus_that_returns_to_the_element_keeps_the_word() {
-    // VS Code: посреди слова элементом с фокусом на десятки мс становится строка подсказки.
+    // Страница посреди слова на десятки мс переводит фокус в другое поле и возвращает его.
     let mut r = Rig::new("en");
     r.type_as("ghb", "en");
     r.w.borrow_mut().element = 2;
@@ -737,6 +1038,140 @@ fn nothing_is_fixed_while_focus_is_on_another_element() {
     r.type_as(" ", "en");
     assert_eq!(r.doc(), "ghbdtn ");
     assert!(r.notes("fix").is_empty());
+}
+
+#[test]
+fn retype_waits_for_the_window_after_every_key() {
+    let mut r = Rig::new("en");
+    r.type_as("ghbdtn ", "en");
+    assert_eq!(r.doc(), "привет ");
+    // 6 стираний, смена раскладки, 6 букв и пробел.
+    assert_eq!(r.w.borrow().syncs, 14);
+}
+
+#[test]
+fn window_that_does_not_answer_is_waited_for_once_per_retype() {
+    let mut r = Rig::with("en", |w| w.answers_in = None);
+    r.type_as("ghbdtn", "en");
+    let before = r.w.borrow().now;
+    r.type_as(" ", "en");
+    assert_eq!(r.doc(), "привет ");
+    assert_eq!(r.w.borrow().syncs, 1);
+    // Одно ожидание в 100 мс, а не четырнадцать.
+    let took = r.w.borrow().now - before;
+    assert!(took < 400, "исправление заняло {took} мс");
+    // В следующем перенаборе окно спрашиваем снова.
+    r.type_as("hello ", "en");
+    assert!(r.doc().ends_with("hello "), "{}", r.doc());
+    assert_eq!(r.w.borrow().syncs, 2);
+}
+
+/// Фокус объявлен на элементе, в который текст не набирают (VS Code: строка подсказки).
+fn popup(r: &mut Rig, element: u32) {
+    {
+        let mut w = r.w.borrow_mut();
+        w.element = element;
+        w.kind = GROUP;
+    }
+    r.e.on_focus_hint();
+    r.answer_probes();
+}
+
+/// Фокус снова объявлен на поле ввода.
+fn editor(r: &mut Rig, element: u32) {
+    {
+        let mut w = r.w.borrow_mut();
+        w.element = element;
+        w.kind = EDIT;
+    }
+    r.e.on_focus_hint();
+    r.answer_probes();
+}
+
+#[test]
+fn popup_inside_the_field_does_not_stop_the_fix() {
+    // VS Code: посреди слова элементом с фокусом становится строка подсказки, и пока пробел
+    // задержан, фокус в редактор не возвращается. Набор при этом идёт в редактор.
+    let mut r = Rig::new("en");
+    r.type_as("ghbdtn", "en");
+    popup(&mut r, 2);
+    assert_eq!(r.notes("focus"), ["popup"]);
+    let before = r.w.borrow().paused;
+    r.type_as(" ", "en");
+    assert_eq!(r.doc(), "привет ");
+    // Пробел не ждёт возврата фокуса: паузы только между нажатиями перенабора.
+    assert!(r.w.borrow().paused - before < 150);
+}
+
+#[test]
+fn popup_between_words_does_not_drop_the_next_word() {
+    // Подсказка появилась, когда слова нет, а в редактор фокус вернулся посреди следующего
+    // слова: поле всё это время одно и то же.
+    let mut r = Rig::new("en");
+    r.type_as("ghbdtn ", "en");
+    popup(&mut r, 2);
+    r.type_as("hel", "en");
+    editor(&mut r, 1);
+    popup(&mut r, 3);
+    r.w.borrow_mut().now += 300;
+    r.e.idle();
+    r.answer_probes();
+    r.type_as("lo ", "en");
+    // Раскладка после первого исправления русская: английское слово тоже исправлено.
+    assert_eq!(r.doc(), "привет hello ");
+    assert_eq!(r.notes("focus"), ["popup", "popup"]);
+}
+
+#[test]
+fn popup_keeps_the_undo_of_the_last_fix() {
+    let mut r = Rig::new("en");
+    r.type_as("ghbdtn ", "en");
+    assert_eq!(r.doc(), "привет ");
+    popup(&mut r, 2);
+    editor(&mut r, 1);
+    r.press(scan::BACKSPACE, false);
+    assert_eq!(r.doc(), "ghbdtn ");
+}
+
+#[test]
+fn group_with_an_editable_value_is_a_field() {
+    // Редактируемая часть страницы в браузере бывает «группой»: это поле, а не подсказка.
+    let mut r = Rig::new("en");
+    r.type_as("ghbdtn", "en");
+    {
+        let mut w = r.w.borrow_mut();
+        w.element = 2;
+        w.kind = GROUP;
+        w.traits = Probe::VALUE;
+    }
+    r.e.on_focus_hint();
+    r.answer_probes();
+    assert_eq!(r.notes("focus"), ["moved"]);
+    r.type_as(" ", "en");
+    assert_eq!(r.doc(), "ghbdtn ");
+    // Значение есть, но менять его нельзя: не поле.
+    let mut r = Rig::new("en");
+    r.type_as("ghbdtn", "en");
+    r.w.borrow_mut().traits = Probe::VALUE | Probe::READ_ONLY;
+    popup(&mut r, 2);
+    assert_eq!(r.notes("focus"), ["popup"]);
+}
+
+#[test]
+fn password_field_is_never_taken_for_a_popup() {
+    let mut r = Rig::new("en");
+    r.type_as("ghbdtn", "en");
+    {
+        let mut w = r.w.borrow_mut();
+        w.element = 2;
+        w.kind = GROUP;
+        w.password = Some(true);
+    }
+    r.e.on_focus_hint();
+    r.answer_probes();
+    assert_eq!(r.notes("focus"), ["moved"]);
+    r.type_as(" ", "en");
+    assert_eq!(r.doc(), "ghbdtn ");
 }
 
 #[test]

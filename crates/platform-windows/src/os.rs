@@ -20,8 +20,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VIRTUAL_KEY, VK_BACK, VK_DELETE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, PostMessageW, GUITHREADINFO,
-    WM_INPUTLANGCHANGEREQUEST,
+    GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, PostMessageW,
+    SendMessageTimeoutW, GUITHREADINFO, SMTO_ABORTIFHUNG, WM_INPUTLANGCHANGEREQUEST, WM_NULL,
 };
 
 /// Сколько ждать подтверждения раскладки от окна (в опытах M2 оно приходило за 5 мс).
@@ -41,6 +41,18 @@ pub struct WinOs {
     inspector: Inspector,
     hook_thread: u32,
     diag: Option<DiagFile>,
+    mod_settles: u32,
+    sync: SyncStats,
+}
+
+/// Ожидания окна при перенаборе (`Os::sync`): сколько их было, сколько заняли и сколько не
+/// дождались ответа.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SyncStats {
+    pub calls: u32,
+    pub total_ms: u64,
+    pub max_ms: u64,
+    pub timeouts: u32,
 }
 
 fn hwnd(value: u64) -> HWND {
@@ -91,6 +103,8 @@ impl WinOs {
             inspector,
             hook_thread,
             diag,
+            mod_settles: 0,
+            sync: SyncStats::default(),
         }
     }
 
@@ -103,6 +117,70 @@ impl WinOs {
 
     pub fn inspector_respawns(&self) -> u32 {
         self.inspector.respawns
+    }
+
+    /// Сколько задержанных нажатий и отпусканий Shift и Ctrl подано после перенабора.
+    pub fn mod_settles(&self) -> u32 {
+        self.mod_settles
+    }
+
+    pub fn sync_stats(&self) -> SyncStats {
+        self.sync
+    }
+
+    /// Собрать нажатие: модификаторы до клавиши, сама клавиша, модификаторы после.
+    fn stroke_inputs(&self, stroke: Stroke) -> (Vec<INPUT>, Vec<INPUT>, Vec<INPUT>) {
+        // Модификаторы приводятся к тем, с которыми клавиша была нажата. Отсчёт идёт от того, что
+        // считает нажатым система. Во время перенабора Shift и Ctrl человека перехват
+        // задерживает, поэтому между нашими нажатиями это состояние не меняется.
+        let held = self.gate.sys_bits();
+        let is = |m: PhysMod| held & m as u8 != 0;
+        let mut before: Vec<INPUT> = Vec::with_capacity(4);
+        let mut after: Vec<INPUT> = Vec::with_capacity(4);
+        let mut fit = |want: bool, left: (PhysMod, (u16, bool)), right: (PhysMod, (u16, bool))| {
+            let (l, r) = (is(left.0), is(right.0));
+            if want && !l && !r {
+                before.push(key(left.1 .0, left.1 .1, false));
+                after.push(key(left.1 .0, left.1 .1, true));
+            } else if !want {
+                for (down, k) in [(l, left.1), (r, right.1)] {
+                    if down {
+                        before.push(key(k.0, k.1, true));
+                        after.push(key(k.0, k.1, false));
+                    }
+                }
+            }
+        };
+        fit(
+            stroke.shift,
+            (PhysMod::LShift, LSHIFT),
+            (PhysMod::RShift, RSHIFT),
+        );
+        fit(
+            stroke.ctrl,
+            (PhysMod::LCtrl, LCTRL),
+            (PhysMod::RCtrl, RCTRL),
+        );
+        // Alt и Win только добавляются: их одиночное отпускание открывает меню окна или «Пуск».
+        if stroke.alt && !is(PhysMod::LAlt) && !is(PhysMod::RAlt) {
+            before.push(key(LALT.0, LALT.1, false));
+            after.push(key(LALT.0, LALT.1, true));
+        }
+        if stroke.win && !is(PhysMod::LWin) && !is(PhysMod::RWin) {
+            before.push(key(LWIN.0, LWIN.1, false));
+            after.push(key(LWIN.0, LWIN.1, true));
+        }
+        after.reverse();
+        let main = vec![
+            key(stroke.pos.scan, stroke.pos.extended, false),
+            key(stroke.pos.scan, stroke.pos.extended, true),
+        ];
+        (before, main, after)
+    }
+
+    /// Сколько длились пробное и первое обращения к UI Automation, мс.
+    pub fn inspector_warm_times(&self) -> (u64, u64) {
+        self.inspector.warm_times()
     }
 }
 
@@ -193,49 +271,71 @@ impl Os for WinOs {
     }
 
     fn tap(&mut self, stroke: Stroke) {
-        // Модификаторы приводятся к тем, с которыми клавиша была нажата. Что человек держит
-        // сейчас, известно из наблюдений перехвата; собственные нажатия туда не попадают.
-        let held = self.gate.phys_bits();
-        let is = |m: PhysMod| held & m as u8 != 0;
-        let mut before: Vec<INPUT> = Vec::with_capacity(4);
-        let mut after: Vec<INPUT> = Vec::with_capacity(4);
-        let mut fit = |want: bool, left: (PhysMod, (u16, bool)), right: (PhysMod, (u16, bool))| {
-            let (l, r) = (is(left.0), is(right.0));
-            if want && !l && !r {
-                before.push(key(left.1 .0, left.1 .1, false));
-                after.push(key(left.1 .0, left.1 .1, true));
-            } else if !want {
-                for (down, k) in [(l, left.1), (r, right.1)] {
-                    if down {
-                        before.push(key(k.0, k.1, true));
-                        after.push(key(k.0, k.1, false));
-                    }
-                }
-            }
+        let (mut inputs, main, after) = self.stroke_inputs(stroke);
+        inputs.extend(main);
+        inputs.extend(after);
+        unsafe {
+            SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+        }
+    }
+
+    fn sync(&mut self, focus: &Focus, limit_ms: u32) -> bool {
+        let started = Instant::now();
+        let mut result = 0usize;
+        // Ответ приходит, когда поток окна закончил текущую работу и вернулся за сообщениями.
+        let answered = unsafe {
+            SendMessageTimeoutW(
+                hwnd(focus.field),
+                WM_NULL,
+                WPARAM(0),
+                LPARAM(0),
+                SMTO_ABORTIFHUNG,
+                limit_ms,
+                Some(&mut result),
+            )
         };
-        fit(
-            stroke.shift,
+        let ms = started.elapsed().as_millis() as u64;
+        self.sync.calls += 1;
+        self.sync.total_ms += ms;
+        self.sync.max_ms = self.sync.max_ms.max(ms);
+        if answered.0 == 0 {
+            self.sync.timeouts += 1;
+        }
+        answered.0 != 0
+    }
+
+    fn tap_split(&mut self, stroke: Stroke, focus: &Focus, limit_ms: u32) {
+        let (before, main, after) = self.stroke_inputs(stroke);
+        for part in [before, main, after] {
+            if part.is_empty() {
+                continue;
+            }
+            unsafe {
+                SendInput(&part, std::mem::size_of::<INPUT>() as i32);
+            }
+            self.sync(focus, limit_ms);
+        }
+    }
+
+    fn settle_mods(&mut self) {
+        let (press, lift) = self.gate.settle_mods();
+        if press | lift == 0 {
+            return;
+        }
+        let mut inputs: Vec<INPUT> = Vec::with_capacity(4);
+        for (which, k) in [
             (PhysMod::LShift, LSHIFT),
             (PhysMod::RShift, RSHIFT),
-        );
-        fit(
-            stroke.ctrl,
             (PhysMod::LCtrl, LCTRL),
             (PhysMod::RCtrl, RCTRL),
-        );
-        // Alt и Win только добавляются: их одиночное отпускание открывает меню окна или «Пуск».
-        if stroke.alt && !is(PhysMod::LAlt) && !is(PhysMod::RAlt) {
-            before.push(key(LALT.0, LALT.1, false));
-            after.push(key(LALT.0, LALT.1, true));
+        ] {
+            if lift & which as u8 != 0 {
+                inputs.push(key(k.0, k.1, true));
+            } else if press & which as u8 != 0 {
+                inputs.push(key(k.0, k.1, false));
+            }
         }
-        if stroke.win && !is(PhysMod::LWin) && !is(PhysMod::RWin) {
-            before.push(key(LWIN.0, LWIN.1, false));
-            after.push(key(LWIN.0, LWIN.1, true));
-        }
-        let mut inputs = before;
-        inputs.push(key(stroke.pos.scan, stroke.pos.extended, false));
-        inputs.push(key(stroke.pos.scan, stroke.pos.extended, true));
-        inputs.extend(after.into_iter().rev());
+        self.mod_settles += inputs.len() as u32;
         unsafe {
             SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
         }

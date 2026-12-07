@@ -1,11 +1,16 @@
 //! Исправление набора без окна настроек, трея и плашки: для проверок в тестовой ВМ и в CI.
 //!
 //!   ls-agent [--diag-log <файл>] [--drop-hooks-after <сек>] [--pace <мс>] [--accept-injected]
+//!            [--before-switch <мс>] [--after-switch <мс>] [--sync <мс>] [--sync-split] [--sync-barrier <n>]
+//!            [--replay-pace <мс>]
+//!            [--no-strict-apps]
 //!
 //! Включены все установленные раскладки, для языка которых есть словарь (EN, RU, UA), в порядке
 //! EN, RU, UA. `--drop-hooks-after` снимает перехват, как это молча делает Windows: так
 //! проверяется сторож (NFR-07). `--accept-injected` — только для стендов без аппаратной клавиатуры:
-//! ввод через `SendInput` разбирается как набор человека. Журнал диагностики не содержит текста (ADR-016).
+//! ввод через `SendInput` разбирается как набор человека. `--before-switch` и `--after-switch` (паузы до и после смены
+//! раскладки) — для опытов в ВМ. `--no-strict-apps` ничего не меняет: список программ со строгим порогом
+//! по умолчанию пуст (ADR-014); параметр оставлен ради старых команд стенда. Журнал диагностики не содержит текста (ADR-016).
 
 #[cfg(windows)]
 fn main() {
@@ -31,6 +36,32 @@ fn main() {
     let mut cfg = EngineConfig::new(Config::new(layouts));
     if let Some(pace) = value("--pace").and_then(|p| p.parse().ok()) {
         cfg.pace_ms = pace;
+    }
+    // Опыты в тестовой ВМ: пауза после смены раскладки и обычный режим в редакторах кода.
+    if let Some(ms) = value("--after-switch").and_then(|p| p.parse().ok()) {
+        cfg.after_switch_ms = ms;
+    }
+    if let Some(ms) = value("--before-switch").and_then(|p| p.parse().ok()) {
+        cfg.before_switch_ms = ms;
+    }
+    // Ждать окно после каждого нажатия при перенаборе не дольше стольких мс (по умолчанию 100,
+    // 0 — не ждать); с `--sync-split` Shift подаётся отдельно от клавиши.
+    if let Some(ms) = value("--sync").and_then(|p| p.parse().ok()) {
+        cfg.sync_ms = ms;
+    }
+    cfg.sync_split = args.iter().any(|a| a == "--sync-split");
+    // Сколько ответов окна подряд ждать перед стиранием, сменой раскладки и после них.
+    if let Some(n) = value("--sync-barrier").and_then(|p| p.parse().ok()) {
+        cfg.sync_barrier = n;
+    }
+    // Клавиши человека, задержанные на время перенабора, подавать с такой паузой.
+    if let Some(ms) = value("--replay-pace").and_then(|p| p.parse().ok()) {
+        cfg.replay_pace_ms = ms;
+    }
+    // Строгого списка по умолчанию больше нет; параметр оставлен, чтобы старые команды стенда
+    // работали.
+    if args.iter().any(|a| a == "--no-strict-apps") {
+        cfg.core.strict_apps.clear();
     }
     if args.iter().any(|a| a == "--accept-injected") {
         ls_platform_windows::hook::accept_injected_for_test(true);

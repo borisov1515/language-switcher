@@ -165,12 +165,48 @@ fn undo_expires_after_ttl() {
 }
 
 #[test]
-fn manual_layout_choice_blocks_automation() {
+fn manual_layout_choice_protects_the_next_word_only() {
+    // ADR-009 (редакция 6 декабря): слово после ручного переключения не трогаем, а дальше
+    // исправления работают. Иначе одно Alt+Shift выключало бы программу в чате на весь день.
     let mut s = sim("ru");
     s.user_switches_layout("en");
     s.type_as("привет ", "ru");
     assert_eq!(s.doc, "ghbdtn ");
-    assert!(s.ctl.manual_lock());
+    assert!(
+        s.ctl.manual_lock(),
+        "для функции 2 выбор помнится до смены поля"
+    );
+    assert!(!s.ctl.manual_word());
+    s.type_as("привет ", "ru");
+    assert_eq!(s.doc, "ghbdtn привет ");
+    assert_eq!(s.layout.0, "ru");
+}
+
+#[test]
+fn manual_switch_in_the_middle_of_a_word_protects_that_word() {
+    let mut s = sim("en");
+    s.type_as("при", "ru");
+    s.user_switches_layout("ru");
+    s.type_as("вет ", "ru");
+    assert_eq!(s.doc, "ghbвет ", "человек сам чинит слово: не мешаем");
+    s.user_switches_layout("en");
+    s.type_as(" ", "ru");
+    s.type_as("спасибо ", "ru");
+    assert_eq!(
+        s.doc, "ghbвет  cgfcb,j ",
+        "первое слово после переключения не трогаем"
+    );
+    s.type_as("привет ", "ru");
+    assert_eq!(s.doc, "ghbвет  cgfcb,j привет ");
+}
+
+#[test]
+fn manually_switched_word_is_not_fixed_together_with_the_next_one() {
+    let mut s = sim("ru");
+    s.user_switches_layout("en");
+    s.type_as("d ", "en");
+    s.type_as("привет ", "ru");
+    assert_eq!(s.doc, "d привет ");
 }
 
 #[test]
@@ -531,4 +567,267 @@ fn fr12_backspace_undo_can_be_switched_off_and_hotkey_still_works() {
     s.type_as("привет ", "ru");
     s.hotkey_undo();
     assert_eq!(s.doc, "ghbdtn ");
+}
+
+// --- Короткие слова (ADR-034) и примеры владельца от 6 декабря ---
+
+#[test]
+fn owner_example_hi_typed_in_russian_layout() {
+    let mut s = sim("ru");
+    s.type_as("hi ", "en");
+    assert_eq!(
+        s.doc, "hi ",
+        "«рш» — не слово, хотя и есть в словаре субтитров"
+    );
+    assert_eq!(s.layout.0, "en");
+}
+
+#[test]
+fn owner_example_tak_nu_typed_in_english_layout() {
+    let mut s = sim("en");
+    s.type_as("так ну ", "ru");
+    assert_eq!(s.doc, "так ну ");
+    // И «ну» само по себе: `ye` — не слово.
+    let mut s = sim("en");
+    s.type_as("ну ", "ru");
+    assert_eq!(s.doc, "ну ");
+    assert_eq!(s.layout.0, "ru");
+}
+
+#[test]
+fn owner_example_my_name_is_typed_in_russian_layout() {
+    let mut s = sim("ru");
+    s.type_as("my name is Vova ", "en");
+    assert_eq!(s.doc, "my name is Vova ");
+}
+
+#[test]
+fn mixed_phrase_with_latin_word_inside() {
+    let mut s = sim("ru");
+    s.type_as("скинь ", "ru");
+    s.type_as("pdf ", "en");
+    s.type_as("в чат ", "ru");
+    assert_eq!(s.doc, "скинь pdf в чат ");
+    assert_eq!(s.layout.0, "ru");
+}
+
+#[test]
+fn single_letter_word_is_fixed_together_with_the_next_word() {
+    let mut s = sim("en");
+    s.type_as("Я ", "ru");
+    assert_eq!(
+        s.doc, "Z ",
+        "одна латинская буква сама по себе не исправляется"
+    );
+    s.type_as("дома ", "ru");
+    assert_eq!(s.doc, "Я дома ");
+    assert_eq!(s.layout.0, "ru");
+    let fixes: Vec<Reason> = s.ctl.diag().records().map(|r| r.reason).collect();
+    assert!(fixes.contains(&Reason::CorrectedWithNext), "{fixes:?}");
+}
+
+#[test]
+fn several_short_words_are_fixed_together_with_the_next_word() {
+    let mut s = sim("en");
+    s.type_as("я в офисе ", "ru");
+    assert_eq!(s.doc, "я в офисе ");
+    let mut s = sim("en");
+    s.type_as("И, я тут ", "ru");
+    assert_eq!(s.doc, "И, я тут ");
+}
+
+#[test]
+fn real_english_short_word_before_a_fixed_word_is_left_alone() {
+    // `a`, `I`, `to` — слова; `ok`, `pdf` — сокращения: перед русским словом в EN они остаются.
+    for head in ["a", "I", "to", "ok", "pdf"] {
+        let mut s = sim("en");
+        s.type_as(head, "en");
+        s.type_as(" ", "en");
+        s.type_as("привет ", "ru");
+        assert_eq!(s.doc, format!("{head} привет "));
+    }
+}
+
+#[test]
+fn short_word_is_not_fixed_with_the_next_one_after_click_or_backspace() {
+    let mut s = sim("en");
+    s.type_as("я ", "ru");
+    s.click();
+    s.type_as("дома ", "ru");
+    assert_eq!(
+        s.doc, "z дома ",
+        "после щелчка мышью неизвестно, что стоит перед кареткой"
+    );
+    let mut s = sim("en");
+    s.type_as("я ", "ru");
+    s.backspace();
+    s.type_as(" ", "ru");
+    s.type_as("дома ", "ru");
+    assert_eq!(s.doc, "z дома ");
+    let mut s = sim("en");
+    s.type_as("я  ", "ru");
+    s.type_as("дома ", "ru");
+    assert_eq!(
+        s.doc, "z  дома ",
+        "два пробела: между словами уже не один пробел"
+    );
+}
+
+#[test]
+fn undo_of_a_fix_with_the_previous_word_restores_both() {
+    let mut s = sim("en");
+    s.type_as("я дома ", "ru");
+    assert_eq!(s.doc, "я дома ");
+    s.backspace();
+    assert_eq!(s.doc, "z ljvf ");
+    assert_eq!(s.layout.0, "en");
+}
+
+#[test]
+fn short_abbreviation_followed_by_russian_word() {
+    let mut s = sim("en");
+    s.type_as("мы уже тут ", "ru");
+    assert_eq!(
+        s.doc, "мы уже тут ",
+        "`vs` перед словом в чужой раскладке — это «мы»"
+    );
+    let mut s = sim("en");
+    s.type_as("React vs Vue ", "en");
+    assert_eq!(s.doc, "React vs Vue ");
+}
+
+#[test]
+fn two_letter_non_word_inside_steady_english_text_is_left_alone() {
+    let mut s = sim("en");
+    s.type_as("this is some text ye ", "en");
+    assert_eq!(s.doc, "this is some text ye ");
+    // Но если за ним идёт слово в чужой раскладке, исправляются оба.
+    let mut s = sim("en");
+    s.type_as("this is some text ", "en");
+    s.type_as("ну что ", "ru");
+    assert_eq!(s.doc, "this is some text ну что ");
+}
+
+#[test]
+fn single_latin_letter_is_fixed_at_once_when_the_window_is_russian() {
+    let mut s = sim("ru");
+    s.type_as("сделай там ", "ru");
+    s.type_as("commit ", "en");
+    assert_eq!(s.layout.0, "en");
+    s.type_as("и ", "ru");
+    assert_eq!(s.doc, "сделай там commit и ");
+    assert_eq!(s.layout.0, "ru");
+}
+
+#[test]
+fn chat_words_ok_and_shcha() {
+    let mut s = sim("en");
+    s.type_as("ок ", "ru");
+    assert_eq!(s.doc, "ок ");
+    let mut s = sim("ru");
+    s.type_as("ща приду ", "ru");
+    assert_eq!(
+        s.doc, "ща приду ",
+        "`of` на тех же клавишах не перевешивает «ща»"
+    );
+}
+
+#[test]
+fn camel_case_brand_typed_in_russian_layout() {
+    let mut s = sim("ru");
+    s.type_as("iPhone ", "en");
+    assert_eq!(s.doc, "iPhone ");
+    // Настоящий идентификатор в EN остаётся идентификатором.
+    let mut s = sim("en");
+    s.type_as("userId ", "en");
+    assert_eq!(s.doc, "userId ");
+}
+
+fn sim_with(start: &str, layouts: &[&str]) -> Sim {
+    let mut s = sim(start);
+    s.ctl.config.layouts = layouts.iter().map(|l| LayoutId(l.to_string())).collect();
+    s
+}
+
+#[test]
+fn russian_abbreviation_with_e_is_not_turned_into_ukrainian() {
+    // «э» на клавише украинского «є». В русском тексте это сокращение или междометие.
+    let mut s = sim_with("ru", &["en", "ru", "uk"]);
+    s.type_as("в 5 веке до н. э. было так ", "ru");
+    assert_eq!(s.doc, "в 5 веке до н. э. было так ");
+    assert_eq!(s.layout.0, "ru");
+    let mut s = sim_with("ru", &["en", "ru", "uk"]);
+    s.type_as("это э как сказать ", "ru");
+    assert_eq!(s.doc, "это э как сказать ");
+}
+
+#[test]
+fn ukrainian_single_letter_typed_in_russian_layout() {
+    // «і» — одно из самых частых украинских слов, «ы» в русском словом не бывает.
+    let mut s = sim_with("ru", &["en", "uk", "ru"]);
+    s.type_as("і я тут ", "uk");
+    assert_eq!(s.doc, "і я тут ");
+    assert_eq!(s.layout.0, "uk");
+    // Посреди ровного русского текста буква остаётся.
+    let mut s = sim_with("ru", &["en", "ru", "uk"]);
+    s.type_as("вот эта буква ы тут ", "ru");
+    assert_eq!(s.doc, "вот эта буква ы тут ");
+    // «є» вместо «э» — когда в окне уже пишут по-украински.
+    let mut s = sim_with("uk", &["en", "uk", "ru"]);
+    s.type_as("дякую тобі дуже ", "uk");
+    s.force_layout("ru");
+    s.type_as("є ", "uk");
+    assert_eq!(s.doc, "дякую тобі дуже є ");
+}
+
+#[test]
+fn initials_and_rare_words_are_left_alone() {
+    // «Ф» на клавише `a`, «Ш» — на `I`: с точкой после буквы это инициал.
+    let mut s = sim_with("ru", &["en", "ru"]);
+    s.type_as("Ф. М. Достоевский ", "ru");
+    assert_eq!(s.doc, "Ф. М. Достоевский ");
+    let mut s = sim_with("uk", &["en", "uk"]);
+    s.type_as("Ш. Руставелі ", "uk");
+    assert_eq!(s.doc, "Ш. Руставелі ");
+    // Редкое настоящее слово не уступает редкому латинскому на тех же клавишах.
+    for word in ["шит", "зги"] {
+        let mut s = sim_with("ru", &["en", "ru"]);
+        s.type_as(&format!("{word} "), "ru");
+        assert_eq!(s.doc, format!("{word} "));
+    }
+    // А буква с пробелом после неё — слово.
+    let mut s = sim_with("ru", &["en", "ru"]);
+    s.type_as("a cat ", "en");
+    assert_eq!(s.doc, "a cat ");
+}
+
+#[test]
+fn units_after_a_number_are_left_alone() {
+    // «шт» стоит на клавишах `in`, «гр» — на `uh`. После числа это единицы измерения.
+    for msg in ["купи 2 шт ", "купи 200 гр сыра ", "нужно 5 шт и 3 кг "] {
+        let mut s = sim_with("ru", &["en", "ru"]);
+        s.type_as(msg, "ru");
+        assert_eq!(s.doc, msg);
+        assert_eq!(s.layout.0, "ru");
+    }
+    // Английское слово после числа исправляется вместе со следующим словом.
+    let mut s = sim_with("ru", &["en", "ru"]);
+    s.type_as("5 in the morning ", "en");
+    assert_eq!(s.doc, "5 in the morning ");
+}
+
+#[test]
+fn shcha_before_a_fixed_word_and_gy() {
+    // `of` — настоящее английское слово, но перед русским словом это «ща».
+    let mut s = sim_with("en", &["en", "ru"]);
+    s.type_as("ща приду ", "ru");
+    assert_eq!(s.doc, "ща приду ");
+    // В обратную сторону «ща» остаётся: «ща commit сделаю» пишут чаще, чем «of» первым словом.
+    let mut s = sim_with("ru", &["en", "ru"]);
+    s.type_as("ща ", "ru");
+    s.type_as("commit ", "en");
+    assert_eq!(s.doc, "ща commit ");
+    let mut s = sim_with("ru", &["en", "ru"]);
+    s.type_as("гы ", "ru");
+    assert_eq!(s.doc, "гы ");
 }
