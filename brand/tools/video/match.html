@@ -1,0 +1,82 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="scene.css">
+<style>
+body{width:1080px;height:1920px}
+#main,#end{left:0;top:0;width:1080px;height:1920px}
+#wm{left:88px;top:270px;width:230px}
+#ov{left:88px;top:420px;font-size:28px}
+.head{left:88px;top:472px;width:904px;font-size:68px}
+#chat{left:88px;top:760px;width:904px;height:740px;border-radius:32px;background:var(--ink-2);overflow:visible}
+#tabs{left:0;top:0;width:904px;height:118px;display:flex;border-bottom:2px solid var(--graphite)}
+.tab{flex:1;display:flex;align-items:center;gap:20px;padding:0 36px;font-family:Inter;font-weight:600;font-size:36px;color:var(--stone);position:relative}
+.tab .av{width:60px;height:60px;border-radius:50%;background:var(--graphite);display:flex;align-items:center;justify-content:center;font-size:28px;color:var(--paper)}
+.tab.on{color:var(--paper)}
+.tab.on::after{content:"";position:absolute;left:36px;right:36px;bottom:-2px;height:5px;border-radius:3px;background:var(--signal)}
+#msgs{left:36px;top:150px;width:832px;height:420px;display:flex;flex-direction:column;justify-content:flex-end;gap:18px}
+.m{font-family:Inter;font-weight:500;font-size:36px;line-height:1.3;padding:18px 26px;border-radius:24px;max-width:640px}
+.m.in{align-self:flex-start;background:var(--graphite);color:var(--paper);border-bottom-left-radius:8px}
+.m.out{align-self:flex-end;background:var(--paper);color:var(--ink);border-bottom-right-radius:8px}
+#field{left:36px;top:596px;width:832px;height:108px;border-radius:22px;padding:0 30px;font-family:Inter;font-weight:500;font-size:42px;background:var(--ink)}
+#field .badge{font-size:.8em;top:calc(100% - .05em)}
+#ptr{left:0;top:0;width:52px;height:52px}
+#foot{left:88px;top:1530px;font-size:28px}
+#ewm{left:260px;top:742px;width:560px}
+#eh{left:88px;top:940px;width:904px;font-size:80px}
+#en{left:88px;top:1168px;width:904px;font-family:Inter;font-weight:600;font-size:40px;color:var(--paper)}
+#en b{color:var(--signal);font-weight:600}
+#ef{left:88px;top:1262px;width:904px;font-size:34px}
+</style></head><body>
+<div id="main" class="abs">
+ <div id="wm" class="abs wm">{{WORDMARK}}</div>
+ <div id="ov" class="abs ov">Match the chat</div>
+ <div id="h1" class="abs h head">Two chats.<br>Two languages.</div>
+ <div id="h2" class="abs h head">Open the Ukrainian chat. Your keyboard is already in Ukrainian.</div>
+ <div id="h3" class="abs h head">Switch to the English one. So does your keyboard.</div>
+ <div id="chat" class="abs">
+  <div id="tabs" class="abs"><div class="tab" id="tabA"><span class="av">М</span>Мама</div><div class="tab" id="tabB"><span class="av">T</span>Team</div></div>
+  <div id="msgs" class="abs"></div>
+  <div id="field" class="abs field"><span id="txt"></span><span class="caret" id="caret"><span class="badge" id="badge">EN</span></span></div>
+ </div>
+ <svg id="ptr" class="abs" viewBox="0 0 26 26"><path d="M5 2 L5 21 L10 16.5 L13.4 24 L16.6 22.6 L13.3 15.2 L20 15 Z" fill="#F6F4EF" stroke="#141944" stroke-width="1.6" stroke-linejoin="round"/></svg>
+ <div id="foot" class="abs t">Coming soon for Windows · typoglot.com</div>
+</div>
+<div id="end" class="abs">
+ <div id="ewm" class="abs wm">{{WORDMARK}}</div>
+ <div id="eh" class="abs h center">The right language, before the first letter.</div>
+ <div id="en" class="abs center">No AI models <b>·</b> No cloud <b>·</b> Nothing stored</div>
+ <div id="ef" class="abs t center">Coming soon for Windows · typoglot.com</div>
+</div>
+<script src="lib.js"></script><script>
+// Два чата. Открытие чата сразу меняет плашку; набор начинается позже и идёт уже в нужной раскладке.
+const CH={
+ A:{code:'UA',hist:[['in','Привіт, як справи?'],['out','Все добре, працюю'],['in','Коли приїдеш?']],reply:'Вже їду, буду за годину'},
+ B:{code:'EN',hist:[['in','The client call moved to 3 pm'],['in','Is the draft ready?']],reply:'Almost. Sending it today'}};
+// порядок: сначала открыт Team, щелчок по «Мама» (CA), ответ, щелчок по Team (CB), ответ
+const CA=2.7,TA=4.3,SA=6.7,CB=7.9,TB=9.4,SB=11.6,END=12.6,DT=.085;
+window.DURATION=16.0;window.COVER=5.6;
+const lerp=(a,b,k)=>a+(b-a)*k;
+window.seek=function(t){
+ fade($('h1'),t,.1,2.85);fade($('h2'),t,2.85,7.95);fade($('h3'),t,7.95,null);
+ const cur=t<CA?'B':t<CB?'A':'B',c=CH[cur];
+ $('tabA').className='tab'+(cur==='A'?' on':'');$('tabB').className='tab'+(cur==='B'?' on':'');
+ // сообщения: история чата и отправленный ответ
+ const sent=cur==='A'?t>=SA:(t>=SB),since=t<CA?0:t<CB?CA:CB;
+ let h='';for(const [k,s] of c.hist)h+=`<div class="m ${k}">${esc(s)}</div>`;
+ if(sent&&t>=CA){const a=out3(prog(t,cur==='A'?SA:SB,.3));h+=`<div class="m out" style="opacity:${a};transform:translateY(${(1-a)*16}px)">${esc(c.reply)}</div>`}
+ $('msgs').innerHTML=h;$('msgs').style.opacity=out3(prog(t,since,.25));
+ // поле ввода: плашка меняется в момент открытия чата, до первой буквы
+ const t0=cur==='A'?TA:TB;let txt=(t<CA||sent)?'':typed(c.reply,t,t0,DT);
+ $('txt').textContent=txt;$('badge').textContent=c.code;
+ $('caret').style.background=(t%1.06<.53||(t>t0&&!sent))?'var(--paper)':'transparent';
+ // указатель: к вкладке «Мама», потом к вкладке Team
+ const pA=[352,826],pB=[790,826],rest=[620,1250];let x,y;
+ if(t<CA+.5){const k=brandEase(prog(t,1.3,1.2));x=lerp(rest[0],pA[0],k);y=lerp(rest[1],pA[1],k)}
+ else if(t<CB+.5){const k=brandEase(prog(t,6.9,.9));x=lerp(pA[0],pB[0],k);y=lerp(pA[1],pB[1],k)}
+ else{x=pB[0];y=pB[1]}
+ const click=(Math.abs(t-CA)<.09||Math.abs(t-CB)<.09)?.86:1;
+ const p=$('ptr');p.style.transform=`translate(${x}px,${y}px) scale(${click})`;
+ p.style.opacity=out3(prog(t,.9,.3))*(1-prog(t,CB+.6,.4));
+ const e=prog(t,END,.45);$('main').style.opacity=1-e;const a=out3(prog(t,END+.3,.5));
+ $('end').style.opacity=a;$('end').style.transform=`translateY(${(1-a)*18}px)`;
+ splitO(t,END+1.1,6.02);
+};
+</script></body></html>

@@ -1,0 +1,30 @@
+/* Общие стили роликов. Цвета и шрифты — из brand/tokens.json. */
+@font-face{font-family:Manrope;src:url(../../fonts/Manrope-VF.ttf);font-weight:200 800}
+@font-face{font-family:Inter;src:url(../../fonts/Inter-VF.ttf);font-weight:100 900}
+@font-face{font-family:'JetBrains Mono';src:url(../../fonts/JetBrainsMono-VF.ttf);font-weight:100 800}
+:root{--ink:#1C2360;--ink-2:#2C3682;--paper:#F6F4EF;--signal:#FF5B2E;--stone:#B4BBE3;--graphite:#4551A3;--sunken:#141944}
+*{box-sizing:border-box}html,body{margin:0}
+body{position:relative;overflow:hidden;font-family:Inter;-webkit-font-smoothing:antialiased;background:var(--ink);color:var(--paper)}
+body.paper{background:var(--paper);color:var(--ink)}
+.abs{position:absolute}
+.wm svg{display:block;width:100%;height:auto;overflow:visible}
+.ov{font-family:Inter;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--signal)}
+.paper .ov{color:#C93A12}
+.h{font-family:Manrope;font-weight:800;letter-spacing:-.025em;line-height:1.08}
+.t{font-family:Inter;font-weight:500;line-height:1.4;color:var(--stone)}
+.paper .t{color:#565C7C}
+.mono{font-family:'JetBrains Mono';font-weight:600}
+.field{background:var(--ink-2);display:flex;align-items:center;white-space:pre}
+.paper .field{background:var(--ink);color:var(--paper)}
+.caret{display:inline-block;position:relative;width:.07em;height:1.15em;background:var(--paper);vertical-align:-.2em;margin-left:.04em}
+/* Плашка раскладки: код языка рядом с курсором. Меняется сразу, без анимации (правило бренд-бука). */
+.badge{position:absolute;left:.22em;top:calc(100% + .1em);font-family:'JetBrains Mono';font-weight:700;letter-spacing:.04em;
+ background:var(--ink);color:var(--paper);border:.045em solid var(--graphite);border-radius:.16em;font-size:.42em;padding:.2em .42em;line-height:1.2}
+.fixed{border-radius:.12em}
+.key{font-family:'JetBrains Mono';font-weight:600;color:var(--stone);border:2px solid var(--graphite);display:flex;align-items:center;justify-content:center}
+.paper .key{color:#565C7C;border-color:#B4BBE3}
+.rows{background:var(--ink-2);display:grid;grid-template-columns:auto auto auto;align-items:center;font-family:'JetBrains Mono';font-weight:600}
+.wrong{color:var(--stone);text-decoration:line-through;text-decoration-color:rgba(255,91,46,.85);text-decoration-thickness:3px}
+.arrow{color:var(--signal)}
+.right{color:var(--paper)}
+.center{text-align:center}

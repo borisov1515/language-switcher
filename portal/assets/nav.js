@@ -11,6 +11,7 @@ const PAGES=[
  ["team.html","Агенты и модели"],
  ["lessons.html","Уроки прошлой попытки"],
  ["brand.html","Бренд"],
+ ["marketing.html","Маркетинг"],
  ["docs.html","Документация и словарь"],
  ["journal.html","Журнал изменений"]
 ];

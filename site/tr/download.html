@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Windows için Typoglot'u indirin</title>
-<meta name="description" content="Windows 10 ve 11 için Typoglot&#x27;u indirin. Küçük bir kurulum dosyası, hesap gerekmez, çevrimdışı çalışır.">
+<meta name="description" content="Windows 10 ve 11 için Typoglot&#x27;u indirin. Küçük bir kurulum dosyası.">
 <link rel="canonical" href="https://typoglot.com/tr/download">
 <link rel="alternate" hreflang="en" href="https://typoglot.com/download">
 <link rel="alternate" hreflang="es" href="https://typoglot.com/es/download">
@@ -17,16 +17,16 @@
 <link rel="alternate" hreflang="x-default" href="https://typoglot.com/download">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Windows için Typoglot&#x27;u indirin">
-<meta property="og:description" content="Windows 10 ve 11 için Typoglot&#x27;u indirin. Küçük bir kurulum dosyası, hesap gerekmez, çevrimdışı çalışır.">
+<meta property="og:description" content="Windows 10 ve 11 için Typoglot&#x27;u indirin. Küçük bir kurulum dosyası.">
 <meta property="og:url" content="https://typoglot.com/tr/download">
 <meta property="og:image" content="https://typoglot.com/assets/img/typoglot-og-1200x630.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/assets/img/typoglot-app-icon-small.svg" type="image/svg+xml">
 <link rel="preload" href="/assets/fonts/Manrope-VF.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/Inter-VF.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="/assets/site.css?v=6dfa3ac7">
 <script>(function(){var q=new URLSearchParams(location.search),t=q.get('theme'),d=document.documentElement;if(t==='dark'||t==='light')d.dataset.theme=t;if(q.get('still')==='1')d.dataset.still='1'})()</script>
-<script src="/assets/site.js" defer></script>
+<script src="/assets/site.js?v=85cb85c1" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -46,7 +46,7 @@
 <main>
 <div class="wrap page-head">
   <h1 class="display">Typoglot'u indirin</h1>
-  <p class="lead">Küçük bir kurulum dosyası. Hesap gerekmez; bilgisayarınıza kurulduktan sonra internet de gerekmez.</p>
+  <p class="lead">Küçük bir kurulum dosyası. Kelimeler sunucuda değil, bilgisayarınızda denetlenir.</p>
 </div>
 <div class="wrap dl">
   <section class="dl__card" aria-labelledby="win">
@@ -58,11 +58,22 @@
         <p class="muted">Typoglot henüz çıkmadı. İndirme bağlantısı bu sayfada yer alacak.</p>
       </div>
     </div>
-    <div class="dl__actions"><span class="soon-tag"><i></i>Yakında Windows'ta</span></div>
+    <div class="dl__actions"><span class="soon-tag"><i></i>Yakında Windows'ta</span><form class="waitlist" id="waitlist-download" action="/api/subscribe" method="post" data-waitlist>
+      <p class="waitlist__h">E-postanızı bırakın, Typoglot çıktığında bir ay hediye edelim.</p>
+      <div class="waitlist__row">
+        <label class="sr-only" for="wl-download">E-posta</label>
+        <input class="waitlist__input" id="wl-download" type="email" name="email" required maxlength="254" autocomplete="email" inputmode="email" placeholder="siz@ornek.com">
+        <input class="waitlist__hp" type="text" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <input type="hidden" name="lang" value="tr"><input type="hidden" name="src" value="download">
+        <button class="btn btn--primary btn--lg" type="submit">Haber ver</button>
+      </div>
+      <p class="small waitlist__note">Çıkış günü, kodunuzla birlikte tek bir e-posta. Bülten yok. <a href="/tr/privacy">Gizlilik</a></p>
+      <p class="waitlist__msg" role="status" aria-live="polite" hidden data-ok="Tamam. Çıkış günü yazacağız." data-bad="E-posta adresini kontrol edin." data-err="Gönderilemedi. Biraz sonra yeniden deneyin."></p>
+    </form></div>
     <dl class="specs">
       <div><dt>Çalıştığı sistemler</dt><dd>Windows 10 (22H2) ve Windows 11</dd></div>
       <div><dt>Kurulum yetkisi</dt><dd>Yönetici yetkisi gerekmez</dd></div>
-      <div><dt>İnternet</dt><dd>Gerekmez. Typoglot çevrimdışı çalışır.</dd></div>
+      <div><dt>İnternet</dt><dd>Yalnızca etkinleştirme ve lisans doğrulaması için.</dd></div>
       
     </dl>
   </section>
@@ -79,7 +90,7 @@ Typoglot açık</span></li>
 <section class="section section--rule">
   <div class="wrap">
     <div class="notes">
-      <div class="note"><h2 class="h4">Güncellemeler</h2><p>Typoglot internete hiç bağlanmaz, bu yüzden kendini güncelleyemez. Yeni sürümler bu sayfada yayımlanır.</p></div>
+      <div class="note"><h2 class="h4">Güncellemeler</h2><p>Typoglot kendini güncellemez. Yeni sürümler bu sayfada yayımlanır.</p></div>
       <div class="note"><h2 class="h4">Kaldırma</h2><p>Windows Ayarları'nda Uygulamalar bölümünden kaldırın. Geride hiçbir şey kalmaz.</p></div>
       <div class="note"><h2 class="h4">Mac mi kullanıyorsunuz?</h2><p>Önce Windows. Sırada macOS sürümü var.</p></div>
     </div>

@@ -150,7 +150,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var
 /* Privacy: a dark band */
 .band{background:var(--band-bg);color:var(--band-text);--text-muted:var(--band-muted);--line-strong:var(--band-rule)}
 .band.section{padding:120px 0}
-.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:32px;margin-top:64px}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px;margin-top:64px}
 .fact{border-top:1px solid var(--line-strong);padding-top:20px}
 .fact svg{width:24px;height:24px;stroke-width:1.75;margin-bottom:16px}
 .fact p{color:var(--text-muted);margin-top:6px}
@@ -283,11 +283,8 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var
 .plan__price{font:800 48px/54px var(--font-display);letter-spacing:-.025em;margin:20px 0 8px;white-space:nowrap}
 .plan__per{font:500 15px/20px var(--font-text);letter-spacing:0;color:var(--text-muted);white-space:nowrap}
 .plan .btn{margin-top:24px}
-.cur{display:inline-flex;margin-top:24px;border:1px solid var(--line-strong);border-radius:var(--radius-md);overflow:hidden}
-.cur button{appearance:none;border:0;background:transparent;color:var(--text);font:600 13px/1 var(--font-mono);letter-spacing:.04em;height:36px;padding:0 14px;cursor:pointer}
-.cur button[aria-pressed=true]{background:var(--ink);color:var(--on-ink)}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .cur button[aria-pressed=true]{background:var(--surface-sunken)}}
-[data-theme=dark] .cur button[aria-pressed=true]{background:var(--surface-sunken)}
+.cur-note{margin-top:24px;font-size:14px}
+.cur-wait .price{visibility:hidden}
 
 /* Analytics consent */
 .consent{position:fixed;z-index:40;left:20px;right:20px;bottom:20px;max-width:560px;margin-left:auto;padding:20px 24px;background:var(--surface-raised);color:var(--text);border:1px solid var(--line-strong);border-radius:var(--radius-lg);box-shadow:0 8px 24px rgba(28,35,96,.14);font:400 15px/22px var(--font-text)}
@@ -296,6 +293,26 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var
 .consent .btn{cursor:pointer}
 
 /* Motion: one quiet entrance for the hero and a slow loop in the keys panel */
+/* Waitlist form: shown until release */
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.waitlist{margin-top:28px;max-width:560px}
+.waitlist__h{font:600 17px/24px var(--font-text)}
+.waitlist__row{display:flex;gap:12px;margin-top:12px}
+.waitlist__input{flex:1;min-width:0;height:56px;padding:0 16px;border-radius:12px;border:1px solid var(--line-strong);background:var(--surface-raised);color:var(--text);font:400 17px/24px var(--font-text)}
+.waitlist__input::placeholder{color:var(--text-muted);opacity:1}
+.waitlist__input:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+.waitlist__hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+.waitlist .btn{cursor:pointer;flex:none}
+.waitlist .btn[disabled]{opacity:.6;cursor:default}
+.waitlist__note{margin-top:10px;color:var(--text-muted)}
+.waitlist__note a{color:inherit}
+.waitlist__msg{margin-top:12px;font:600 15px/22px var(--font-text)}
+.waitlist__msg.is-ok{color:var(--success)}
+.waitlist__msg.is-bad{color:var(--signal-text)}
+.waitlist.is-done .waitlist__row,.waitlist.is-done .waitlist__note{display:none}
+.hero .waitlist+.hero__meta{margin-top:20px}
+.closing .waitlist{--text-muted:var(--closing-muted);--line-strong:var(--closing-muted);--surface-raised:transparent;--text:var(--closing-text);--success:var(--closing-text);--signal-text:#FF8A66;--focus-ring:#FF8A66}
+.dl__actions .waitlist{flex-basis:100%;margin-top:4px}
 @media (prefers-reduced-motion:no-preference){
   .hero__wrong{text-decoration-color:transparent;animation:strike .45s .2s ease-out forwards}
   .hero .display{animation:rise .5s .45s ease-out both}
@@ -341,6 +358,9 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var
   .hero__wrong{font-size:19px;line-height:26px;text-decoration-thickness:2px;margin-bottom:8px}
   .hero .lead{margin-top:20px}
   .cta-row{margin-top:28px}
+  .waitlist__row{flex-direction:column}
+  .waitlist__input{flex:none;width:100%}
+  .waitlist .btn{width:100%;justify-content:center}
   .cta-row .btn--lg{width:100%;justify-content:center}
   .cta-row .btn--quiet{display:none}
   .hero-demo{padding:24px;max-width:none}

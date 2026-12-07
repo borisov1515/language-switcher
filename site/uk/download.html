@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Завантажити Typoglot для Windows</title>
-<meta name="description" content="Завантажте Typoglot для Windows 10 і 11. Один невеликий інсталятор, без облікового запису, працює без інтернету.">
+<meta name="description" content="Завантажте Typoglot для Windows 10 і 11. Один невеликий інсталятор.">
 <link rel="canonical" href="https://typoglot.com/uk/download">
 <link rel="alternate" hreflang="en" href="https://typoglot.com/download">
 <link rel="alternate" hreflang="es" href="https://typoglot.com/es/download">
@@ -17,16 +17,16 @@
 <link rel="alternate" hreflang="x-default" href="https://typoglot.com/download">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Завантажити Typoglot для Windows">
-<meta property="og:description" content="Завантажте Typoglot для Windows 10 і 11. Один невеликий інсталятор, без облікового запису, працює без інтернету.">
+<meta property="og:description" content="Завантажте Typoglot для Windows 10 і 11. Один невеликий інсталятор.">
 <meta property="og:url" content="https://typoglot.com/uk/download">
 <meta property="og:image" content="https://typoglot.com/assets/img/typoglot-og-1200x630.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/assets/img/typoglot-app-icon-small.svg" type="image/svg+xml">
 <link rel="preload" href="/assets/fonts/Manrope-VF.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/Inter-VF.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="/assets/site.css?v=6dfa3ac7">
 <script>(function(){var q=new URLSearchParams(location.search),t=q.get('theme'),d=document.documentElement;if(t==='dark'||t==='light')d.dataset.theme=t;if(q.get('still')==='1')d.dataset.still='1'})()</script>
-<script src="/assets/site.js" defer></script>
+<script src="/assets/site.js?v=85cb85c1" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -46,7 +46,7 @@
 <main>
 <div class="wrap page-head">
   <h1 class="display">Завантажити Typoglot</h1>
-  <p class="lead">Один невеликий інсталятор. Обліковий запис не потрібен, інтернет після встановлення теж.</p>
+  <p class="lead">Один невеликий інсталятор. Слова перевіряються на вашому комп'ютері, а не на сервері.</p>
 </div>
 <div class="wrap dl">
   <section class="dl__card" aria-labelledby="win">
@@ -58,11 +58,22 @@
         <p class="muted">Typoglot ще не вийшов. Посилання для завантаження з'явиться на цій сторінці.</p>
       </div>
     </div>
-    <div class="dl__actions"><span class="soon-tag"><i></i>Незабаром для Windows</span></div>
+    <div class="dl__actions"><span class="soon-tag"><i></i>Незабаром для Windows</span><form class="waitlist" id="waitlist-download" action="/api/subscribe" method="post" data-waitlist>
+      <p class="waitlist__h">Залиште пошту й отримайте місяць Typoglot у подарунок, коли він вийде.</p>
+      <div class="waitlist__row">
+        <label class="sr-only" for="wl-download">Електронна пошта</label>
+        <input class="waitlist__input" id="wl-download" type="email" name="email" required maxlength="254" autocomplete="email" inputmode="email" placeholder="you@example.com">
+        <input class="waitlist__hp" type="text" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <input type="hidden" name="lang" value="uk"><input type="hidden" name="src" value="download">
+        <button class="btn btn--primary btn--lg" type="submit">Повідомити мене</button>
+      </div>
+      <p class="small waitlist__note">Один лист у день запуску, з вашим кодом. Жодних розсилок. <a href="/uk/privacy">Приватність</a></p>
+      <p class="waitlist__msg" role="status" aria-live="polite" hidden data-ok="Готово. Напишемо в день запуску." data-bad="Перевірте адресу пошти." data-err="Не вдалося надіслати. Спробуйте трохи пізніше."></p>
+    </form></div>
     <dl class="specs">
       <div><dt>Працює на</dt><dd>Windows 10 (22H2) і Windows 11</dd></div>
       <div><dt>Права для встановлення</dt><dd>Права адміністратора не потрібні</dd></div>
-      <div><dt>Інтернет</dt><dd>Не потрібен. Typoglot працює без мережі.</dd></div>
+      <div><dt>Інтернет</dt><dd>Лише для активації та підтвердження ліцензії.</dd></div>
       
     </dl>
   </section>
@@ -79,7 +90,7 @@ Typoglot увімкнено</span></li>
 <section class="section section--rule">
   <div class="wrap">
     <div class="notes">
-      <div class="note"><h2 class="h4">Оновлення</h2><p>Typoglot не виходить у мережу, тому сам не оновлюється. Нові версії з'являються на цій сторінці.</p></div>
+      <div class="note"><h2 class="h4">Оновлення</h2><p>Typoglot сам не оновлюється. Нові версії з'являються на цій сторінці.</p></div>
       <div class="note"><h2 class="h4">Видалення</h2><p>Видаліть програму в параметрах Windows, у розділі «Програми». Після неї нічого не лишається.</p></div>
       <div class="note"><h2 class="h4">У вас Mac?</h2><p>Спочатку Windows. Версія для macOS наступна.</p></div>
     </div>

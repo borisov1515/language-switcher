@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Descargar Typoglot para Windows</title>
-<meta name="description" content="Descarga Typoglot para Windows 10 y 11. Un instalador pequeño, sin cuenta, funciona sin conexión.">
+<meta name="description" content="Descarga Typoglot para Windows 10 y 11. Un instalador pequeño.">
 <link rel="canonical" href="https://typoglot.com/es/download">
 <link rel="alternate" hreflang="en" href="https://typoglot.com/download">
 <link rel="alternate" hreflang="es" href="https://typoglot.com/es/download">
@@ -17,16 +17,16 @@
 <link rel="alternate" hreflang="x-default" href="https://typoglot.com/download">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Descargar Typoglot para Windows">
-<meta property="og:description" content="Descarga Typoglot para Windows 10 y 11. Un instalador pequeño, sin cuenta, funciona sin conexión.">
+<meta property="og:description" content="Descarga Typoglot para Windows 10 y 11. Un instalador pequeño.">
 <meta property="og:url" content="https://typoglot.com/es/download">
 <meta property="og:image" content="https://typoglot.com/assets/img/typoglot-og-1200x630.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/assets/img/typoglot-app-icon-small.svg" type="image/svg+xml">
 <link rel="preload" href="/assets/fonts/Manrope-VF.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/Inter-VF.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="/assets/site.css?v=6dfa3ac7">
 <script>(function(){var q=new URLSearchParams(location.search),t=q.get('theme'),d=document.documentElement;if(t==='dark'||t==='light')d.dataset.theme=t;if(q.get('still')==='1')d.dataset.still='1'})()</script>
-<script src="/assets/site.js" defer></script>
+<script src="/assets/site.js?v=85cb85c1" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -46,7 +46,7 @@
 <main>
 <div class="wrap page-head">
   <h1 class="display">Descargar Typoglot</h1>
-  <p class="lead">Un instalador pequeño. Sin cuenta, y sin internet una vez que está en tu ordenador.</p>
+  <p class="lead">Un instalador pequeño. Las palabras se comprueban en tu ordenador, no en un servidor.</p>
 </div>
 <div class="wrap dl">
   <section class="dl__card" aria-labelledby="win">
@@ -58,11 +58,22 @@
         <p class="muted">Typoglot todavía no ha salido. La descarga aparecerá en esta página.</p>
       </div>
     </div>
-    <div class="dl__actions"><span class="soon-tag"><i></i>Pronto para Windows</span></div>
+    <div class="dl__actions"><span class="soon-tag"><i></i>Pronto para Windows</span><form class="waitlist" id="waitlist-download" action="/api/subscribe" method="post" data-waitlist>
+      <p class="waitlist__h">Deja tu correo y llévate un mes de Typoglot gratis cuando salga.</p>
+      <div class="waitlist__row">
+        <label class="sr-only" for="wl-download">Correo electrónico</label>
+        <input class="waitlist__input" id="wl-download" type="email" name="email" required maxlength="254" autocomplete="email" inputmode="email" placeholder="tu@ejemplo.com">
+        <input class="waitlist__hp" type="text" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <input type="hidden" name="lang" value="es"><input type="hidden" name="src" value="download">
+        <button class="btn btn--primary btn--lg" type="submit">Avísame</button>
+      </div>
+      <p class="small waitlist__note">Un solo correo el día del lanzamiento, con tu código. Sin boletines. <a href="/es/privacy">Privacidad</a></p>
+      <p class="waitlist__msg" role="status" aria-live="polite" hidden data-ok="Listo. Te escribiremos el día del lanzamiento." data-bad="Revisa la dirección de correo." data-err="No se ha podido enviar. Inténtalo un poco más tarde."></p>
+    </form></div>
     <dl class="specs">
       <div><dt>Funciona en</dt><dd>Windows 10 (22H2) y Windows 11</dd></div>
       <div><dt>Permisos de instalación</dt><dd>No hacen falta permisos de administrador</dd></div>
-      <div><dt>Internet</dt><dd>No hace falta. Typoglot funciona sin conexión.</dd></div>
+      <div><dt>Internet</dt><dd>Solo para activar y confirmar la licencia.</dd></div>
       
     </dl>
   </section>
@@ -79,7 +90,7 @@ Typoglot activado</span></li>
 <section class="section section--rule">
   <div class="wrap">
     <div class="notes">
-      <div class="note"><h2 class="h4">Actualizaciones</h2><p>Typoglot nunca se conecta a internet, así que no puede actualizarse solo. Las versiones nuevas aparecen en esta página.</p></div>
+      <div class="note"><h2 class="h4">Actualizaciones</h2><p>Typoglot no se actualiza solo. Las versiones nuevas aparecen en esta página.</p></div>
       <div class="note"><h2 class="h4">Desinstalar</h2><p>Desinstálalo desde Configuración de Windows, en Aplicaciones. No deja nada atrás.</p></div>
       <div class="note"><h2 class="h4">¿Usas Mac?</h2><p>Windows va primero. La versión para macOS es la siguiente.</p></div>
     </div>

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Download Typoglot for Windows</title>
-<meta name="description" content="Download Typoglot for Windows 10 and 11. One small installer, no account, works offline.">
+<meta name="description" content="Download Typoglot for Windows 10 and 11. One small installer.">
 <link rel="canonical" href="https://typoglot.com/download">
 <link rel="alternate" hreflang="en" href="https://typoglot.com/download">
 <link rel="alternate" hreflang="es" href="https://typoglot.com/es/download">
@@ -17,16 +17,16 @@
 <link rel="alternate" hreflang="x-default" href="https://typoglot.com/download">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Download Typoglot for Windows">
-<meta property="og:description" content="Download Typoglot for Windows 10 and 11. One small installer, no account, works offline.">
+<meta property="og:description" content="Download Typoglot for Windows 10 and 11. One small installer.">
 <meta property="og:url" content="https://typoglot.com/download">
 <meta property="og:image" content="https://typoglot.com/assets/img/typoglot-og-1200x630.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/assets/img/typoglot-app-icon-small.svg" type="image/svg+xml">
 <link rel="preload" href="/assets/fonts/Manrope-VF.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/Inter-VF.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="/assets/site.css?v=6dfa3ac7">
 <script>(function(){var q=new URLSearchParams(location.search),t=q.get('theme'),d=document.documentElement;if(t==='dark'||t==='light')d.dataset.theme=t;if(q.get('still')==='1')d.dataset.still='1'})()</script>
-<script src="/assets/site.js" defer></script>
+<script src="/assets/site.js?v=85cb85c1" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -46,7 +46,7 @@
 <main>
 <div class="wrap page-head">
   <h1 class="display">Download Typoglot</h1>
-  <p class="lead">One small installer. No account, and no internet needed once it's on your computer.</p>
+  <p class="lead">One small installer. Words are checked on your computer, not on a server.</p>
 </div>
 <div class="wrap dl">
   <section class="dl__card" aria-labelledby="win">
@@ -58,11 +58,22 @@
         <p class="muted">Typoglot isn't out yet. The download will appear on this page.</p>
       </div>
     </div>
-    <div class="dl__actions"><span class="soon-tag"><i></i>Coming soon for Windows</span></div>
+    <div class="dl__actions"><span class="soon-tag"><i></i>Coming soon for Windows</span><form class="waitlist" id="waitlist-download" action="/api/subscribe" method="post" data-waitlist>
+      <p class="waitlist__h">Leave your email and get a month of Typoglot free at launch.</p>
+      <div class="waitlist__row">
+        <label class="sr-only" for="wl-download">Email</label>
+        <input class="waitlist__input" id="wl-download" type="email" name="email" required maxlength="254" autocomplete="email" inputmode="email" placeholder="you@example.com">
+        <input class="waitlist__hp" type="text" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <input type="hidden" name="lang" value="en"><input type="hidden" name="src" value="download">
+        <button class="btn btn--primary btn--lg" type="submit">Notify me</button>
+      </div>
+      <p class="small waitlist__note">One email on launch day, with your code. No newsletter. <a href="/privacy">Privacy</a></p>
+      <p class="waitlist__msg" role="status" aria-live="polite" hidden data-ok="Done. We&#x27;ll write on launch day." data-bad="Check the email address." data-err="That didn&#x27;t go through. Try again a bit later."></p>
+    </form></div>
     <dl class="specs">
       <div><dt>Works on</dt><dd>Windows 10 (22H2) and Windows 11</dd></div>
       <div><dt>Install rights</dt><dd>No administrator rights needed</dd></div>
-      <div><dt>Internet</dt><dd>Not needed. Typoglot works offline.</dd></div>
+      <div><dt>Internet</dt><dd>Only to activate and confirm your licence.</dd></div>
       
     </dl>
   </section>
@@ -79,7 +90,7 @@ Typoglot — on</span></li>
 <section class="section section--rule">
   <div class="wrap">
     <div class="notes">
-      <div class="note"><h2 class="h4">Updates</h2><p>Typoglot never goes online, so it can't update itself. New versions appear on this page.</p></div>
+      <div class="note"><h2 class="h4">Updates</h2><p>Typoglot does not update itself. New versions appear on this page.</p></div>
       <div class="note"><h2 class="h4">Removing it</h2><p>Uninstall from Windows Settings, under Apps. Nothing is left behind.</p></div>
       <div class="note"><h2 class="h4">On a Mac?</h2><p>Windows comes first. The macOS version is next.</p></div>
     </div>

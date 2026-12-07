@@ -1,0 +1,83 @@
+{
+  "schema": "typoglot-campaign-posts/1",
+  "campaign": "2026-12-trial-posts",
+  "updated": "2026-12-06",
+  "rules": "AI_BRIEF.md and brand-facts.json. Publish nothing until the owner says go. After each publication add a row to 12_Campaigns/Typoglot-content-log.",
+  "posts": [
+    {
+      "id": "reel-fix",
+      "platform": "Instagram Reels",
+      "account": "https://www.instagram.com/typoglot/",
+      "status": "draft, waiting for the owner's go",
+      "language": "en",
+      "video": "09_Video/typoglot-reel-fix-1080x1920.mp4",
+      "cover": "09_Video/typoglot-reel-fix-cover-1080x1920.png",
+      "size": "1080x1920, 14.4 s, H.264, 30 fps, silent audio track",
+      "caption": "ghbdtn → привет\n\nTyped a word in the wrong layout? Just press space. Typoglot retypes it in the right one and switches the layout, so the next word comes out right too.\n\nNo AI models. No cloud. Dictionaries and letter statistics, right on your computer.\n\nComing soon for Windows. Leave your email at typoglot.com (link in bio) and get a month of Typoglot free at launch.\n\n#typoglot #bilingual #multilingual #keyboard #windows",
+      "hashtags": [
+        "#typoglot",
+        "#bilingual",
+        "#multilingual",
+        "#keyboard",
+        "#windows"
+      ],
+      "alt_text": "Animation: the word ghbdtn is typed in a text field, the space key is pressed and the word turns into привет while the layout badge changes from EN to RU. The same happens with руддщ → hello and lzre. → дякую. End card: Type in any language. Never the wrong one. No AI models, no cloud, nothing you type is saved. Coming soon for Windows, typoglot.com.",
+      "notes": "Also fits TikTok and Facebook Reels as is. Share to the feed too. Link goes in the profile bio, not in the caption."
+    },
+    {
+      "id": "short-match",
+      "platform": "YouTube Shorts",
+      "account": "https://www.youtube.com/@typoglot",
+      "status": "draft, waiting for the owner's go",
+      "language": "en",
+      "video": "09_Video/typoglot-short-match-1080x1920.mp4",
+      "cover": "09_Video/typoglot-short-match-cover-1080x1920.png",
+      "size": "1080x1920, 16 s, H.264, 30 fps, silent audio track",
+      "title": "Two chats, two languages, one keyboard | Typoglot #Shorts",
+      "description": "Open a chat in Ukrainian and your keyboard is already in Ukrainian, before the first letter. Switch to the English chat, and so does your keyboard.\n\nWhen you open a chat, Typoglot reads the messages visible in that window, right on your computer, and works out the language. The text is never saved.\n\nNo AI models. No cloud. What you type never leaves your computer.\n\nComing soon for Windows. Leave your email and get a month of Typoglot free at launch: https://typoglot.com\n\n#typoglot #bilingual #keyboard #windows #Shorts",
+      "tags": [
+        "typoglot",
+        "keyboard layout",
+        "wrong keyboard layout",
+        "language switcher",
+        "bilingual typing",
+        "windows app",
+        "ukrainian keyboard"
+      ],
+      "settings": {
+        "audience": "not made for kids",
+        "category": "Science & Technology",
+        "visibility": "public"
+      },
+      "alt_text": "Animation: a messenger with two chats. Opening the Ukrainian chat changes the layout badge to UA before anything is typed, and the reply comes out in Ukrainian. Opening the English chat changes the badge to EN. End card: The right language, before the first letter. No AI models, no cloud, nothing you type is saved. Coming soon for Windows, typoglot.com.",
+      "notes": "Shows Match the chat, which is still in development (milestone M4). Fine as a teaser with \"Coming soon\"; do not present it as a recording of the program."
+    },
+    {
+      "id": "x-noai",
+      "platform": "X",
+      "account": "https://x.com/typoglot",
+      "status": "draft, waiting for the owner's go",
+      "language": "en",
+      "image": "04_Social/posts/typoglot-post-noai-1600x900.png",
+      "image_alternative": "09_Video/typoglot-x-fix-1600x900.mp4",
+      "size": "image 1600x900; clip 1600x900, 9.6 s",
+      "text": "No AI models. No cloud.\n\nTypoglot fixes words typed in the wrong layout with dictionaries and letter statistics, right on your computer. What you type never leaves it.\n\nghbdtn → привет\n\nComing soon for Windows. typoglot.com",
+      "length_on_x": 234,
+      "reply": "Leave your email and get a month of Typoglot free at launch. One email on launch day, with your code. No newsletter.\n\ntypoglot.com",
+      "reply_length_on_x": 141,
+      "variant_b": {
+        "text": "Everyone who types in two alphabets has sent \"ghbdtn\" at least once.\n\nTypoglot fixes it when you press space. No AI models, no cloud: dictionaries and letter statistics, right on your computer.\n\nComing soon for Windows. typoglot.com",
+        "length_on_x": 243,
+        "media": "09_Video/typoglot-x-fix-1600x900.mp4"
+      },
+      "alt_text": "Typoglot card: No AI models. No cloud. Typoglot fixes wrong-layout words with dictionaries and letter statistics, right on your computer. Examples: ghbdtn → привет, руддщ → hello, lzre. → дякую. Coming soon for Windows, typoglot.com.",
+      "notes": "Text first: the post must read well without the picture. No hashtags on X. The reply with the waitlist offer goes under the main post right away.",
+      "also_fits": "Threads (https://www.threads.com/@typoglot): same text and image, no changes"
+    }
+  ],
+  "suggested_order": [
+    "x-noai (and Threads)",
+    "reel-fix, a day later",
+    "short-match, a day after that"
+  ]
+}

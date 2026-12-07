@@ -1,0 +1,39 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="scene.css">
+<style>
+body{width:1600px;height:900px}
+#wm{left:96px;top:96px;width:220px}
+#ov{left:96px;top:300px;font-size:24px}
+.head{left:96px;top:346px;width:700px;font-size:64px}
+#s{left:96px;top:520px;width:690px;font-size:28px}
+#foot{left:96px;top:776px;font-size:22px}
+#field{left:860px;top:330px;width:644px;height:150px;border-radius:24px;padding:0 40px;font-size:56px}
+#key{left:860px;top:520px;width:300px;height:64px;border-radius:12px;font-size:24px}
+</style></head><body class="paper">
+ <div id="wm" class="abs wm">{{WORDMARK}}</div>
+ <div id="ov" class="abs ov">Fix as you type</div>
+ <div id="h1" class="abs h head">Wrong layout?<br>Just press space.</div>
+ <div id="s" class="abs t">Typoglot retypes the word in the right layout and switches it, so the next word comes out right too.</div>
+ <div id="field" class="abs field mono"><span id="txt"></span><span class="caret" id="caret"><span class="badge" id="badge">EN</span></span></div>
+ <div id="key" class="abs key">space</div>
+ <div id="foot" class="abs t">Coming soon for Windows · typoglot.com</div>
+<script src="lib.js"></script><script>
+const SEG=[
+ {wrong:'ghbdtn',right:'привет',from:'EN',to:'RU',t0:.6,sp:2.3,more:'как дела?',m0:3.1,end:5.3},
+ {wrong:'руддщ',right:'hello',from:'RU',to:'EN',t0:5.7,sp:7.0,more:'there',m0:7.7,end:99}];
+const DT=.17,FIX=.12;
+window.DURATION=9.6;window.COVER=4.6;
+window.seek=function(t){
+ let s=SEG[0];for(const x of SEG)if(t>=x.t0-.35)s=x;
+ let html='',badge=s.from,op=1;
+ if(t<s.sp)html=esc(typed(s.wrong,t,s.t0,DT));
+ else if(t<s.sp+FIX)html=esc(s.wrong+' ');
+ else{const glow=1-prog(t,s.sp+FIX,.7);badge=s.to;
+  html=`<span class="fixed" style="background:rgba(255,91,46,${(.38*glow).toFixed(3)})">${esc(s.right)}</span> `+esc(typed(s.more,t,s.m0,.13))}
+ if(s.end<99)op=1-prog(t,s.end-.25,.25);
+ $('txt').innerHTML=html;$('txt').style.opacity=op;$('badge').textContent=badge;
+ $('caret').style.background=(t%1.06<.53||t>s.t0&&t<s.sp+1.6)?'var(--paper)':'transparent';
+ let k=0;for(const x of SEG)k=Math.max(k,(t>=x.sp-.04&&t<x.sp+.2)?1:0);
+ const key=$('key');key.style.transform=`translateY(${k*4}px)`;key.style.background=k?'var(--signal)':'transparent';
+ key.style.color=k?'var(--ink)':'';key.style.borderColor=k?'var(--signal)':'';
+};
+</script></body></html>
