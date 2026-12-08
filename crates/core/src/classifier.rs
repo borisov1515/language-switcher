@@ -1138,7 +1138,7 @@ pub(crate) mod tests {
         );
         let (cur, en, ru) = (cand("uk", "прив"), cand("en", "ghbd"), cand("ru", "прив"));
         assert_eq!(
-            c.early(&cur, &[en.clone()]),
+            c.early(&cur, std::slice::from_ref(&en)),
             Some(0),
             "без русской раскладки"
         );
