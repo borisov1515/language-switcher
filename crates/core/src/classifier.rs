@@ -483,25 +483,45 @@ impl Classifier {
         let keys = cur_text.chars().count();
         // Заглавная не на первом месте — имя из кода или сокращение; цифра — не слово. Клавиша,
         // на которой правило сработало бы, должна быть буквой: знак после слова слово не
-        // продолжает (`end` и «`», `rf` и `;`).
+        // продолжает (`end` и «`», `rf` и `;`). Первая клавиша тоже должна быть буквой: знак
+        // перед словом (`<адрес`, `"слово`, `:type`) ставят и в верной раскладке, а дальше он
+        // сам «доказывал» бы, что таких слов в языке нет.
         if keys < th.early_min_keys
             || cur.text.chars().skip(1).any(char::is_uppercase)
             || cur_text.chars().any(|c| c.is_ascii_digit())
+            || !cur_text.chars().next().is_some_and(char::is_alphabetic)
             || !cur_text.chars().last().is_some_and(char::is_alphabetic)
         {
             return None;
         }
         let cur_model = self.models.get(cur.lang.as_deref()?)?;
         let cur_latin = letters_latin(&cur_text)?;
+        // Словарь и «невозможные сочетания» спрашиваются не только у текущей раскладки, но и у
+        // остальных включённых раскладок той же письменности (у русской при украинской): начало,
+        // которое объясняет любая из них, не доказывает, что нужна латиница. Спор внутри одной
+        // письменности решается на разделителе (ADR-024). Перевес по сочетаниям букв считается
+        // против текущей раскладки: против лучшей из соседних он отсекал каждое седьмое верное
+        // исправление и не убирал ни одного ложного (замер 8 декабря).
+        let here: Vec<(&LangModel, String)> = std::iter::once((cur_model, cur_text.clone()))
+            .chain(cands.iter().filter_map(|c| {
+                let text = norm(&c.text);
+                (text.chars().count() == keys && letters_latin(&text) == Some(cur_latin))
+                    .then(|| Some((self.models.get(c.lang.as_deref()?)?, text)))
+                    .flatten()
+            }))
+            .collect();
         let cur_logp = cur_model.ngram().prefix_logp(&cur_text);
         // Меньше этого перевеса не хватает ни одному из условий: словари тогда не нужны.
         let least = th.early_dict_llr.min(th.early_tri_llr).min(th.early_llr);
-        // Словарь и сочетания букв текущего языка читаются, только если до них дошло дело.
+        // Словарь и сочетания букв читаются, только если до них дошло дело.
         let known_here = std::cell::OnceCell::new();
-        let known_here = || *known_here.get_or_init(|| cur_model.has_prefix(&cur_text));
+        let known_here = || *known_here.get_or_init(|| here.iter().any(|(m, t)| m.has_prefix(t)));
         let impossible_here = std::cell::OnceCell::new();
         let impossible_here = || {
-            *impossible_here.get_or_init(|| cur_model.ngram().prefix_min_weight(&cur_text) == 0.0)
+            *impossible_here.get_or_init(|| {
+                here.iter()
+                    .all(|(m, t)| m.ngram().prefix_min_weight(t) == 0.0)
+            })
         };
         cands.iter().position(|cand| {
             let text = norm(&cand.text);
@@ -1105,6 +1125,28 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn early_keeps_a_start_that_a_sibling_layout_explains() {
+        // «прив» набрано при украинской раскладке: украинского слова с таким началом нет, а
+        // латиницей эти клавиши дают начало частого английского слова. Но те же буквы — начало
+        // русского слова, и русская раскладка включена: спор двух раскладок одной письменности
+        // решается на разделителе, а не по началу.
+        let mut c = tiny();
+        c.add_language("uk", LangModel::from_counts(&[("дякую".to_string(), 900)]));
+        c.add_language(
+            "en",
+            LangModel::from_counts(&[("ghbd".to_string(), 5000), ("the".to_string(), 9000)]),
+        );
+        let (cur, en, ru) = (cand("uk", "прив"), cand("en", "ghbd"), cand("ru", "прив"));
+        assert_eq!(
+            c.early(&cur, &[en.clone()]),
+            Some(0),
+            "без русской раскладки"
+        );
+        assert_eq!(c.early(&cur, &[en.clone(), ru.clone()]), None);
+        assert_eq!(c.early(&cur, &[ru, en]), None);
+    }
+
+    #[test]
     fn early_skips_capitals_inside_digits_and_signs() {
         let c = tiny();
         assert_eq!(c.early(&cand("en", "ghBd"), &[cand("ru", "прИв")]), None);
@@ -1130,6 +1172,19 @@ pub(crate) mod tests {
         let mut c = tiny();
         c.add_language("ru", LangModel::from_counts(&[("себя".to_string(), 1000)]));
         assert_eq!(c.early(&cand("en", "ct,z"), &[cand("ru", "себя")]), Some(0));
+    }
+
+    #[test]
+    fn early_waits_when_the_word_starts_with_a_sign_of_the_current_layout() {
+        // `<ekr` в латинской раскладке — скобка перед словом, а не «Булк»; `,skj` («было») ждёт
+        // разделителя по той же причине: знак в начале ничего не говорит о раскладке.
+        let mut c = tiny();
+        c.add_language(
+            "ru",
+            LangModel::from_counts(&[("булка".to_string(), 1000), ("было".to_string(), 1000)]),
+        );
+        assert_eq!(c.early(&cand("en", "<ekr"), &[cand("ru", "Булк")]), None);
+        assert_eq!(c.early(&cand("en", ",skj"), &[cand("ru", "было")]), None);
     }
 
     #[test]

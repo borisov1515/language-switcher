@@ -117,6 +117,8 @@ pub struct Report {
     pub cells: BTreeMap<(Kind, usize, bool), Cell>,
     /// На какой по счёту клавише слова сработало исправление по началу → сколько раз.
     pub early_at: BTreeMap<usize, u32>,
+    /// Слова в своей раскладке, тронутые исправлением по началу: (задумано, получено) → раз.
+    pub touched: BTreeMap<(String, String), u32>,
     /// (задумано, получено, причина) → сколько раз.
     pub misses: BTreeMap<(String, String, String), u32>,
     /// Сообщения с ошибками: задумано и что оказалось в поле (не больше `BAD_MAX`).
@@ -144,6 +146,9 @@ impl Report {
         }
         for (k, v) in &o.early_at {
             *self.early_at.entry(*k).or_insert(0) += v;
+        }
+        for (k, v) in &o.touched {
+            *self.touched.entry(k.clone()).or_insert(0) += v;
         }
         for (k, v) in &o.misses {
             *self.misses.entry(k.clone()).or_insert(0) += v;
@@ -265,6 +270,11 @@ pub fn run_in(
                 cell.early = 1;
                 cell.early_ok = u32::from(g == *tok);
                 *rep.early_at.entry(keys).or_insert(0) += 1;
+                if kind == Kind::Right {
+                    *rep.touched
+                        .entry((tok.to_string(), g.to_string()))
+                        .or_insert(0) += 1;
+                }
             }
             if g == *tok {
                 cell.ok = 1;

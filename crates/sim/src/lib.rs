@@ -14,6 +14,7 @@ use ls_core::layouts::{scan, BuiltinLayouts};
 use ls_core::ports::{FieldInfo, LayoutCatalog};
 use ls_core::types::{InputEvent, KeyPos, LayoutId, Millis, Modifiers};
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 pub struct Sim {
@@ -37,6 +38,16 @@ pub struct Sim {
     retyping: bool,
     /// Клавиши человека, задержанные на время перенабора.
     held: VecDeque<(KeyPos, Modifiers)>,
+}
+
+static CHECK_ARMED: AtomicBool = AtomicBool::new(true);
+
+/// Сверять ли перед каждым нажатием список `armed` с решением ядра. В тестах сверка включена
+/// всегда. Большие замеры (`metrics`, `stream`) её выключают: список считается для всех клавиш
+/// сразу, и на сотнях тысяч слов это в несколько раз дольше самого набора; на результат замера
+/// сверка не влияет.
+pub fn check_armed(on: bool) {
+    CHECK_ARMED.store(on, Ordering::Relaxed);
 }
 
 fn key(scan: u16) -> KeyPos {
@@ -90,7 +101,9 @@ impl Sim {
         let at = self.tick(60);
         // Перехват в Windows задерживает клавишу по списку `armed`, не спрашивая ядро (ADR-033):
         // список обязан совпадать с тем, что ядро решит на самом деле.
-        let expected = self.ctl.armed(at, self.field.as_ref()).contains(pos, mods);
+        let expected = CHECK_ARMED
+            .load(Ordering::Relaxed)
+            .then(|| self.ctl.armed(at, self.field.as_ref()).contains(pos, mods));
         let act = self.ctl.handle(
             InputEvent::KeyDown {
                 pos,
@@ -100,12 +113,14 @@ impl Sim {
             },
             self.field.as_ref(),
         );
-        assert_eq!(
-            act.is_some(),
-            expected,
-            "список armed разошёлся с решением ядра (клавиша {:#04x})",
-            pos.scan
-        );
+        if let Some(expected) = expected {
+            assert_eq!(
+                act.is_some(),
+                expected,
+                "список armed разошёлся с решением ядра (клавиша {:#04x})",
+                pos.scan
+            );
+        }
         match act {
             Some(_) if self.late => {
                 self.pass_through(pos, mods);

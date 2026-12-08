@@ -47,6 +47,8 @@ fn sets(lang: &str) -> Vec<Vec<&'static str>> {
 }
 
 fn main() {
+    // Сверка списка `armed` на каждой клавише нужна тестам, а не замеру (LS_CHECK=1 включает).
+    ls_sim::check_armed(std::env::var("LS_CHECK").is_ok());
     let max: usize = std::env::var("LS_MAX")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -149,6 +151,14 @@ fn main() {
     println!("|---|---|---|---|---|---|---|---|---|---|");
     for row in &early_rows {
         println!("{row}");
+    }
+    for (title, r) in &misses {
+        if !r.touched.is_empty() {
+            println!("\nСлова в своей раскладке, тронутые по началу ({title}):\n");
+            for ((want, got), n) in &r.touched {
+                println!("- `{want}` → `{got}` ({n})");
+            }
+        }
     }
     for (title, r) in misses {
         println!("\n#### Частые промахи: {title}\n");

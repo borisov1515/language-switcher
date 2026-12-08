@@ -372,3 +372,45 @@ fn fix_that_missed_its_separator_does_not_confuse_the_layout() {
     s.type_as("привет ", "ru");
     assert_eq!(s.doc, "ghbdtn привет ");
 }
+
+#[test]
+fn sign_before_a_word_in_its_own_layout_is_not_taken_for_a_letter() {
+    // Знак перед словом в английской раскладке (скобка, кавычка, двоеточие) на русской
+    // клавиатуре — буква: «<» — «Б», «:» — «Ж». Слово после знака набрано верно, и по началу
+    // «знак и буквы» раскладку менять нельзя (прогон на текстах 8 декабря: «<ekrapels@…»
+    // становилось «Булкфзуді…», «:type» — «Жензу»).
+    for word in ["<ekrapels@esaibos.com> ", "<skush@swbell.net> ", ":type "] {
+        for other in [["en", "ru"], ["en", "uk"]] {
+            let mut s = Sim::new(classifier(), "en");
+            layouts(&mut s, &other);
+            s.type_as(word, "en");
+            assert_eq!(s.doc, word, "раскладки {other:?}");
+            assert_eq!(s.layout.0, "en");
+        }
+    }
+}
+
+#[test]
+fn word_that_starts_with_a_sign_key_waits_for_the_separator() {
+    // «было» в английской раскладке начинается с запятой: `,skj`. По началу со знаком решать
+    // нельзя (см. выше), поэтому слово исправляется на пробеле, как раньше.
+    let mut s = en_ru("en");
+    s.type_as("было", "ru");
+    assert_eq!(s.doc, ",skj");
+    s.type_as(" ", "ru");
+    assert_eq!(s.doc, "было ");
+    assert_eq!(s.layout.0, "ru");
+}
+
+#[test]
+fn russian_word_in_ukrainian_layout_is_not_taken_for_english() {
+    // «утешай» набрано русскими клавишами при украинской раскладке: буквы те же. В украинском
+    // словаре такого начала нет, а латиницей эти клавиши дают `ente…` (enter). Но слово
+    // объясняет соседняя раскладка той же письменности: это решается на разделителе (ADR-024),
+    // а не по началу (прогон на текстах 8 декабря: «утешай» становилось `entifq`).
+    let mut s = Sim::new(classifier(), "uk");
+    layouts(&mut s, &["en", "ru", "uk"]);
+    s.type_as("утешай ", "ru");
+    assert_eq!(s.doc, "утешай ");
+    assert_eq!(early_fixes(&s), 0);
+}
