@@ -414,3 +414,28 @@ fn russian_word_in_ukrainian_layout_is_not_taken_for_english() {
     assert_eq!(s.doc, "утешай ");
     assert_eq!(early_fixes(&s), 0);
 }
+
+#[test]
+fn rare_russian_name_in_ukrainian_layout_is_not_taken_for_english() {
+    // «Иудушки» при украинской раскладке: слов с таким началом нет ни в украинском, ни в русском
+    // словаре, а по украинским сочетаниям букв начало «иуд» почти невозможно. По русским оно
+    // обычное, и русская раскладка включена: перевес латиницы по одним сочетаниям букв меряется
+    // против лучшей из раскладок той же письменности (прогон на текстах 8 декабря: «Иудушки»
+    // становилось `Beleirb`).
+    let mut s = Sim::new(classifier(), "uk");
+    layouts(&mut s, &["en", "ru", "uk"]);
+    s.type_as("Иудушки ", "ru");
+    assert_eq!(s.doc, "Иудушки ");
+    assert_eq!(early_fixes(&s), 0);
+}
+
+#[test]
+fn russian_word_with_a_typo_in_ukrainian_layout_is_not_taken_for_english() {
+    // «ищвечный» (опечатка в «извечный») при украинской раскладке: в том же прогоне слово
+    // становилось `bodtxysq` на третьей букве.
+    let mut s = Sim::new(classifier(), "uk");
+    layouts(&mut s, &["en", "ru", "uk"]);
+    s.type_as("ищвечный", "ru");
+    assert_eq!(early_fixes(&s), 0);
+    assert_eq!(s.doc, "ищвечній");
+}

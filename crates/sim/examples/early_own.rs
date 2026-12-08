@@ -5,6 +5,8 @@
 //! Обычно это язык текста; для русского текста при украинской раскладке — `uk`.
 //! «Чужая раскладка»: тот же текст, каждое сообщение начинается в ней; печатается, сколько слов
 //! от 4 букв исправлено до разделителя.
+//! `LS_WORDS=1`: каждое слово — отдельное сообщение, то есть каждое слово набирается в
+//! заданной раскладке (иначе после первого исправленного слова сообщение идёт в верной).
 use ls_sim::stream::*;
 use std::sync::Arc;
 fn main() {
@@ -21,7 +23,14 @@ fn main() {
         .filter(|l| typeable_message(l, &a[1]))
         .collect();
     let step = (all.len() / max.max(1)).max(1);
-    let msgs: Vec<String> = all.into_iter().step_by(step).take(max).collect();
+    let mut msgs: Vec<String> = all.into_iter().step_by(step).take(max).collect();
+    if std::env::var("LS_WORDS").is_ok() {
+        msgs = msgs
+            .iter()
+            .flat_map(|m| m.split_whitespace())
+            .map(str::to_string)
+            .collect();
+    }
     let set: Vec<&str> = a[2].split(',').collect();
     let c = Arc::new(ls_langdata::builtin_classifier());
     let start = if a[3] == a[1] {
@@ -38,6 +47,18 @@ fn main() {
     for ((want, got), n) in &own.touched {
         println!("  {want} -> {got} ({n})");
     }
+    let wrong = own.sum(|k, _, _| k == Kind::Wrong);
+    if wrong.early > 0 {
+        println!(
+            "  слов, которые в этой раскладке выходят не так: {}, исправлено по началу {}, из них в поле не то {}",
+            wrong.total,
+            wrong.early,
+            wrong.early - wrong.early_ok
+        );
+        for ((want, got), n) in &own.early_bad {
+            println!("  {want} -> {got} ({n})");
+        }
+    }
     if a[4] != "-" {
         let other = run(&c, &msgs, &a[1], &set, &a[4], Start::Force(&a[4]));
         let long = other.sum(|k, l, _| k == Kind::Wrong && l >= 4);
@@ -46,5 +67,8 @@ fn main() {
             "{} в раскладке {} ({}): слов от 4 букв {}, до разделителя {:.1} %, исправлено {:.1} %; всех слов {}, исправлено {:.1} %, испорчено {:.2} %, исправлено по началу и в поле не то {}",
             a[1], a[4], a[2], long.total, long.pct(long.early), long.pct(long.ok), wrong.total, wrong.pct(wrong.ok), wrong.pct(wrong.spoiled), wrong.early - wrong.early_ok
         );
+        for ((want, got), n) in &other.early_bad {
+            println!("  {want} -> {got} ({n})");
+        }
     }
 }

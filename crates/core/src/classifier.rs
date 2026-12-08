@@ -499,9 +499,11 @@ impl Classifier {
         // Словарь и «невозможные сочетания» спрашиваются не только у текущей раскладки, но и у
         // остальных включённых раскладок той же письменности (у русской при украинской): начало,
         // которое объясняет любая из них, не доказывает, что нужна латиница. Спор внутри одной
-        // письменности решается на разделителе (ADR-024). Перевес по сочетаниям букв считается
-        // против текущей раскладки: против лучшей из соседних он отсекал каждое седьмое верное
-        // исправление и не убирал ни одного ложного (замер 8 декабря).
+        // письменности решается на разделителе (ADR-024). Перевес по сочетаниям букв в условиях
+        // со словарём и с невозможным сочетанием считается против текущей раскладки (соседние
+        // там уже спрошены). В третьем условии, где кроме перевеса ничего нет, он считается
+        // против лучшей из них: иначе русское слово при украинской раскладке «доказывает»
+        // латиницу тем, что оно не украинское («Иудушки» → `Beleirb`, замер 8 декабря).
         let here: Vec<(&LangModel, String)> = std::iter::once((cur_model, cur_text.clone()))
             .chain(cands.iter().filter_map(|c| {
                 let text = norm(&c.text);
@@ -523,6 +525,14 @@ impl Classifier {
                     .all(|(m, t)| m.ngram().prefix_min_weight(t) == 0.0)
             })
         };
+        let best_here = std::cell::OnceCell::new();
+        let best_here = || {
+            *best_here.get_or_init(|| {
+                here.iter()
+                    .map(|(m, t)| m.ngram().prefix_logp(t))
+                    .fold(cur_logp, f64::max)
+            })
+        };
         cands.iter().position(|cand| {
             let text = norm(&cand.text);
             if text.chars().count() != keys
@@ -535,7 +545,8 @@ impl Classifier {
             let Some(model) = cand.lang.as_deref().and_then(|l| self.models.get(l)) else {
                 return false;
             };
-            let llr = model.ngram().prefix_logp(&text) - cur_logp;
+            let cand_logp = model.ngram().prefix_logp(&text);
+            let llr = cand_logp - cur_logp;
             if llr < least {
                 return false;
             }
@@ -548,7 +559,9 @@ impl Classifier {
                     && impossible_here()
                     && model.ngram().prefix_min_weight(&text) >= th.early_tri_cand_weight
                     && mass(th.early_tri_cand_mass))
-                || (llr >= th.early_llr && mass(th.early_llr_cand_mass))
+                || (llr >= th.early_llr
+                    && cand_logp - best_here() >= th.early_llr
+                    && mass(th.early_llr_cand_mass))
         })
     }
 

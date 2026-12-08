@@ -159,6 +159,12 @@ fn main() {
                 println!("- `{want}` → `{got}` ({n})");
             }
         }
+        if !r.early_bad.is_empty() {
+            println!("\nИсправлено по началу, а в поле не то ({title}):\n");
+            for ((want, got), n) in &r.early_bad {
+                println!("- `{want}` → `{got}` ({n})");
+            }
+        }
     }
     for (title, r) in misses {
         println!("\n#### Частые промахи: {title}\n");

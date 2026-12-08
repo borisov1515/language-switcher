@@ -119,6 +119,9 @@ pub struct Report {
     pub early_at: BTreeMap<usize, u32>,
     /// Слова в своей раскладке, тронутые исправлением по началу: (задумано, получено) → раз.
     pub touched: BTreeMap<(String, String), u32>,
+    /// Слова в чужой раскладке, исправленные по началу, но не в то, что задумано:
+    /// (задумано, получено) → раз.
+    pub early_bad: BTreeMap<(String, String), u32>,
     /// (задумано, получено, причина) → сколько раз.
     pub misses: BTreeMap<(String, String, String), u32>,
     /// Сообщения с ошибками: задумано и что оказалось в поле (не больше `BAD_MAX`).
@@ -149,6 +152,9 @@ impl Report {
         }
         for (k, v) in &o.touched {
             *self.touched.entry(k.clone()).or_insert(0) += v;
+        }
+        for (k, v) in &o.early_bad {
+            *self.early_bad.entry(k.clone()).or_insert(0) += v;
         }
         for (k, v) in &o.misses {
             *self.misses.entry(k.clone()).or_insert(0) += v;
@@ -270,10 +276,13 @@ pub fn run_in(
                 cell.early = 1;
                 cell.early_ok = u32::from(g == *tok);
                 *rep.early_at.entry(keys).or_insert(0) += 1;
-                if kind == Kind::Right {
-                    *rep.touched
-                        .entry((tok.to_string(), g.to_string()))
-                        .or_insert(0) += 1;
+                let list = match kind {
+                    Kind::Right => Some(&mut rep.touched),
+                    Kind::Wrong if g != *tok => Some(&mut rep.early_bad),
+                    Kind::Wrong => None,
+                };
+                if let Some(list) = list {
+                    *list.entry((tok.to_string(), g.to_string())).or_insert(0) += 1;
                 }
             }
             if g == *tok {
