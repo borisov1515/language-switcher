@@ -21,6 +21,7 @@ pub enum Flag {
     FixTyping,
     ChatLanguage,
     UndoWithBackspace,
+    FixEarly,
     FixObviousWhenLocked,
     Paused,
     HideBadge,
@@ -45,6 +46,7 @@ pub struct UiState {
     pub fix_typing: bool,
     pub chat_language: bool,
     pub undo_with_backspace: bool,
+    pub fix_early: bool,
     pub fix_obvious_when_locked: bool,
     pub paused: bool,
     pub hide_badge: bool,
@@ -139,6 +141,7 @@ impl Model {
             .collect();
         c.fix_obvious_when_locked = s.fix_obvious_when_locked;
         c.undo_with_backspace = s.undo_with_backspace;
+        c.fix_early = s.fix_early;
         c
     }
 
@@ -156,6 +159,7 @@ impl Model {
             fix_typing: s.fix_typing,
             chat_language: s.chat_language,
             undo_with_backspace: s.undo_with_backspace,
+            fix_early: s.fix_early,
             fix_obvious_when_locked: s.fix_obvious_when_locked,
             paused: s.paused,
             hide_badge: s.hide_badge,
@@ -221,6 +225,7 @@ impl Model {
                 Flag::FixTyping => s.fix_typing = value,
                 Flag::ChatLanguage => s.chat_language = value,
                 Flag::UndoWithBackspace => s.undo_with_backspace = value,
+                Flag::FixEarly => s.fix_early = value,
                 Flag::FixObviousWhenLocked => s.fix_obvious_when_locked = value,
                 Flag::Paused => s.paused = value,
                 Flag::HideBadge => s.hide_badge = value,
@@ -410,6 +415,22 @@ mod tests {
         assert!(m.state().paused && m.controller_config().paused);
         m.set_flag(Flag::FixTyping, false).unwrap();
         assert!(!m.controller_config().enabled);
+    }
+
+    #[test]
+    fn fixing_before_the_space_is_on_by_default_and_can_be_switched_off() {
+        // ADR-038: исправление по началу слова, не дожидаясь пробела.
+        let (m, _) = model("early");
+        assert!(m.state().fix_early && m.controller_config().fix_early);
+        let flag: Flag = serde_json::from_str("\"fix_early\"").unwrap();
+        m.set_flag(flag, false).unwrap();
+        assert!(!m.state().fix_early && !m.controller_config().fix_early);
+    }
+
+    #[test]
+    fn settings_file_without_the_new_flag_keeps_fixing_before_the_space() {
+        let s: crate::model::Settings = serde_json::from_str(r#"{"fix_typing":true}"#).unwrap();
+        assert!(s.fix_early);
     }
 
     #[test]

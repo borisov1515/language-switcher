@@ -286,7 +286,16 @@ fn typing_is_fixed_undone_and_guarded_on_real_windows() {
             .id
             .clone()
     };
-    let cfg = EngineConfig::new(Config::new(vec![id("en"), id("ru")]));
+    // Сначала слово исправляется только на разделителе: так проверяется сам перенабор (что
+    // происходит с клавишами и Shift, пока он идёт). Исправление по началу слова (ADR-038)
+    // включается ниже отдельным шагом.
+    let mut cfg = EngineConfig::new(Config::new(vec![id("en"), id("ru")]));
+    cfg.core.fix_early = false;
+    let early_cfg = {
+        let mut c = cfg.clone();
+        c.core.fix_early = true;
+        c
+    };
     let (plain, secret) = spawn_windows();
     set_layout(plain, EN);
     click(plain);
@@ -422,6 +431,56 @@ fn typing_is_fixed_undone_and_guarded_on_real_windows() {
     type_keys(&PRIVET);
     type_keys(&[SPACE]);
     settled(plain, "привет ");
+
+    // ADR-038: начало слова не оставляет сомнений — исправление на четвёртой букве, остальное
+    // человек набирает уже в новой раскладке, на пробеле ничего не происходит.
+    service.configure(early_cfg);
+    fresh(&service, plain, secret, EN);
+    type_keys(&PRIVET[..4]);
+    settled(plain, "прив");
+    assert_eq!(
+        layout_of(plain),
+        RU,
+        "раскладка после исправления по началу слова"
+    );
+    type_keys(&PRIVET[4..]);
+    assert_eq!(text(plain), "привет");
+    type_keys(&[SPACE]);
+    settled(plain, "привет ");
+    // FR-12: Backspace сразу после слова возвращает его целиком, как набрал человек.
+    type_keys(&[BACKSPACE]);
+    settled(plain, "ghbdtn ");
+    assert_eq!(layout_of(plain), EN, "раскладка после отмены");
+
+    // Обычный набор двух слов подряд: первое исправлено по началу, второе не тронуто.
+    fresh(&service, plain, secret, EN);
+    type_keys(&PRIVET);
+    type_keys(&[SPACE]);
+    type_keys(&MIR);
+    type_keys(&[SPACE]);
+    settled(plain, "привет мир ");
+
+    // Backspace посреди слова после исправления по началу — обычная клавиша.
+    fresh(&service, plain, secret, EN);
+    type_keys(&PRIVET[..5]);
+    settled(plain, "приве");
+    type_keys(&[BACKSPACE]);
+    settled(plain, "прив");
+    assert_eq!(layout_of(plain), RU);
+
+    // Набор быстрее человека с исправлением по началу слова: исправлено или не тронуто, но
+    // не испорчено.
+    fresh(&service, plain, secret, EN);
+    let mut word = PRIVET.to_vec();
+    word.push(SPACE);
+    burst(&word);
+    std::thread::sleep(Duration::from_millis(800));
+    let got = text(plain);
+    assert!(
+        got == "привет " || got == "ghbdtn ",
+        "пакетный набор с исправлением по началу слова испорчен: {got:?}"
+    );
+    println!("пакетный набор без пауз, исправление по началу слова: {got:?}");
 
     let stats = service.stats();
     println!(

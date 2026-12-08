@@ -29,6 +29,10 @@ pub struct Sim {
     /// Перенабор «длится»: `RetypeDone` не отправляется, пока сценарий не вызовет
     /// `release_retype`. Так проверяется печать во время исправления.
     pub hold_retype: bool,
+    /// Перехват не задержал клавишу, которая запускает исправление (ядро не успело выставить
+    /// список `armed` до нажатия): клавиша уже в программе, исправление не выполняется, ядро
+    /// получает `RetypeDone` без успеха.
+    pub late: bool,
     /// Перенабор начат и ещё не завершён.
     retyping: bool,
     /// Клавиши человека, задержанные на время перенабора.
@@ -66,6 +70,7 @@ impl Sim {
             now: 1000,
             actions: Vec::new(),
             hold_retype: false,
+            late: false,
             retyping: false,
             held: VecDeque::new(),
         }
@@ -102,6 +107,17 @@ impl Sim {
             pos.scan
         );
         match act {
+            Some(_) if self.late => {
+                self.pass_through(pos, mods);
+                let at = self.tick(1);
+                self.ctl.handle(
+                    InputEvent::RetypeDone {
+                        completed: false,
+                        at,
+                    },
+                    self.field.as_ref(),
+                );
+            }
             Some(a) => {
                 self.apply(&a);
                 self.actions.push(a);
