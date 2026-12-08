@@ -187,10 +187,14 @@ fn feats(
         if !ac.is_alphabetic() && !bc.is_alphabetic() {
             break;
         }
-        // LS_LETTERS=1: раннее правило смотрит только на клавиши, которые в текущей раскладке буквы.
-        if !ac.is_alphabetic() && std::env::var("LS_LETTERS").is_ok_and(|v| v == "1") {
+        // LS_LETTERS=1: раннее правило смотрит только на клавиши, которые в текущей раскладке
+        // буквы. LS_LETTERS=2: знаки внутри начала слова допустимы, но срабатывать можно
+        // только на клавише, которая в текущей раскладке буква.
+        let mode = std::env::var("LS_LETTERS").unwrap_or_default();
+        if !ac.is_alphabetic() && mode == "1" {
             break;
         }
+        let cur_letter = ac.is_alphabetic() || mode != "2";
         cur.push(ac);
         cand.push(bc);
         let (w1, l1) = d[layout].tri([pc[0], pc[1], ac]);
@@ -200,6 +204,9 @@ fn feats(
         llr += l2 - l1;
         pc = [pc[1], ac];
         pd = [pd[1], bc];
+        if !cur_letter {
+            continue;
+        }
         out.push(Feat {
             k: i + 1,
             mass_cur: d[layout].mass(&cur),
