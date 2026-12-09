@@ -4,7 +4,7 @@ use std::sync::Arc;
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let (meant, cur) = (&a[1], &a[2]);
-    let c = Arc::new(ls_langdata::builtin_classifier());
+    let c = Arc::new(ls_sim::measured_classifier());
     for w in &a[3..] {
         let mut s = Sim::new(c.clone(), cur);
         s.type_as(w, meant);

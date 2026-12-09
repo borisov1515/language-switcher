@@ -17,6 +17,10 @@ pub enum Reason {
     CorrectedWithNext,
     /// Начало слова исправлено, не дожидаясь разделителя (ADR-038).
     CorrectedEarly,
+    /// Слово есть и в русском, и в украинском; язык выбран по соседним словам (ADR-040).
+    CorrectedByContext,
+    /// Римское число, набранное кириллицей: «ЧШЧ» → `XIX` (ADR-040).
+    CorrectedNumeral,
     // Пропущено: поле и состояние
     Disabled,
     Paused,
@@ -60,6 +64,8 @@ impl Reason {
                 | Reason::CorrectedByNgram
                 | Reason::CorrectedWithNext
                 | Reason::CorrectedEarly
+                | Reason::CorrectedByContext
+                | Reason::CorrectedNumeral
         )
     }
 }

@@ -5,6 +5,7 @@ use crate::diag::Reason;
 use crate::exceptions;
 use crate::ngram::NgramModel;
 use crate::shortwords;
+use crate::spelling;
 use crate::types::LayoutId;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
@@ -286,6 +287,26 @@ pub struct Thresholds {
     /// раскладке не ниже `early_llr_cand_mass` (в словаре текущего языка есть мусорная строка).
     pub early_llr: f64,
     pub early_llr_cand_mass: f64,
+    /// Язык слова среди раскладок одной письменности (ADR-040): слово считается словом языка,
+    /// если его частота там не ниже `evident_min_freq` и в `evident_ratio` раз выше, чем
+    /// в соседнем языке. Общие слова («не», «так») языком окна не считаются.
+    pub evident_min_freq: f64,
+    pub evident_ratio: f64,
+    /// Слово есть и в текущем языке, и в соседнем («была» и «біла»), а последние слова окна
+    /// написаны на соседнем: исправляем, если слово соседнего языка не реже текущего больше чем
+    /// в столько раз (доля от частоты текущего слова).
+    pub context_ratio: f64,
+    /// Столько последних слов окна с ясным языком должны быть на одном языке, чтобы он решал
+    /// такой спор.
+    pub context_words: usize,
+    /// Последние слова окна написаны на языке текущей раскладки: слово, которого нет в её
+    /// словаре, исправляется в соседний язык той же письменности, только если там оно не реже
+    /// этого.
+    pub steady_min_freq: f64,
+    /// Слово соседнего языка с теми же буквами считается «словом в поле», только если его
+    /// частота там не ниже этой: редкие строки словаря («игп», «зва») — мусор, и из-за них
+    /// латинское слово, набранное кириллицей, оставалось бы неисправленным.
+    pub twin_min_freq: f64,
 }
 
 impl Default for Thresholds {
@@ -321,6 +342,12 @@ impl Default for Thresholds {
             early_tri_llr: 12.0,
             early_llr: 18.0,
             early_llr_cand_mass: 1e-5,
+            evident_min_freq: 1e-6,
+            evident_ratio: 30.0,
+            context_ratio: 0.1,
+            context_words: 2,
+            steady_min_freq: 0.0,
+            twin_min_freq: 1e-6,
         }
     }
 }
@@ -341,6 +368,12 @@ pub struct WindowCtx<'a> {
     /// Перед словом стоит число («200 гр», «5 шт»): короткая строка после числа — обычно единица
     /// измерения, и сама по себе она не исправляется (только вместе со следующим словом).
     pub after_number: bool,
+    /// Язык, на котором написаны два последних слова окна с ясным языком (ADR-040). Нужен для
+    /// пары языков одной письменности: по одному слову «біла» и «была» не различить.
+    pub recent: Option<&'a str>,
+    /// Предыдущим словом было римское число, исправленное из кириллицы; до него раскладка была
+    /// этого языка. Следующее слово почти наверняка продолжает текст на нём («XIX века»).
+    pub expect: Option<&'a str>,
 }
 
 /// Сокращение из списка защищённых (`vs`, `db`) в обычном написании. Написание с одной
@@ -419,6 +452,35 @@ pub struct Classifier {
     /// в этом окне, затем приоритет из настроек (ADR-024).
     /// `false` — такие слова не трогать (FR-07 в строгом виде).
     pub prefer_recent: bool,
+    /// Что из ADR-040 включено. Выключатели нужны замерам: каждое правило меряется отдельно.
+    pub features: Features,
+}
+
+/// Правила ADR-040 по отдельности.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Features {
+    /// Язык соседних слов решает спор «слово есть и в русском, и в украинском».
+    pub context: bool,
+    /// Сочетания букв, невозможные в языке (`spelling`).
+    pub spelling: bool,
+    /// Римские числа, набранные кириллицей.
+    pub roman: bool,
+    /// Язык соседних слов решает и для слов, которых нет в словарях.
+    pub context_unknown: bool,
+    /// Соседние слова считаются только в пределах сообщения (до Enter или Tab).
+    pub context_per_message: bool,
+}
+
+impl Default for Features {
+    fn default() -> Self {
+        Features {
+            context: true,
+            spelling: true,
+            roman: true,
+            context_unknown: true,
+            context_per_message: true,
+        }
+    }
 }
 
 impl Default for Classifier {
@@ -441,6 +503,14 @@ fn is_latin(s: &str) -> bool {
     s.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
 }
 
+/// Римское число или несколько через дефис: `XIX`, `XIX-XX`, `IV--V`.
+pub fn is_roman_range(s: &str) -> bool {
+    s.split('-').any(|p| !p.is_empty())
+        && s.split('-')
+            .filter(|p| !p.is_empty())
+            .all(spelling::is_roman)
+}
+
 /// Слово без знаков по краям: «привет,» → «привет». Апостроф внутри остаётся.
 pub fn core_of(s: &str) -> &str {
     s.trim_matches(|c: char| !c.is_alphabetic())
@@ -452,6 +522,7 @@ impl Classifier {
             models: HashMap::new(),
             thresholds,
             prefer_recent: true,
+            features: Features::default(),
         }
     }
 
@@ -593,6 +664,24 @@ impl Classifier {
             return false;
         }
         let t_low = tc.to_lowercase();
+        let c_low = cc.to_lowercase();
+        // Соседняя раскладка той же письменности (ADR-040): следующее слово только что показало,
+        // что человек пишет на её языке. Слово с теми же буквами цепочку не рвёт, а пара
+        // («ті» — «ты») исправляется, если слово нового языка не намного реже.
+        if self.features.context && cn > 0 && letters_latin(cc) == letters_latin(tc) {
+            if c_low == t_low {
+                return true;
+            }
+            let (ft, fc) = (
+                known(Some(tl), tm, &t_low, false),
+                known(Some(cl), cm, &c_low, false),
+            );
+            return match (ft, fc) {
+                (Some(f), Some(fu)) => f >= fu * self.thresholds.context_ratio,
+                (Some(_), None) => true,
+                _ => false,
+            };
+        }
         let target_is_word = match known(Some(tl), tm, &t_low, false) {
             Some(f) => n <= 2 || f >= self.thresholds.retro_min_freq,
             None => false,
@@ -600,7 +689,6 @@ impl Classifier {
         if !target_is_word {
             return false;
         }
-        let c_low = cc.to_lowercase();
         if cn > 0 && protected(cc) {
             // `vs ghbdtn`: сокращение перед словом в чужой раскладке — это «мы привет».
             return n == 2
@@ -612,6 +700,109 @@ impl Classifier {
         // набранным кириллицей, не пишут, а слова переписки перед ним стоят постоянно.
         let chat_word = is_latin(cc) && shortwords::CHAT.contains(&t_low.as_str());
         !cur_is_word || chat_word
+    }
+
+    /// Римское число, набранное кириллицей: «ЧШЧ» — это `XIX`, «ЧМШШШ-ЧШЧ» — `XVIII-XIX`
+    /// (ADR-040). Возвращает индекс латинского кандидата. Условия: в текущей строке на месте
+    /// числа — заглавные «Ш», «М», «Ч» (клавиши I, V, X) и дефисы, знаков числа не меньше двух,
+    /// и это не сокращение «ЧМ». Остальные клавиши слова должны давать в обеих раскладках одно
+    /// и то же либо быть буквой в текущей: знак, набранный по-русски («ЧШЧ,»), в латинице стал
+    /// бы другим знаком (`XIX?`), такое слово не трогаем.
+    fn roman(&self, cur: &Candidate, cands: &[Candidate]) -> Option<usize> {
+        /// «Чемпионат мира» встречается в переписке чаще, чем `XV`.
+        const NOT_NUMBERS: &[&str] = &["ЧМ"];
+        let cur_chars: Vec<char> = cur.text.chars().collect();
+        cands.iter().position(|c| {
+            let chars: Vec<char> = c.text.chars().collect();
+            let (Some(from), Some(to)) = (
+                chars.iter().position(|ch| ch.is_alphabetic()),
+                chars.iter().rposition(|ch| ch.is_alphabetic()),
+            ) else {
+                return false;
+            };
+            if chars.len() != cur_chars.len() {
+                return false;
+            }
+            let number: String = chars[from..=to].iter().collect();
+            let span: String = cur_chars[from..=to].iter().collect();
+            number.chars().filter(|ch| *ch != '-').count() >= 2
+                && is_roman_range(&number)
+                && span.chars().all(|ch| matches!(ch, 'Ш' | 'М' | 'Ч' | '-'))
+                && !NOT_NUMBERS.contains(&span.as_str())
+                && (0..chars.len())
+                    .filter(|i| !(from..=to).contains(i))
+                    .all(|i| chars[i] == cur_chars[i] || cur_chars[i].is_alphabetic())
+        })
+    }
+
+    /// Слово сразу после римского числа, исправленного из кириллицы (ADR-040): раскладка после
+    /// числа латинская, а текст продолжается на языке `lang`. Исправляем обратно, если клавиши
+    /// дают слово этого языка или сокращение, которое пишут после римских чисел («в.», «вв.»).
+    fn after_numeral(&self, cur: &Candidate, cands: &[Candidate], lang: &str) -> Option<usize> {
+        /// «XIX в.», «XIX–XX вв.», «XX ст.», «1917 г.» и украинское «XX ст.».
+        const FOLLOWERS: &[&str] = &["в", "вв", "г", "гг", "ст"];
+        let cur_core = core_of(&cur.text);
+        // Ещё одно римское число («XIII, XIV вв.») набрано уже латиницей.
+        if !is_latin(cur_core) || is_roman_range(cur_core) {
+            return None;
+        }
+        let model = self.models.get(lang)?;
+        cands.iter().position(|c| {
+            let core = core_of(&c.text).to_lowercase();
+            c.lang.as_deref() == Some(lang)
+                && c.text.chars().count() == cur.text.chars().count()
+                && !core.is_empty()
+                && core.chars().all(|ch| ch.is_alphabetic() && !ch.is_ascii())
+                && (FOLLOWERS.contains(&core.as_str())
+                    || known(Some(lang), model, &core, false).is_some())
+        })
+    }
+
+    /// Язык, которому слово принадлежит явно, среди текущей раскладки и соседних раскладок той
+    /// же письменности (ADR-040). `cur` — слово, оставленное в поле как есть, `cands` — те же
+    /// клавиши в других раскладках. Слово языка: частота не ниже `evident_min_freq` и
+    /// в `evident_ratio` раз выше, чем у тех же клавиш в каждом из остальных языков той же
+    /// письменности. Слово другого языка засчитывается, только если буквы те же самые
+    /// («она» при украинской раскладке): иначе его следовало бы исправить, и раз оно оставлено,
+    /// уверенности нет. Общие слова («не», «так») и пары («ті» — «ты») — `None`.
+    pub fn evident_language(&self, cur: &Candidate, cands: &[Candidate]) -> Option<String> {
+        let th = &self.thresholds;
+        let cur_core = core_of(&cur.text).to_lowercase();
+        let cur_latin = letters_latin(&cur_core)?;
+        let freq = |lang: Option<&str>, text: &str| -> Option<f64> {
+            let model = self.models.get(lang?)?;
+            Some(known(lang, model, text, false).unwrap_or(0.0))
+        };
+        // (язык, частота, те же ли буквы, что в поле)
+        let mut all = vec![(
+            cur.lang.as_deref()?,
+            freq(cur.lang.as_deref(), &cur_core)?,
+            true,
+        )];
+        for c in cands {
+            let core = core_of(&c.text).to_lowercase();
+            if letters_latin(&core) != Some(cur_latin) {
+                continue;
+            }
+            let (Some(lang), Some(f)) = (c.lang.as_deref(), freq(c.lang.as_deref(), &core)) else {
+                continue;
+            };
+            all.push((lang, f, core == cur_core));
+        }
+        if !self.features.context || all.len() == 1 {
+            // Соседей нет (или правило выключено): прежнее правило — слово языка текущей раскладки.
+            return (cur_core.chars().count() >= 2 && all[0].1 > 0.0).then(|| all[0].0.to_string());
+        }
+        let short = cur_core.chars().count() <= 2;
+        all.iter()
+            .find(|(lang, f, same)| {
+                *same
+                    && (*f >= th.evident_min_freq || (short && *f > 0.0))
+                    && all
+                        .iter()
+                        .all(|(l, g, _)| l == lang || *f >= *g * th.evident_ratio)
+            })
+            .map(|(lang, _, _)| lang.to_string())
     }
 
     /// `cur` — что человек видит сейчас. `cands` — те же клавиши в других включённых раскладках,
@@ -673,6 +864,23 @@ impl Classifier {
         }
         if ctx.after_number && natural && whole_len <= 2 {
             return Verdict::Keep(Reason::TooShort);
+        }
+        // Римское число, набранное кириллицей («ЧШЧ век»).
+        if self.features.roman && !strict {
+            if let Some(candidate) = self.roman(cur, cands) {
+                return Verdict::Switch {
+                    candidate,
+                    reason: Reason::CorrectedNumeral,
+                };
+            }
+        }
+        if let Some(lang) = ctx.expect.filter(|_| self.features.roman && !strict) {
+            if let Some(candidate) = self.after_numeral(cur, cands, lang) {
+                return Verdict::Switch {
+                    candidate,
+                    reason: Reason::CorrectedByContext,
+                };
+            }
         }
         // Одна буква, которая в своём языке не слово, а на её клавише — слово другого языка.
         // Кириллическая в латинскую («ф», «ш» → `a`, `I`) исправляется сразу. Латинскими
@@ -742,10 +950,41 @@ impl Classifier {
             return Verdict::Keep(Reason::CurrentIsWord);
         }
         let cur_lang = cur.lang.as_deref();
-        let whole_freq = (natural && whole_len >= 2)
-            .then(|| {
-                cur_model.and_then(|m| cur_known(cur_lang, m, &whole.to_lowercase(), abbreviation))
+        // Раскладки, в которых те же клавиши дают те же буквы (русская при украинской для слова
+        // без «ы», «э», «ъ», «ё»). Слово одного из этих языков — тоже «слово в поле»: оно
+        // набрано верно, только раскладка соседняя, и превращать его в латиницу нельзя
+        // («Идут» при украинской раскладке становилось `Blen`, «шею» — `it.`; ADR-040).
+        let cur_low = cur.text.to_lowercase();
+        let twins: Vec<(&str, &LangModel)> = cands
+            .iter()
+            .filter(|c| c.text.to_lowercase() == cur_low)
+            .filter_map(|c| {
+                let l = c.lang.as_deref()?;
+                Some((l, self.models.get(l)?))
             })
+            .collect();
+        // Частота и оценка строки в поле: лучшая среди языка текущей раскладки и таких соседей.
+        let here_freq = |text: &str| -> Option<f64> {
+            cur_model
+                .and_then(|m| cur_known(cur_lang, m, text, abbreviation))
+                .into_iter()
+                .chain(
+                    twins
+                        .iter()
+                        .filter_map(|(l, m)| cur_known(Some(l), m, text, abbreviation))
+                        .filter(|f| *f >= th.twin_min_freq),
+                )
+                .reduce(f64::max)
+        };
+        let here_score = |text: &str| -> Option<f64> {
+            cur_model
+                .map(|m| m.score(text))
+                .into_iter()
+                .chain(twins.iter().map(|(_, m)| m.score(text)))
+                .reduce(f64::max)
+        };
+        let whole_freq = (natural && whole_len >= 2)
+            .then(|| here_freq(&whole.to_lowercase()))
             .flatten();
 
         struct Info {
@@ -757,6 +996,8 @@ impl Classifier {
             score: f64,
             /// Текущая строка на тех же клавишах, что и слово кандидата.
             cur_freq: Option<f64>,
+            /// То же, но только по словарю языка текущей раскладки (без соседних).
+            cur_own: Option<f64>,
             cur_score: Option<f64>,
             cur_latin: bool,
             /// Текущая строка на этих клавишах — одни буквы (не `e[`, не `;t`).
@@ -819,13 +1060,10 @@ impl Classifier {
                 continue;
             }
             let inner = core_of(&span);
-            let cur_freq = [
-                cur_model.and_then(|m| cur_known(cur_lang, m, &span, abbreviation)),
-                whole_freq,
-            ]
-            .into_iter()
-            .flatten()
-            .reduce(f64::max);
+            let cur_freq = [here_freq(&span), whole_freq]
+                .into_iter()
+                .flatten()
+                .reduce(f64::max);
             infos.push(Info {
                 idx,
                 len: core.chars().count(),
@@ -833,7 +1071,8 @@ impl Classifier {
                 freq: known(c.lang.as_deref(), model, &core, false).filter(|f| *f >= cand_floor),
                 score: model.score(&core),
                 cur_freq,
-                cur_score: cur_model.map(|m| m.score(&span)),
+                cur_own: cur_model.and_then(|m| cur_known(cur_lang, m, &span, abbreviation)),
+                cur_score: here_score(&span),
                 cur_latin: is_latin(inner),
                 cur_alpha: span.chars().all(char::is_alphabetic),
                 text: core,
@@ -858,6 +1097,44 @@ impl Classifier {
             v => v,
         };
 
+        // Слово есть и в текущем языке, и в соседнем той же письменности («біла» и «была»), а два
+        // последних слова окна с ясным языком написаны на соседнем (ADR-040): человек пишет на
+        // нём, не переключив раскладку. Без этого такие пары не исправлялись вовсе.
+        if let Some(lang) = ctx.recent.filter(|_| self.features.context && !strict) {
+            let by_context = infos.iter().find(|i| {
+                cands[i.idx].lang.as_deref() == Some(lang)
+                    && cur.lang.as_deref() != Some(lang)
+                    && i.latin == i.cur_latin
+                    && i.cur_alpha
+                    && i.len >= 2
+                    && i.len == whole_len
+                    && match (i.freq, i.cur_freq) {
+                        (Some(f), Some(fu)) => f >= fu * th.context_ratio,
+                        // Ни той, ни другой строки в словарях нет: хватает того, что кандидат
+                        // похож на слово своего языка не меньше, чем строка в поле — на слово
+                        // своего, и в нём нет невозможных сочетаний букв.
+                        (None, None) => {
+                            self.features.context_unknown
+                                && i.len >= 3
+                                && !abbreviation
+                                && i.score >= th.ngram_cand_min
+                                && i.cur_score.is_some_and(|cs| i.score >= cs)
+                                && !spelling::impossible(lang, &i.text)
+                        }
+                        _ => false,
+                    }
+            });
+            if let Some(i) = by_context {
+                return keep_soft(
+                    Verdict::Switch {
+                        candidate: i.idx,
+                        reason: Reason::CorrectedByContext,
+                    },
+                    i.len,
+                );
+            }
+        }
+
         // Путь 1: кандидат — слово словаря.
         let mut eligible: Vec<(&Info, f64)> = Vec::new();
         for i in &infos {
@@ -874,7 +1151,19 @@ impl Classifier {
             if i.len == 3 && f < th.short3_min_freq {
                 continue;
             }
-            let ok = match (i.len, i.cur_freq) {
+            // Латинское сокращение из списка против редкой кириллической строки: редкая строка
+            // словаря соседнего языка («зва» есть и в украинском) — такой же мусор, как своя, и
+            // сокращению мешает не больше: сравниваем со своим словарём.
+            let rare_vs_protected = i.latin
+                && !i.cur_latin
+                && i.cur_freq.is_some_and(|fu| fu < th.rare_cur_freq)
+                && shortwords::PROTECTED.contains(&i.text.as_str());
+            let cur_freq = if rare_vs_protected {
+                i.cur_own
+            } else {
+                i.cur_freq
+            };
+            let ok = match (i.len, cur_freq) {
                 // Слово из списка коротких слов. Если на его клавишах сейчас стоит знак (`e[`,
                 // `;t`), текущая строка заведомо не слово, и частота не нужна.
                 (2, None) => f >= th.short_min_freq || !i.cur_alpha,
@@ -890,6 +1179,22 @@ impl Classifier {
                     f / fu >= th.ratio_cur_is_rare * k
                 }
                 (_, Some(fu)) => f / fu >= th.ratio_cur_is_word * k,
+                // Последние слова окна написаны на языке текущей раскладки, а строки в её словаре
+                // нет: в соседний язык той же письменности исправляем только в частое слово или
+                // при невозможном сочетании букв. Редкая словоформа, которой нет в словаре
+                // («тучны», «жирній»), иначе превращалась в редкое слово соседнего языка
+                // («тучні», «жирный»; ADR-040).
+                (_, None)
+                    if self.features.context
+                        && i.latin == i.cur_latin
+                        && ctx.recent.is_some()
+                        && ctx.recent == cur_lang
+                        && f < th.steady_min_freq
+                        && !cur_lang
+                            .is_some_and(|l| spelling::impossible(l, &whole.to_lowercase())) =>
+                {
+                    false
+                }
                 (_, None) => {
                     let gap = if i.latin != i.cur_latin {
                         th.dict_gap_cross_script
@@ -903,6 +1208,17 @@ impl Classifier {
                 eligible.push((i, f));
             }
         }
+        // В поле буквы и знак на клавише буквы соседней раскладки («ещ'»). Кандидат той же
+        // письменности, у которого и эта клавиша — буква («ещё»), сильнее кандидата другой
+        // письменности, у которого она осталась знаком (`to` и знак): буквы этой письменности
+        // человек набирал намеренно (ADR-040).
+        let full = eligible
+            .iter()
+            .filter(|(i, _)| i.latin == i.cur_latin && !i.cur_alpha && self.features.spelling)
+            .map(|(i, _)| i.len)
+            .max();
+        let dropped = |i: &Info| full.is_some_and(|n| i.latin != i.cur_latin && i.len < n);
+        eligible.retain(|(i, _)| !dropped(i));
         if !eligible.is_empty() {
             eligible.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.idx.cmp(&b.0.idx)));
             let (best, best_f) = eligible[0];
@@ -910,7 +1226,9 @@ impl Classifier {
             let rivals: Vec<&Info> = infos
                 .iter()
                 .filter(|i| {
-                    i.idx != best.idx && i.freq.is_some_and(|f| best_f / f < th.ambiguity_ratio)
+                    i.idx != best.idx
+                        && !dropped(i)
+                        && i.freq.is_some_and(|f| best_f / f < th.ambiguity_ratio)
                 })
                 .collect();
             if rivals.is_empty() {
@@ -965,6 +1283,41 @@ impl Classifier {
         // Путь 2: слова нет в словаре, но по n-граммам оно похоже на слово, а текущая строка — нет.
         if strict {
             return Verdict::Keep(Reason::NotConfident);
+        }
+        // Строка в поле — слово соседнего языка с теми же буквами, пусть и редкое («Бузук» при
+        // русской раскладке): кандидат, похожий на слово только по сочетаниям букв, слабее
+        // (выходило `<eper`; ADR-040).
+        let whole_low = whole.to_lowercase();
+        if natural
+            && twins
+                .iter()
+                .any(|(l, m)| cur_known(Some(l), m, &whole_low, abbreviation).is_some())
+        {
+            return Verdict::Keep(Reason::CurrentIsWord);
+        }
+        // Сосед той же письменности: в текущей строке есть сочетание букв, невозможное в её
+        // языке («жынка», «обїект»), а у кандидата таких нет и он похож на слово (ADR-040).
+        if self.features.spelling {
+            let by_spelling = infos.iter().find(|i| {
+                let (Some(cl), Some(l)) = (cur.lang.as_deref(), cands[i.idx].lang.as_deref())
+                else {
+                    return false;
+                };
+                i.latin == i.cur_latin
+                    && i.cur_alpha
+                    && i.len >= 3
+                    && i.len == whole_len
+                    && !abbreviation
+                    && i.score >= th.ngram_cand_min
+                    && spelling::impossible(cl, &whole.to_lowercase())
+                    && !spelling::impossible(l, &i.text)
+            });
+            if let Some(i) = by_spelling {
+                return Verdict::Switch {
+                    candidate: i.idx,
+                    reason: Reason::CorrectedByNgram,
+                };
+            }
         }
         let mut ok: Vec<&Info> = infos
             .iter()
@@ -1243,6 +1596,8 @@ pub(crate) mod tests {
             steady: true,
             leaning: None,
             after_number: false,
+            recent: None,
+            expect: None,
         };
         assert!(matches!(
             c.decide_in(&cand("en", "yt"), &cands, false, steady),

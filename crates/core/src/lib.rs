@@ -11,6 +11,7 @@ pub mod layouts;
 pub mod ngram;
 pub mod ports;
 pub mod shortwords;
+pub mod spelling;
 pub mod types;
 
 pub use types::*;
