@@ -274,6 +274,21 @@ function Detect-Hotkey {
   if ((Ui @('fg'))[0].layout -ne $f0.layout) { return 'winspace' }
   throw 'стенд: ни Alt+Shift, ни Win+Space не сменили раскладку в ВМ; задайте -Hotkey или настройте ВМ'
 }
+# Уведомление Windows о горячей клавише смены языка ввода (Microsoft.Windows.InputSwitchToastHandler) появляется после
+# первого Alt+Shift в свежей ВМ, в правом нижнем углу, поверх поля сообщения: щелчок по полю попадал в него, и фокус
+# уходил в окно «New notification» (ShellExperienceHost.exe). Перед частью manual оно выключается для пользователя ВМ.
+function Mute-InputToast {
+  G { $u = (Get-CimInstance Win32_ComputerSystem).UserName; if (-not $u) { return }
+      $sid = (New-Object Security.Principal.NTAccount($u)).Translate([Security.Principal.SecurityIdentifier]).Value
+      $k = "Registry::HKEY_USERS\$sid\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\Microsoft.Windows.InputSwitchToastHandler"
+      if (-not (Test-Path $k)) { New-Item $k -Force | Out-Null }
+      Set-ItemProperty $k -Name Enabled -Value 0 -Type DWord }
+}
+# Если впереди окно уведомления Windows — закрыть его (Esc) и дождаться ухода. Возвращает, было ли оно.
+function Clear-Toast {
+  foreach ($n in 1..6) { $f = (Ui @('fg'))[0]; if ($f.exe -notlike 'ShellExperienceHost*') { return ($n -gt 1) }; Key-Esc; Start-Sleep -Milliseconds 1500 }
+  throw 'стенд: окно уведомления Windows не уходит с переднего плана'
+}
 function Press-Hotkey([string]$hk) { if ($hk -eq 'winspace') { Key-WinSpace; Start-Sleep -Milliseconds 400 } else { Key-AltShift }; Start-Sleep -Milliseconds 500 }
 
 # --- браузер со страницей чата в режиме стенда
@@ -577,8 +592,10 @@ function Run-Windows {
 #   (в другом окне стенд включает третью раскладку, чтобы возврат было видно); other_chat — другой чат: язык чата.
 function Run-Manual([string]$br) {
   Setup-Browser $br '1' "manual-$br"
+  Mute-InputToast
   $hk = Detect-Hotkey
   "  горячая клавиша смены раскладки: $hk"
+  Start-Sleep 6; if (Clear-Toast) { '  уведомление Windows закрыто' }   # если уведомление всё же показано — дать ему уйти
   $field = 'textarea #inp (chat.html, режим стенда)'
   foreach ($rep in 1..$Reps) {
     $null = Activate $BrowserWin 700
@@ -607,11 +624,13 @@ function Run-Manual([string]$br) {
     $f1 = (Ui @('fg'))[0]; Key-Probe; Start-Sleep -Milliseconds 350
     $r = Read-Inp 'inp'; $dg = Diag-Take
     $got = if ($r.text.Length -gt $base.Length) { $r.text.Substring($base.Length) } else { '' }
-    $ok = ($f1.layout -eq $Klid[$ml]) -and ($r.fg.layout -eq $Klid[$ml]) -and ($got -ceq $Probe[$ml])
+    $bad = if ($r.fg.title -notlike '*LS-Spike Chat*' -or $f1.title -notlike '*LS-Spike Chat*') { "впереди другое окно ($($r.fg.exe) [$($r.fg.title)])" } else { '' }
+    $ok = (-not $bad) -and ($f1.layout -eq $Klid[$ml]) -and ($r.fg.layout -eq $Klid[$ml]) -and ($got -ceq $Probe[$ml])
     Rec 'manual' ([ordered]@{ part='manual'; id="$br-$rep-same_click"; step='same_click'; app=$AppName[$br]; exe=$r.fg.exe; version=$AppVer[$br]; field=$field; action='щелчок мышью в поле того же чата, 1,3 с, клавиша 0x1F'; manual_lang=$ml
-      expected_layout=$Klid[$ml]; observed_layout=$r.fg.layout; layout_before_key=$f1.layout; expected_char=$Probe[$ml]; observed_char=$got; chat_after=(Title-Chat $r.fg.title); valid=$true; invalid_why=''; ok=$ok; context=@($dg.ctx); diag=@($dg.other)
+      expected_layout=$Klid[$ml]; observed_layout=$r.fg.layout; layout_before_key=$f1.layout; expected_char=$Probe[$ml]; observed_char=$got; chat_after=(Title-Chat $r.fg.title); valid=(-not $bad); invalid_why=$bad; ok=$ok; context=@($dg.ctx); diag=@($dg.other)
       verified_by='раскладка — ls-spike fg; знак — заголовок окна страницы (inp=…)' })
-    "$br manual #$rep same_click: ok=$ok раскладка $($LangOf[[string]$r.fg.layout]) знак [$got] | $(Ctx-Sum $dg.ctx)"
+    if ($bad) { $null = Clear-Toast; $null = Activate $BrowserWin 900 }
+    "$br manual #$rep same_click: ok=$ok$(if ($bad) { " НЕДЕЙСТВИТЕЛЬНА ($bad)" }) раскладка $($LangOf[[string]$r.fg.layout]) знак [$got] | $(Ctx-Sum $dg.ctx)"
     $base = $r.text
 
     # return: фокус в Проводник (там третья раскладка), обратно настоящим Alt+Tab
