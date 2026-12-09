@@ -69,6 +69,8 @@ fn row(a: &str, b: &str, same: &Tally, none: &Tally, other: &Tally) -> String {
 }
 
 fn main() {
+    // Сверка списка `armed` на каждой клавише нужна тестам, а не замеру (LS_CHECK=1 включает).
+    ls_sim::check_armed(std::env::var("LS_CHECK").is_ok());
     let step: usize = std::env::var("LS_STEP")
         .ok()
         .and_then(|v| v.parse().ok())

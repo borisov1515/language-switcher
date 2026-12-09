@@ -502,7 +502,7 @@ impl Gate {
                 }
             }
         }
-        for k in &armed.signs {
+        for k in &armed.keys {
             if !k.pos.extended {
                 set(k.pos.scan, k.shift, k.caps);
             }
@@ -712,7 +712,7 @@ mod tests {
         g.key_down(key(0x22, 1));
         let ev = g.pop().unwrap();
         let armed = Armed {
-            signs: vec![TypedKey {
+            keys: vec![TypedKey {
                 pos: KeyPos {
                     scan: 0x35,
                     extended: false,
@@ -768,7 +768,7 @@ mod tests {
         g.key_down(key(0x22, 1));
         let ev = g.pop().unwrap();
         let armed = Armed {
-            signs: vec![TypedKey {
+            keys: vec![TypedKey {
                 pos: KeyPos {
                     scan: 0x35,
                     extended: false,

@@ -3,7 +3,7 @@
 //!   ls-agent [--diag-log <файл>] [--drop-hooks-after <сек>] [--pace <мс>] [--accept-injected]
 //!            [--before-switch <мс>] [--after-switch <мс>] [--sync <мс>] [--sync-split] [--sync-barrier <n>]
 //!            [--replay-pace <мс>]
-//!            [--no-strict-apps]
+//!            [--no-strict-apps] [--no-early]
 //!
 //! Включены все установленные раскладки, для языка которых есть словарь (EN, RU, UA), в порядке
 //! EN, RU, UA. `--drop-hooks-after` снимает перехват, как это молча делает Windows: так
@@ -62,6 +62,10 @@ fn main() {
     // работали.
     if args.iter().any(|a| a == "--no-strict-apps") {
         cfg.core.strict_apps.clear();
+    }
+    // Для сравнения в ВМ: без исправления по началу слова (ADR-038), только на разделителе.
+    if args.iter().any(|a| a == "--no-early") {
+        cfg.core.fix_early = false;
     }
     if args.iter().any(|a| a == "--accept-injected") {
         ls_platform_windows::hook::accept_injected_for_test(true);

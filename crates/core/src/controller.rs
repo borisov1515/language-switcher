@@ -33,6 +33,9 @@ pub struct Config {
     /// Backspace сразу после исправления отменяет его (ADR-010). Если выключено, отмена остаётся
     /// только по горячей клавише (`Controller::undo_now`).
     pub undo_with_backspace: bool,
+    /// Исправлять начало слова, не дожидаясь разделителя, когда раскладка ясна наверняка
+    /// (ADR-038).
+    pub fix_early: bool,
     /// Через сколько мс отмена перестаёт быть доступной.
     pub undo_ttl_ms: Millis,
     /// Сколько мс ждать `InputEvent::RetypeDone`. Если исполнитель так и не сообщил о конце
@@ -51,6 +54,7 @@ impl Config {
             fix_obvious_when_locked: false,
             allow_unknown_field: false,
             undo_with_backspace: true,
+            fix_early: true,
             undo_ttl_ms: 10_000,
             retype_timeout_ms: 1_000,
         }
@@ -83,7 +87,8 @@ impl TypedKey {
 pub enum Action {
     /// Задержать нажатую клавишу, стереть `backspaces` символов, включить `set_layout`, нажать
     /// заново `keys` (клавиши слова) и затем `after` (задержанную клавишу: пробел, Tab, Enter
-    /// или знак препинания — в новой раскладке она даёт нужный знак).
+    /// или знак препинания — в новой раскладке она даёт нужный знак; при исправлении по началу
+    /// слова — очередную букву слова, ADR-038).
     Correct {
         backspaces: usize,
         set_layout: LayoutId,
@@ -92,8 +97,8 @@ pub enum Action {
         /// Что `keys` дадут в новой раскладке. Для диагностики в памяти и запасного пути
         /// (подача символами), на диск не пишется.
         text: String,
-        /// Что даст `after` в новой раскладке, если это знак препинания; для пробела, Tab и
-        /// Enter — `None`.
+        /// Что даст `after` в новой раскладке, если это знак препинания или буква; для пробела,
+        /// Tab и Enter — `None`.
         after_text: Option<String>,
     },
     /// Поглотить нажатый Backspace; стереть `backspaces` символов (исправленное слово и
@@ -117,13 +122,14 @@ pub struct Armed {
     pub undo: bool,
     /// Пробел, Tab и Enter исправят слово.
     pub separators: bool,
-    /// Клавиши знаков, которые исправят слово (с учётом Shift и Caps Lock).
-    pub signs: Vec<TypedKey>,
+    /// Клавиши знаков, которые исправят слово, и клавиши букв, на которых слово будет исправлено
+    /// по началу (ADR-038), — с учётом Shift и Caps Lock.
+    pub keys: Vec<TypedKey>,
 }
 
 impl Armed {
     pub fn is_empty(&self) -> bool {
-        !self.undo && !self.separators && self.signs.is_empty()
+        !self.undo && !self.separators && self.keys.is_empty()
     }
 
     /// Ответит ли ядро действием на такое нажатие.
@@ -134,7 +140,7 @@ impl Armed {
         match pos.scan {
             scan::BACKSPACE => self.undo,
             scan::SPACE | scan::TAB | scan::ENTER => self.separators,
-            _ => self.signs.contains(&TypedKey {
+            _ => self.keys.contains(&TypedKey {
                 pos,
                 shift: mods.shift,
                 caps: mods.caps,
@@ -160,6 +166,25 @@ struct UndoLog {
     noted: Option<WindowKey>,
 }
 
+/// Слово, начало которого уже исправлено, не дожидаясь разделителя (ADR-038).
+#[derive(Debug, Clone)]
+struct Early {
+    /// Раскладка, в которой человек набирал слово.
+    from: LayoutId,
+    /// Короткие слова, оставленные как есть прямо перед ним (см. `Controller::pending`), и
+    /// сколько последних из них исправлено вместе с началом.
+    pending: Vec<Vec<TypedKey>>,
+    taken: usize,
+    app: String,
+}
+
+impl Early {
+    /// Последние `n` коротких слов перед словом.
+    fn words(&self, n: usize) -> &[Vec<TypedKey>] {
+        &self.pending[self.pending.len() - n.min(self.pending.len())..]
+    }
+}
+
 /// Окно: приложение и номер окна.
 type WindowKey = (String, u64);
 
@@ -173,6 +198,16 @@ const STEADY_WORDS: usize = 3;
 const PENDING_WORDS: usize = 3;
 /// Короткое слово для этого — не больше стольких клавиш (буквы и знак после них).
 const PENDING_KEYS: usize = 4;
+/// Начало слова длиннее стольких клавиш по началу уже не проверяется (ADR-038): если раскладка
+/// не стала ясной к этому месту, решит разделитель.
+const EARLY_MAX_KEYS: usize = 8;
+
+/// Набранное начало слова без следующей клавиши: для решения по началу слова (ADR-038).
+struct EarlyCtx {
+    cur: Candidate,
+    cands: Vec<Candidate>,
+    app: String,
+}
 
 pub struct Controller<C: LayoutCatalog> {
     catalog: C,
@@ -196,10 +231,19 @@ pub struct Controller<C: LayoutCatalog> {
     pending: Vec<Vec<TypedKey>>,
     /// Предыдущее слово — число, и после него только пробел («200 гр», «5 шт»).
     after_number: bool,
+    /// Начало текущего слова уже исправлено (ADR-038).
+    early: Option<Early>,
+    /// Раннее исправление этого слова человек отменил: до конца слова исправлений нет.
+    word_off: bool,
+    /// Раннее исправление этого слова не состоялось (клавишу не успели задержать, раскладка
+    /// не сменилась): второй попытки посреди слова нет, решение — на разделителе.
+    early_off: bool,
     generation: Generation,
     undo: Option<UndoLog>,
     /// Исполнитель выполняет перенабор с этого момента; до `RetypeDone` новых действий нет.
     retype: Option<Millis>,
+    /// Раскладка до выданного действия: к ней ядро возвращается, если перенабора не было.
+    retype_from: Option<LayoutId>,
     remembered: HashSet<(String, String)>,
     diag: DiagLog,
 }
@@ -218,9 +262,13 @@ impl<C: LayoutCatalog> Controller<C> {
             manual_word: false,
             pending: Vec::new(),
             after_number: false,
+            early: None,
+            word_off: false,
+            early_off: false,
             generation: Generation::default(),
             undo: None,
             retype: None,
+            retype_from: None,
             remembered: HashSet::new(),
             diag: DiagLog::new(256),
         }
@@ -268,6 +316,13 @@ impl<C: LayoutCatalog> Controller<C> {
 
     fn set_layout(&mut self, layout: LayoutId) {
         self.layout = Some(layout);
+    }
+
+    /// Действие выдано исполнителю: раскладка считается сменённой на `to`; прежняя помнится
+    /// до `RetypeDone` на случай, если перенабора не будет.
+    fn begin_retype(&mut self, to: LayoutId, at: Millis) {
+        self.retype_from = self.layout.replace(to);
+        self.retype = Some(at);
     }
 
     fn window_key(field: Option<&FieldInfo>) -> WindowKey {
@@ -357,6 +412,9 @@ impl<C: LayoutCatalog> Controller<C> {
     fn reset_word(&mut self) {
         self.buf.clear();
         self.poisoned = false;
+        self.early = None;
+        self.word_off = false;
+        self.early_off = false;
     }
 
     /// Любое действие человека: новое поколение, отмена гаснет.
@@ -379,12 +437,25 @@ impl<C: LayoutCatalog> Controller<C> {
         match ev {
             InputEvent::RetypeDone { completed, .. } => {
                 self.retype = None;
+                let from = self.retype_from.take();
                 if !completed {
-                    // В поле неизвестно что: отменять нечего, язык слова в память окна не идёт.
+                    // Перенабора не было или раскладка не сменилась: в программе прежняя.
+                    if let Some(from) = from {
+                        self.set_layout(from);
+                    }
+                    // Отменять нечего, язык слова в память окна не идёт.
                     if let Some(key) = self.undo.take().and_then(|u| u.noted) {
                         self.forget_last_language(&key);
                     }
-                    self.reset_word();
+                    match self.early.take() {
+                        // Не состоялось исправление по началу слова: слово ещё набирается, в
+                        // поле его буквы как набраны. Решение будет на разделителе.
+                        Some(early) => {
+                            self.pending = early.pending;
+                            self.early_off = true;
+                        }
+                        None => self.reset_word(),
+                    }
                 }
                 None
             }
@@ -491,7 +562,7 @@ impl<C: LayoutCatalog> Controller<C> {
                 self.generation = self.generation.next();
                 self.buf.pop();
                 if self.buf.is_empty() {
-                    self.poisoned = false;
+                    self.reset_word();
                 }
                 None
             }
@@ -502,6 +573,7 @@ impl<C: LayoutCatalog> Controller<C> {
                     caps: mods.caps,
                 };
                 let had_word = !self.buf.is_empty();
+                let was_early = self.early.is_some();
                 let out = self.try_correct(key, true, at, field);
                 self.reset_word();
                 if had_word {
@@ -509,7 +581,13 @@ impl<C: LayoutCatalog> Controller<C> {
                     self.manual_word = false;
                 }
                 if out.is_none() {
-                    self.human_action();
+                    if was_early && self.undo.is_some() {
+                        // Слово исправлено по началу и на разделителе осталось как есть: отмена
+                        // всего слова доступна, как после исправления на разделителе.
+                        self.generation = self.generation.next();
+                    } else {
+                        self.human_action();
+                    }
                 }
                 out
             }
@@ -519,6 +597,11 @@ impl<C: LayoutCatalog> Controller<C> {
                     shift: mods.shift,
                     caps: mods.caps,
                 };
+                if let Some(action) = self.try_early(key, at, field) {
+                    // Слово продолжается: в поле стоят те же клавиши в новой раскладке.
+                    self.buf.push(key);
+                    return Some(action);
+                }
                 let typed = self
                     .layout
                     .as_ref()
@@ -557,13 +640,12 @@ impl<C: LayoutCatalog> Controller<C> {
             self.forget_last_language(key);
         }
         self.generation = self.generation.next();
-        self.set_layout(u.from.clone());
         self.manual_lock = false;
         self.manual_word = false;
         self.forget_pending();
         self.reset_word();
         self.log(at, Reason::Undone, 0);
-        self.retype = Some(at);
+        self.begin_retype(u.from.clone(), at);
         Some(Action::Undo {
             backspaces: u.backspaces,
             set_layout: u.from,
@@ -578,6 +660,9 @@ impl<C: LayoutCatalog> Controller<C> {
         if self.retype_active(at) {
             return None;
         }
+        if self.early.is_some() && !self.buf.is_empty() {
+            return self.undo_early(at);
+        }
         if self
             .undo
             .as_ref()
@@ -586,6 +671,250 @@ impl<C: LayoutCatalog> Controller<C> {
             self.undo = None;
         }
         self.take_undo(at)
+    }
+
+    /// Отмена раннего исправления, пока слово ещё набирается (ADR-038): в поле возвращаются
+    /// исходные буквы и раскладка, слово продолжается, и до его конца исправлений нет.
+    fn undo_early(&mut self, at: Millis) -> Option<Action> {
+        let early = self.early.take()?;
+        let now = self.layout.clone()?;
+        let (shown, typed) = (self.render(&now)?, self.render(&early.from)?);
+        self.remembered
+            .insert((early.app.clone(), core_of(&typed).to_lowercase()));
+        self.word_off = true;
+        self.undo = None;
+        self.generation = self.generation.next();
+        self.manual_lock = false;
+        self.forget_pending();
+        self.log(at, Reason::Undone, 0);
+        self.begin_retype(early.from.clone(), at);
+        let words = early.words(early.taken);
+        Some(Action::Undo {
+            backspaces: self.words_text(words, &now).chars().count() + shown.chars().count(),
+            keys: words.iter().flatten().chain(&self.buf).copied().collect(),
+            text: format!("{}{typed}", self.words_text(words, &early.from)),
+            set_layout: early.from,
+        })
+    }
+
+    /// Может ли следующая клавиша запустить исправление по началу слова: проверка без словарей.
+    fn early_possible(&self) -> bool {
+        let keys = self.buf.len() + 1;
+        self.config.fix_early
+            && self.early.is_none()
+            && !self.word_off
+            && !self.early_off
+            && !self.after_number
+            && self.retype.is_none()
+            && keys >= self.classifier.thresholds.early_min_keys
+            && keys <= EARLY_MAX_KEYS
+    }
+
+    /// Клавиша в текущей раскладке даёт одну строчную букву.
+    fn small_letter_here(&self, key: TypedKey) -> bool {
+        let text = self
+            .layout
+            .as_ref()
+            .and_then(|l| self.catalog.translate(l, key.pos, key.mods()));
+        let mut cs = text.iter().flat_map(|t| t.chars());
+        matches!((cs.next(), cs.next()), (Some(c), None) if c.is_alphabetic() && !c.is_uppercase())
+    }
+
+    /// Всё, что нужно для решения по началу слова и не зависит от следующей клавиши: набранное
+    /// в текущей раскладке и в остальных (по предпочтению) и приложение. `None` — исправление
+    /// по началу слова сейчас невозможно.
+    fn early_ctx(&self, field: Option<&FieldInfo>) -> Option<EarlyCtx> {
+        if !self.early_possible() {
+            return None;
+        }
+        let (layout, app, strict) = self.admit(field).ok()?;
+        if strict {
+            return None;
+        }
+        let cur = Candidate {
+            lang: self.catalog.language(&layout),
+            text: self.render(&layout)?,
+            layout: layout.clone(),
+        };
+        let cands = self.candidates(&layout, field, |l| self.render(l));
+        Some(EarlyCtx { cur, cands, app })
+    }
+
+    /// Что даст исправление по началу слова, если следующей нажать клавишу `key` (ADR-038):
+    /// раскладка, в которую исправить. Состояние не меняется.
+    fn early_target(&self, ctx: &EarlyCtx, key: TypedKey) -> Option<Candidate> {
+        let with_key = |c: &Candidate| -> Option<Candidate> {
+            let mut c = c.clone();
+            c.text
+                .push_str(&self.catalog.translate(&c.layout, key.pos, key.mods())?);
+            Some(c)
+        };
+        let cur = with_key(&ctx.cur)?;
+        let cands: Vec<Candidate> = ctx.cands.iter().filter_map(with_key).collect();
+        let i = self.classifier.early(&cur, &cands)?;
+        // Слово, исправление которого человек отменял в этой программе, не трогаем: ни само,
+        // ни слово с таким началом.
+        let start = cur.text.to_lowercase();
+        let remembered = self.remembered.iter().any(|(a, w)| {
+            *a == ctx.app
+                && (w.starts_with(&start) || (w.chars().count() >= 3 && start.starts_with(w)))
+        });
+        (!remembered).then(|| cands[i].clone())
+    }
+
+    /// Исправить начало слова перед клавишей `key`, не дожидаясь разделителя (ADR-038).
+    fn try_early(
+        &mut self,
+        key: TypedKey,
+        at: Millis,
+        field: Option<&FieldInfo>,
+    ) -> Option<Action> {
+        let ctx = self.early_ctx(field)?;
+        let target = self.early_target(&ctx, key)?;
+        let app = ctx.app;
+        let from = self.layout.clone()?;
+        let (old, new) = (self.render(&from)?, self.render(&target.layout)?);
+        let after_text = self.catalog.translate(&target.layout, key.pos, key.mods());
+        let pending = std::mem::take(&mut self.pending);
+        let taken = self.pending_count(&pending, &from, &target.layout, field, &app);
+        let early = Early {
+            from,
+            pending,
+            taken,
+            app,
+        };
+        let words = early.words(taken);
+        for word in words {
+            self.log(at, Reason::CorrectedWithNext, word.len() - 1);
+        }
+        self.log(at, Reason::CorrectedEarly, self.buf.len() + 1);
+        let action = Action::Correct {
+            backspaces: self.words_text(words, &early.from).chars().count() + old.chars().count(),
+            set_layout: target.layout.clone(),
+            keys: words.iter().flatten().chain(&self.buf).copied().collect(),
+            after: key,
+            text: format!("{}{new}", self.words_text(words, &target.layout)),
+            after_text,
+        };
+        self.early = Some(early);
+        self.undo = None;
+        self.generation = self.generation.next();
+        self.begin_retype(target.layout, at);
+        Some(action)
+    }
+
+    /// Разделитель после слова, начало которого уже исправлено (ADR-038). Слово проверяется
+    /// заново по исходным клавишам, как если бы раннего исправления не было: во что его
+    /// исправили бы на разделителе, причина и приложение — или `None`, если не исправили бы.
+    fn early_recheck(&self, field: Option<&FieldInfo>) -> Option<(Candidate, Reason, String)> {
+        let early = self.early.as_ref()?;
+        let (_, target, reason, app) = self.evaluate_from(early.from.clone(), field).ok()?;
+        Some((target, reason, app))
+    }
+
+    /// Надо ли на разделителе исправить слово ещё раз: проверка по исходным клавишам выбрала
+    /// не ту раскладку, что включена сейчас (другая раскладка той же письменности).
+    fn early_again(&self, field: Option<&FieldInfo>) -> bool {
+        self.early_recheck(field)
+            .is_some_and(|(target, ..)| Some(&target.layout) != self.layout.as_ref())
+    }
+
+    /// Закончить на разделителе `key` слово, начало которого уже исправлено.
+    fn finish_early(
+        &mut self,
+        key: TypedKey,
+        at: Millis,
+        field: Option<&FieldInfo>,
+    ) -> Option<Action> {
+        let whole = self.early_recheck(field);
+        let early = self.early.take()?;
+        let now = self.layout.clone()?;
+        let (shown, typed) = (self.render(&now)?, self.render(&early.from)?);
+        let window = Self::window_key(field);
+        let sep = match key.pos.scan {
+            scan::SPACE => " ",
+            scan::TAB => "\t",
+            _ => "",
+        };
+        let keys = self.buf.len();
+        let (words, new_text, noted, action) = match whole {
+            Some((target, reason, app)) if target.layout != now => {
+                // Короткие слова перед словом идут за ним: и те, что исправлены вместе с началом,
+                // и те, что подходят только раскладке, выбранной теперь.
+                let n = early.taken.max(self.pending_count(
+                    &early.pending,
+                    &early.from,
+                    &target.layout,
+                    field,
+                    &app,
+                ));
+                let words = early.words(n);
+                for word in &words[..n - early.taken] {
+                    self.log(at, Reason::CorrectedWithNext, word.len() - 1);
+                }
+                self.log(at, reason, keys);
+                let noted = self.note_fixed(&target, reason, &window);
+                let new_text = format!("{}{}", self.words_text(words, &target.layout), target.text);
+                self.generation = self.generation.next();
+                self.begin_retype(target.layout.clone(), at);
+                let action = Action::Correct {
+                    backspaces: self.words_text(words, &now).chars().count()
+                        + shown.chars().count(),
+                    set_layout: target.layout,
+                    keys: words.iter().flatten().chain(&self.buf).copied().collect(),
+                    after: key,
+                    text: new_text.clone(),
+                    after_text: None,
+                };
+                (words, new_text, noted, Some(action))
+            }
+            whole => {
+                // Язык окна подкрепляет только слово, которое и целиком исправили бы в эту же
+                // раскладку, и по тем же правилам, что на разделителе (общее слово двух языков
+                // не подкрепляет).
+                let noted =
+                    whole.and_then(|(target, reason, _)| self.note_fixed(&target, reason, &window));
+                let words = early.words(early.taken);
+                let new_text = format!("{}{shown}", self.words_text(words, &now));
+                (words, new_text, noted, None)
+            }
+        };
+        // Отмена возвращает то, что человек набрал сам; доступна, если после слова стоит
+        // печатный символ (не Enter).
+        self.undo = (!sep.is_empty()).then(|| UndoLog {
+            backspaces: new_text.chars().count() + sep.len(),
+            keys: words
+                .iter()
+                .flatten()
+                .chain(&self.buf)
+                .copied()
+                .chain([key])
+                .collect(),
+            text: format!("{}{typed}{sep}", self.words_text(words, &early.from)),
+            from: early.from.clone(),
+            word: core_of(&typed).to_lowercase(),
+            app: early.app.clone(),
+            at,
+            noted,
+        });
+        action
+    }
+
+    /// Записать язык исправленного слова в память окна. Язык окна определяют только
+    /// однозначные слова: исправление, выбранное по самому предпочтению, его не подкрепляет.
+    fn note_fixed(
+        &mut self,
+        target: &Candidate,
+        reason: Reason,
+        window: &WindowKey,
+    ) -> Option<WindowKey> {
+        match (&target.lang, reason) {
+            (Some(lang), Reason::CorrectedByDictionary | Reason::CorrectedByNgram) => {
+                self.note_language(window, lang.clone());
+                Some(window.clone())
+            }
+            _ => None,
+        }
     }
 
     fn retype_active(&self, at: Millis) -> bool {
@@ -652,6 +981,48 @@ impl<C: LayoutCatalog> Controller<C> {
         if self.buf.is_empty() {
             return out;
         }
+        if self.early.is_some() {
+            // Начало слова уже исправлено: на разделителе возможна только смена на другую
+            // раскладку той же письменности, знаки решения не запускают.
+            out.separators = self.early_again(field);
+            return out;
+        }
+        if let Some(ctx) = self.early_ctx(field) {
+            for scan in crate::layouts::printable_scans() {
+                // До словарей доходят только клавиши, дающие сейчас строчную букву: другие
+                // раннего исправления не запускают (ADR-038). Строчную букву клавиша даёт без
+                // Shift и Caps Lock или с обоими сразу; ответ для обоих случаев один.
+                let key = |on: bool| TypedKey {
+                    pos: KeyPos {
+                        scan,
+                        extended: false,
+                    },
+                    shift: on,
+                    caps: on,
+                };
+                let same = |a: TypedKey, b: TypedKey| {
+                    self.config.layouts.iter().all(|l| {
+                        self.catalog.translate(l, a.pos, a.mods())
+                            == self.catalog.translate(l, b.pos, b.mods())
+                    })
+                };
+                let (plain, both) = (key(false), key(true));
+                let fires =
+                    self.small_letter_here(plain) && self.early_target(&ctx, plain).is_some();
+                if fires {
+                    out.keys.push(plain);
+                }
+                if self.small_letter_here(both)
+                    && if same(plain, both) {
+                        fires
+                    } else {
+                        self.early_target(&ctx, both).is_some()
+                    }
+                {
+                    out.keys.push(both);
+                }
+            }
+        }
         let (Ok((_, target, _, _)), Some(from)) = (self.evaluate(field), self.layout.as_ref())
         else {
             return out;
@@ -673,7 +1044,7 @@ impl<C: LayoutCatalog> Controller<C> {
                 };
                 if self.sign_ends_word(key) && self.sign_texts(from, &target.layout, key).is_some()
                 {
-                    out.signs.push(key);
+                    out.keys.push(key);
                 }
             }
         }
@@ -703,13 +1074,24 @@ impl<C: LayoutCatalog> Controller<C> {
             }
             return None;
         }
+        if self.early.is_some() {
+            // Знак после слова, начало которого уже исправлено, ничего не решает: слово
+            // проверяется заново на разделителе.
+            return is_separator
+                .then(|| self.finish_early(key, at, field))
+                .flatten();
+        }
         let window = Self::window_key(field);
         let (cur_text, target, reason, app) = match self.evaluate(field) {
             Ok(x) => x,
             Err(r) => {
                 if is_separator {
                     self.log(at, r, keys);
-                    self.note_kept_word(field, &window);
+                    if self.word_off {
+                        self.remember_word(field);
+                    } else {
+                        self.note_kept_word(field, &window);
+                    }
                     self.keep_pending(key, r);
                 }
                 return None;
@@ -741,15 +1123,7 @@ impl<C: LayoutCatalog> Controller<C> {
             }
         }
         self.log(at, reason, keys);
-        // Язык окна определяют только однозначные слова: исправление, выбранное по самому
-        // предпочтению, его не подкрепляет.
-        let noted = match (&target.lang, reason) {
-            (Some(lang), Reason::CorrectedByDictionary | Reason::CorrectedByNgram) => {
-                self.note_language(&window, lang.clone());
-                Some(window)
-            }
-            _ => None,
-        };
+        let noted = self.note_fixed(&target, reason, &window);
         // Отмена доступна, только если после слова стоит печатный символ (не Enter).
         let word_keys: Vec<TypedKey> = pre_keys.iter().chain(&self.buf).copied().collect();
         let new_text = format!("{pre_new}{}", target.text);
@@ -764,8 +1138,7 @@ impl<C: LayoutCatalog> Controller<C> {
             noted,
         });
         self.generation = self.generation.next();
-        self.set_layout(target.layout.clone());
-        self.retype = Some(at);
+        self.begin_retype(target.layout.clone(), at);
         Some(Action::Correct {
             backspaces: pre_old.chars().count() + cur_text.chars().count(),
             set_layout: target.layout,
@@ -809,8 +1182,7 @@ impl<C: LayoutCatalog> Controller<C> {
 
     /// Забрать короткие слова перед текущим, которые в раскладке `to` дают настоящие слова, а в
     /// `from` словами не были. Возвращает их клавиши (с пробелами), текст, который сейчас стоит
-    /// в поле, и текст, который получится. Цепочка идёт от текущего слова назад до первого
-    /// слова, которое исправлять нельзя.
+    /// в поле, и текст, который получится.
     fn take_pending(
         &mut self,
         from: &LayoutId,
@@ -819,6 +1191,25 @@ impl<C: LayoutCatalog> Controller<C> {
         app: &str,
     ) -> (Vec<TypedKey>, String, String) {
         let pending = std::mem::take(&mut self.pending);
+        let n = self.pending_count(&pending, from, to, field, app);
+        let words = &pending[pending.len() - n..];
+        (
+            words.iter().flatten().copied().collect(),
+            self.words_text(words, from),
+            self.words_text(words, to),
+        )
+    }
+
+    /// Сколько последних слов из `pending` исправляется вместе со словом, исправленным из `from`
+    /// в `to`. Цепочка идёт от текущего слова назад до первого слова, которое исправлять нельзя.
+    fn pending_count(
+        &self,
+        pending: &[Vec<TypedKey>],
+        from: &LayoutId,
+        to: &LayoutId,
+        field: Option<&FieldInfo>,
+        app: &str,
+    ) -> usize {
         let strict = self.manual_word
             || self
                 .config
@@ -826,7 +1217,7 @@ impl<C: LayoutCatalog> Controller<C> {
                 .iter()
                 .any(|x| x.to_lowercase() == app);
         if strict || field.is_none() {
-            return Default::default();
+            return 0;
         }
         let render = |layout: &LayoutId, keys: &[TypedKey]| -> Option<String> {
             let mut s = String::new();
@@ -836,44 +1227,44 @@ impl<C: LayoutCatalog> Controller<C> {
             Some(s)
         };
         let mut take = 0;
-        let mut texts: Vec<(String, String)> = Vec::new();
         for word in pending.iter().rev() {
             let letters = &word[..word.len() - 1];
             let (Some(old), Some(new)) = (render(from, letters), render(to, letters)) else {
                 break;
             };
+            let remembered = self
+                .remembered
+                .contains(&(app.to_string(), core_of(&old).to_lowercase()));
             let cur = Candidate {
                 layout: from.clone(),
                 lang: self.catalog.language(from),
-                text: old.clone(),
+                text: old,
             };
             let target = Candidate {
                 layout: to.clone(),
                 lang: self.catalog.language(to),
-                text: new.clone(),
+                text: new,
             };
-            let remembered = self
-                .remembered
-                .contains(&(app.to_string(), core_of(&old).to_lowercase()));
             if remembered || !self.classifier.retro_ok(&cur, &target) {
                 break;
             }
-            texts.push((old, new));
             take += 1;
         }
-        let keys: Vec<TypedKey> = pending[pending.len() - take..]
-            .iter()
-            .flatten()
-            .copied()
-            .collect();
-        let (mut old, mut new) = (String::new(), String::new());
-        for (o, n) in texts.iter().rev() {
-            old.push_str(o);
-            old.push(' ');
-            new.push_str(n);
-            new.push(' ');
+        take
+    }
+
+    /// Текст коротких слов (каждое с пробелом после него) в раскладке `layout`.
+    fn words_text(&self, words: &[Vec<TypedKey>], layout: &LayoutId) -> String {
+        let mut s = String::new();
+        for word in words {
+            for k in &word[..word.len() - 1] {
+                if let Some(t) = self.catalog.translate(layout, k.pos, k.mods()) {
+                    s.push_str(&t);
+                }
+            }
+            s.push(' ');
         }
-        (keys, old, new)
+        s
     }
 
     /// Слово оставлено как есть: если оно — слово языка текущей раскладки, это тоже свидетельство
@@ -894,12 +1285,28 @@ impl<C: LayoutCatalog> Controller<C> {
         }
     }
 
+    /// Слово, раннее исправление которого человек отменил, закончено: запомнить его целиком
+    /// как «не трогать» в этой программе.
+    fn remember_word(&mut self, field: Option<&FieldInfo>) {
+        let app = field.map_or(String::new(), |f| f.app.to_lowercase());
+        if let Some(text) = self.layout.clone().and_then(|l| self.render(&l)) {
+            self.remembered.insert((app, core_of(&text).to_lowercase()));
+        }
+    }
+
     /// Решение по накопленному слову: `Ok((что набрано, во что исправить, причина, приложение))`
     /// или причина пропуска.
     fn evaluate(
         &self,
         field: Option<&FieldInfo>,
     ) -> Result<(String, Candidate, Reason, String), Reason> {
+        let (layout, _, _) = self.admit(field)?;
+        self.evaluate_from(layout, field)
+    }
+
+    /// Можно ли сейчас исправлять в этом поле: `Ok((текущая раскладка, приложение, строгий ли
+    /// порог))` или причина пропуска.
+    fn admit(&self, field: Option<&FieldInfo>) -> Result<(LayoutId, String, bool), Reason> {
         if !self.config.enabled {
             return Err(Reason::Disabled);
         }
@@ -945,32 +1352,54 @@ impl<C: LayoutCatalog> Controller<C> {
         if self.manual_word && !self.config.fix_obvious_when_locked {
             return Err(Reason::ManualLayout);
         }
+        if self.word_off {
+            return Err(Reason::RememberedByUser);
+        }
         let strict_app = self
             .config
             .strict_apps
             .iter()
             .any(|x| x.to_lowercase() == app);
-        let strict = strict_app || self.manual_word;
+        Ok((layout, app, strict_app || self.manual_word))
+    }
 
-        let cur_text = self.render(&layout).ok_or(Reason::DeadKey)?;
+    /// Те же клавиши в остальных включённых раскладках, по порядку предпочтения окна.
+    fn candidates(
+        &self,
+        layout: &LayoutId,
+        field: Option<&FieldInfo>,
+        render: impl Fn(&LayoutId) -> Option<String>,
+    ) -> Vec<Candidate> {
         let mut others: Vec<&LayoutId> = self
             .config
             .layouts
             .iter()
-            .filter(|l| **l != layout)
+            .filter(|l| *l != layout)
             .collect();
         let key = Self::window_key(field);
         others.sort_by_key(|l| self.preference(l, &key));
-        let cands: Vec<Candidate> = others
+        others
             .into_iter()
             .filter_map(|l| {
                 Some(Candidate {
                     layout: l.clone(),
                     lang: self.catalog.language(l),
-                    text: self.render(l)?,
+                    text: render(l)?,
                 })
             })
-            .collect();
+            .collect()
+    }
+
+    /// Решение по накопленному слову так, как если бы в поле оно стояло в раскладке `layout`.
+    fn evaluate_from(
+        &self,
+        layout: LayoutId,
+        field: Option<&FieldInfo>,
+    ) -> Result<(String, Candidate, Reason, String), Reason> {
+        let (_, app, strict) = self.admit(field)?;
+        let cur_text = self.render(&layout).ok_or(Reason::DeadKey)?;
+        let key = Self::window_key(field);
+        let cands = self.candidates(&layout, field, |l| self.render(l));
         let cur = Candidate {
             lang: self.catalog.language(&layout),
             layout,

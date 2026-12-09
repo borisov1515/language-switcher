@@ -88,6 +88,8 @@
       h("h2", null, "Работа"),
       toggle("flag:fix_typing", "Исправлять слова, набранные не в той раскладке", null, state.fix_typing, set("fix_typing")),
       toggle("flag:chat_language", "Включать язык чата до первой буквы", null, state.chat_language, set("chat_language")),
+      toggle("flag:fix_early", "Исправлять слово, не дожидаясь пробела", "Когда по первым буквам уже ясно, что раскладка не та. Иначе слово исправляется после пробела",
+        state.fix_early, set("fix_early")),
       toggle("flag:undo_with_backspace", "Backspace сразу после исправления отменяет его", null, state.undo_with_backspace, set("undo_with_backspace")),
       toggle("flag:fix_obvious", "Исправлять очевидное, даже если раскладку выбрали вручную", "По умолчанию выбор человека сильнее автоматики",
         state.fix_obvious_when_locked, set("fix_obvious_when_locked")),

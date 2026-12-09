@@ -9,7 +9,7 @@
       { key: "00000422", lang: "uk", name: "Украинская", label: "UA", enabled: true, has_dictionary: true, priority: 3, is_new: false },
       { key: "00000407", lang: "de", name: "Немецкая", label: "DE", enabled: false, has_dictionary: false, priority: null, is_new: true },
     ],
-    fix_typing: true, chat_language: true, undo_with_backspace: true, fix_obvious_when_locked: false,
+    fix_typing: true, chat_language: true, undo_with_backspace: true, fix_early: true, fix_obvious_when_locked: false,
     paused: false, hide_badge: false,
     hotkeys: [
       { action: "toggle_pause", title: "Пауза автоматики", value: "Ctrl+Alt+Shift+P", default: "Ctrl+Alt+Shift+P", wired: true, problem: null },
