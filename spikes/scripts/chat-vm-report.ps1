@@ -215,8 +215,11 @@ if ($load.Count) {
 }
 
 # --- сбои и недействительные попытки
-$fails = @($tested | ? { $_.valid -and -not $_.ok })
-$rep += "## Сбои ($($fails.Count))"; $rep += ''
+# Справочные серии chats (пауза не -PauseMs) в таблицу не идут: их десятки одинаковых строк, и они вытесняли остальные
+# сбои за предел в 60 строк. Они считаются отдельной строкой под таблицей.
+$infoFails = @($chats | ? { $_.valid -and -not $_.ok -and -not $_.cold -and [int]$_.pause_ms -ne $PauseMs })
+$fails = @($tested | ? { $_.valid -and -not $_.ok -and -not ($_.part -eq 'chats' -and -not $_.cold -and [int]$_.pause_ms -ne $PauseMs) })
+$rep += "## Сбои ($($fails.Count); справочные серии chats отдельно: $($infoFails.Count))"; $rep += ''
 if ($fails.Count) {
   $rep += '| Часть | Попытка | Программа | Начало | Ждали | Стало (fg) | Знак или текст | Журнал (причина/источник/язык/wait_ms/kind/trace/err) |'; $rep += '|---|---|---|---|---|---|---|---|'
   foreach ($x in ($fails | Select-Object -First 60)) {
@@ -226,6 +229,11 @@ if ($fails.Count) {
   if ($fails.Count -gt 60) { $rep += ''; $rep += "Показаны первые 60 из $($fails.Count); остальные — в файлах записей." }
 } else { $rep += 'Сбоев нет.' }
 $rep += ''
+foreach ($g in ($infoFails | Group-Object { "$($_.app), пауза $([int]$_.pause_ms) мс" })) {
+  $noLine = @($g.Group | ? { -not @($_.context | ? { $_ }).Count }).Count
+  $rep += "- chats, справочно — $($g.Name): первая буква в прежней раскладке в $($g.Count) попытках; без единой записи ev=context за попытку — $noLine; причины в остальных: $(Whys $g.Group)."
+}
+if ($infoFails.Count) { $rep += '' }
 $inv = @($tested | ? { -not $_.valid -and -not $_.skipped })
 if ($inv.Count) {
   $rep += "## Недействительные попытки ($($inv.Count))"; $rep += ''
