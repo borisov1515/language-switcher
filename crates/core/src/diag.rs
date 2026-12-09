@@ -15,6 +15,8 @@ pub enum Reason {
     CorrectedByNgram,
     /// Короткое слово исправлено вместе со следующим за ним (ADR-034).
     CorrectedWithNext,
+    /// Начало слова исправлено, не дожидаясь разделителя (ADR-038).
+    CorrectedEarly,
     // Пропущено: поле и состояние
     Disabled,
     Paused,
@@ -57,6 +59,7 @@ impl Reason {
                 | Reason::CorrectedByPreference
                 | Reason::CorrectedByNgram
                 | Reason::CorrectedWithNext
+                | Reason::CorrectedEarly
         )
     }
 }

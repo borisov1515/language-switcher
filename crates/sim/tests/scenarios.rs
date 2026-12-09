@@ -11,6 +11,15 @@ fn sim(start: &str) -> Sim {
     Sim::new(Arc::new(ls_langdata::builtin_classifier()), start)
 }
 
+/// Симулятор без исправления по началу слова (ADR-038): для сценариев, которые проверяют
+/// механику исправления на разделителе. Так по-прежнему исправляются короткие слова и слова,
+/// раскладка которых по началу не ясна. Раннее исправление проверяется в `tests/early.rs`.
+fn sim_late(start: &str) -> Sim {
+    let mut s = sim(start);
+    s.ctl.config.fix_early = false;
+    s
+}
+
 #[test]
 fn fr01_ru_word_typed_in_en() {
     let mut s = sim("en");
@@ -231,7 +240,7 @@ fn late_news_of_another_field_keeps_the_word_and_ends_the_manual_choice() {
 
 #[test]
 fn mouse_click_mid_word_cancels_correction() {
-    let mut s = sim("en");
+    let mut s = sim_late("en");
     s.type_as("прив", "ru");
     s.click();
     s.type_as("ет ", "ru");
@@ -392,7 +401,7 @@ fn leak(s: &mut Sim, text: &str, meant: &str) -> Vec<Action> {
 
 #[test]
 fn retype_action_carries_original_keys_and_target_layout() {
-    let mut s = sim("en");
+    let mut s = sim_late("en");
     s.type_as("привет ", "ru");
     let Some(Action::Correct {
         backspaces,
@@ -412,7 +421,7 @@ fn retype_action_carries_original_keys_and_target_layout() {
     assert_eq!(text, "привет");
     assert_eq!(*after_text, None);
     // Знак препинания: та же клавиша, в новой раскладке она даёт запятую.
-    let mut s = sim("en");
+    let mut s = sim_late("en");
     s.type_as("привет,", "ru");
     let Some(Action::Correct { after_text, .. }) = s.actions.last() else {
         panic!("нет исправления");
@@ -442,7 +451,7 @@ fn retype_undo_carries_original_keys_and_layout() {
 
 #[test]
 fn retype_no_second_action_before_retype_done() {
-    let mut s = sim("en");
+    let mut s = sim_late("en");
     s.hold_retype = true;
     s.type_as("привет ", "ru");
     assert_eq!(s.actions.len(), 1);
@@ -458,7 +467,7 @@ fn retype_no_second_action_before_retype_done() {
 
 #[test]
 fn retype_no_undo_before_retype_done() {
-    let mut s = sim("en");
+    let mut s = sim_late("en");
     s.hold_retype = true;
     s.type_as("привет ", "ru");
     s.now += 60;
@@ -479,7 +488,7 @@ fn retype_no_undo_before_retype_done() {
 
 #[test]
 fn retype_context_answer_waits_for_retype_done() {
-    let mut s = sim("en");
+    let mut s = sim_late("en");
     s.hold_retype = true;
     s.type_as("привет ", "ru");
     let g = s.ctl.generation();
@@ -490,7 +499,7 @@ fn retype_context_answer_waits_for_retype_done() {
 
 #[test]
 fn retype_guard_expires_if_done_never_comes() {
-    let mut s = sim("en");
+    let mut s = sim_late("en");
     s.hold_retype = true;
     s.type_as("привет ", "ru");
     s.now += s.ctl.config.retype_timeout_ms + 1;
@@ -499,7 +508,7 @@ fn retype_guard_expires_if_done_never_comes() {
 
 #[test]
 fn retype_failed_drops_undo() {
-    let mut s = sim("en");
+    let mut s = sim_late("en");
     s.hold_retype = true;
     s.type_as("привет ", "ru");
     assert_eq!(s.ctl.window_languages(s.field.as_ref()), ["ru"]);
