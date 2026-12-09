@@ -772,3 +772,31 @@ fn shift_for_a_capital_letter_is_not_a_layout_hotkey() {
     r.chord(0x4B, 0, true);
     assert!(!r.e.controller().manual_lock());
 }
+
+#[test]
+fn clicks_inside_a_document_read_from_the_screen_do_not_recognize_it_again() {
+    // Редактор без доступного текста: язык при входе взят с экрана, приметы чата у него нет.
+    let mut r = Rig::new("en");
+    r.enter(EDITOR, "editor");
+    assert!(r.w.borrow().requests[0].screen);
+    r.answer(Reading {
+        source: Some(Source::Screen),
+        print: Print::default(),
+        ..text("ru", RU_CHAT)
+    });
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("ru", "switch"));
+    r.click();
+    r.wait(400);
+    assert_eq!(r.pending(), 1);
+    assert!(
+        !r.w.borrow().requests[0].screen,
+        "щелчок в документе не повод распознавать экран заново"
+    );
+    r.answer(Reading::empty());
+    assert_eq!(r.layout(), "ru");
+    // Новый вход в окно снова смотрит на экран.
+    r.enter(CHAT, "chat");
+    r.answer(text("en", EN_CHAT));
+    r.enter(EDITOR, "editor");
+    assert!(r.w.borrow().requests[0].screen);
+}

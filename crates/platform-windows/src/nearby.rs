@@ -316,6 +316,9 @@ pub struct Shot {
     pub rect: Rect,
     /// Ближайшие к полю ввода строки внизу области: порядок строк нужно перевернуть.
     pub bottom_first: bool,
+    /// Распознаётся сам документ, в котором идёт набор, а не переписка над полем. Отпечаток
+    /// чата по такому тексту не снимается: в другом месте документа текст другой.
+    pub document: bool,
 }
 
 /// Меньше этого по любой стороне область не распознаётся.
@@ -367,6 +370,8 @@ fn region_of_window(window: &Rect) -> Option<Rect> {
 ///
 /// * поле-документ во всё окно, из которого не прочитано ни знака (редактор без поддержки
 ///   доступности): распознаётся само поле;
+/// * текстовое поле без прямоугольника (VS Code: набор идёт в невидимый элемент, а сам текст
+///   редактора программа не отдаёт): распознаётся середина окна;
 /// * окно не отдало ни одного текстового элемента, или элемент с фокусом ни о чём не говорит
 ///   (программа с собственной отрисовкой): распознаётся область над полем, а если у поля нет
 ///   пригодного прямоугольника — область окна.
@@ -378,14 +383,19 @@ pub fn screen_shot(seen: &Seen, scale_pct: u32) -> Option<Shot> {
     let window = seen.window.filter(|w| !w.is_empty())?;
     let input = seen.input.and_then(|r| r.intersect(&window));
     let tall = seen.input.is_some_and(|r| is_tall(&r, Some(&window)));
-    let own = |rect: Rect| {
+    let text = seen.place == Place::Text;
+    let own = |rect: Rect, document: bool| {
         usable(rect).map(|rect| Shot {
             rect,
             bottom_first: false,
+            document,
         })
     };
-    if seen.place == Place::Text && tall && !seen.field_has_text {
-        return input.and_then(own);
+    if text && tall && !seen.field_has_text {
+        return input.and_then(|rect| own(rect, true));
+    }
+    if text && seen.input.is_none() {
+        return region_of_window(&window).and_then(|rect| own(rect, true));
     }
     let blind = seen.window_texts == Some(0) || seen.place == Place::Generic;
     if !blind {
@@ -396,11 +406,12 @@ pub fn screen_shot(seen: &Seen, scale_pct: u32) -> Option<Shot> {
             region_above(&full, &window, scale_pct).map(|rect| Shot {
                 rect,
                 bottom_first: true,
+                document: false,
             })
         }
         // Панель в части окна: распознаётся она сама.
-        (Some(_), Some(part)) if part.area() * 10 < window.area() * 9 => own(part),
-        _ => region_of_window(&window).and_then(own),
+        (Some(_), Some(part)) if part.area() * 10 < window.area() * 9 => own(part, false),
+        _ => region_of_window(&window).and_then(|rect| own(rect, false)),
     }
 }
 
@@ -705,12 +716,24 @@ mod tests {
         let editor = Rect::new(300, 40, 1000, 660);
         let shot = screen_shot(&seen(Place::Text, Some(editor), false, None), 100).unwrap();
         assert_eq!(shot.rect, editor);
-        assert!(!shot.bottom_first);
+        assert!(!shot.bottom_first && shot.document);
         // Редактор, из которого текст прочитан, не распознаётся.
         assert_eq!(
             screen_shot(&seen(Place::Text, Some(editor), true, None), 100),
             None
         );
+    }
+
+    #[test]
+    fn text_field_without_a_rectangle_gives_the_window_region_as_a_document() {
+        // VS Code: фокус в невидимом поле без прямоугольника, в нём один знак, текст редактора
+        // программа не отдаёт (прогон в ВМ 9 декабря: 0 из 10).
+        let shot = screen_shot(&seen(Place::Text, None, true, None), 100).unwrap();
+        assert_eq!(shot.rect, Rect::new(300, 84, 1000, 630));
+        assert!(shot.document && !shot.bottom_first);
+        // Переписка над полем документом не считается.
+        let chat = screen_shot(&seen(Place::Text, Some(INPUT), false, Some(0)), 100).unwrap();
+        assert!(!chat.document && chat.bottom_first);
     }
 
     #[test]

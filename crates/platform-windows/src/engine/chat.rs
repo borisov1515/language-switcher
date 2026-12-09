@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::diaglog::safe;
-use ls_core::chat::{Advice, Cause, ChatMemory, Keep, Reading};
+use ls_core::chat::{Advice, Cause, ChatMemory, Keep, Reading, Source};
 use ls_core::types::Generation;
 
 /// Запрос на чтение текста у места ввода.
@@ -176,6 +176,9 @@ pub(super) struct ChatState {
     /// Элемент с фокусом точно не принимает текст (кнопка, строка списка): после щелчка
     /// текст не перечитывается.
     not_text: bool,
+    /// Окно, в котором язык при входе взят с экрана как у документа (редактор без доступного
+    /// текста): после щелчков внутри него экран заново не распознаётся.
+    screen_doc: Option<u64>,
     /// Сколько раз раскладка включена по языку текста или возвращена по ручному выбору.
     pub switches: u32,
     /// Сколько запросов на чтение отправлено.
@@ -423,7 +426,10 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         let req = ContextRequest {
             token: self.chat.token,
             langs: self.chat_langs(),
-            screen: self.cfg.chat.screen,
+            // Документ, распознанный с экрана при входе в окно, после каждого щелчка заново
+            // не распознаётся: это дорого, а «другого чата» в документе нет.
+            screen: self.cfg.chat.screen
+                && !(cause == Cause::Recheck && self.chat.screen_doc == Some(focus.top)),
         };
         self.os.read_context(&focus, req);
     }
@@ -471,6 +477,11 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         }
         let src = answer.reading.source.map_or("", |s| s.code());
         let read_lang = answer.reading.lang.clone().unwrap_or_default();
+        if answer.reading.source == Some(Source::Screen) && answer.reading.print.is_empty() {
+            self.chat.screen_doc = Some(p.focus.top);
+        } else if p.cause == Cause::Entered {
+            self.chat.screen_doc = None;
+        }
         if !fresh {
             // Человек уже что-то сделал (FR-16): раскладку не трогаем, но чат запоминаем,
             // чтобы следующее чтение не приняло его за новый.

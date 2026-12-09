@@ -607,6 +607,7 @@ impl Uia {
 
         // Распознавание с экрана: только когда программа текст не отдаёт.
         let mut shot_lines: Vec<String> = Vec::new();
+        let mut document = false;
         if req.screen {
             let seen = Seen {
                 place,
@@ -631,6 +632,7 @@ impl Uia {
                         self.mark(trace::SCREEN_FAILED);
                     }
                     if let Some(mut lines) = lines {
+                        document = shot.document;
                         if shot.bottom_first {
                             lines.reverse();
                         }
@@ -651,7 +653,11 @@ impl Uia {
 
         // Отпечаток: по переписке, если она есть, иначе по тексту поля.
         let decided_by_screen = source == Source::Screen && found.lang.is_some();
-        let print = if !near.is_empty() && !decided_by_screen {
+        let print = if document {
+            // Распознан сам документ: по его тексту о смене чата судить нельзя (как и по
+            // тексту у курсора в высоком поле).
+            Print::default()
+        } else if !near.is_empty() && !decided_by_screen {
             Print::of(near.iter().map(String::as_str))
         } else if !shot_lines.is_empty() {
             Print::of(shot_lines.iter().map(String::as_str))
