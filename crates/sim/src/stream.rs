@@ -88,6 +88,8 @@ pub struct Cell {
     pub early: u32,
     /// Из них в поле в итоге то, что задумано.
     pub early_ok: u32,
+    /// Из исправленных по началу: слово перенабрано ещё раз на своём разделителе.
+    pub early_twice: u32,
 }
 
 impl Cell {
@@ -98,6 +100,7 @@ impl Cell {
         self.spoiled += o.spoiled;
         self.early += o.early;
         self.early_ok += o.early_ok;
+        self.early_twice += o.early_twice;
     }
     pub fn pct(&self, n: u32) -> f64 {
         if self.total == 0 {
@@ -233,8 +236,10 @@ pub fn run_in(
         // Что дали бы клавиши каждого слова без программы и почему слово оставлено или изменено.
         let mut typed: Vec<Option<String>> = Vec::new();
         let mut why: Vec<String> = Vec::new();
-        // На какой клавише слово исправлено по началу (если исправлено).
+        // На какой клавише слово исправлено по началу (если исправлено) и перенабрано ли оно
+        // после этого ещё раз до конца своего разделителя.
         let mut early: Vec<Option<usize>> = Vec::new();
+        let mut twice: Vec<bool> = Vec::new();
         for (i, tok) in toks.iter().enumerate() {
             let meant = word_lang(tok, text_lang);
             typed.push(plain(tok, meant, &s.layout.0));
@@ -248,6 +253,14 @@ pub fn run_in(
                     .since(seen)
                     .find(|r| r.reason == Reason::CorrectedEarly)
                     .map(|r| r.keys),
+            );
+            twice.push(
+                s.ctl
+                    .diag()
+                    .since(seen)
+                    .skip_while(|r| r.reason != Reason::CorrectedEarly)
+                    .skip(1)
+                    .any(|r| r.reason.is_correction()),
             );
             why.push(
                 s.ctl
@@ -275,6 +288,7 @@ pub fn run_in(
             if let Some(keys) = early[i] {
                 cell.early = 1;
                 cell.early_ok = u32::from(g == *tok);
+                cell.early_twice = u32::from(twice[i]);
                 *rep.early_at.entry(keys).or_insert(0) += 1;
                 let list = match kind {
                     Kind::Right => Some(&mut rep.touched),

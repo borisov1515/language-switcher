@@ -533,7 +533,7 @@ impl Classifier {
                     .fold(cur_logp, f64::max)
             })
         };
-        cands.iter().position(|cand| {
+        let hit = cands.iter().position(|cand| {
             let text = norm(&cand.text);
             if text.chars().count() != keys
                 || !text.chars().all(char::is_alphabetic)
@@ -562,7 +562,16 @@ impl Classifier {
                 || (llr >= th.early_llr
                     && cand_logp - best_here() >= th.early_llr
                     && mass(th.early_llr_cand_mass))
-        })
+        })?;
+        // Правило доказывает письменность, а не раскладку: если те же буквы даёт раскладка,
+        // стоящая раньше по предпочтению (русская перед украинской), выбирается она. Иначе
+        // «нав…» включало украинскую, и на разделителе слово перенабиралось второй раз.
+        Some(
+            cands[..hit]
+                .iter()
+                .position(|c| c.text == cands[hit].text)
+                .unwrap_or(hit),
+        )
     }
 
     /// Можно ли исправить короткое слово, оставленное перед только что исправленным (ADR-034).
@@ -1122,12 +1131,18 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn early_takes_the_first_candidate_that_fits() {
+    fn early_takes_the_preferred_layout_among_those_with_the_same_letters() {
         let c = tiny();
         let cands = [cand("uk", "прив"), cand("ru", "прив")];
         assert_eq!(c.early(&cand("en", "ghbd"), &cands), Some(0));
+        // Правило выполнено только для русского начала, но буквы те же и в украинской
+        // раскладке, а она стоит раньше по предпочтению: письменность доказана, раскладку
+        // выбирает предпочтение (на разделителе слово проверяется целиком).
         let cands = [cand("uk", "спас"), cand("ru", "спас")];
-        assert_eq!(c.early(&cand("en", "cgfc"), &cands), Some(1));
+        assert_eq!(c.early(&cand("en", "cgfc"), &cands), Some(0));
+        // Буквы разные: выбирается раскладка, для которой правило выполнено.
+        let cands = [cand("uk", "міло"), cand("ru", "мыло")];
+        assert_eq!(c.early(&cand("en", "vskj"), &cands), Some(1));
     }
 
     #[test]

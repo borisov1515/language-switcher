@@ -439,3 +439,15 @@ fn russian_word_with_a_typo_in_ukrainian_layout_is_not_taken_for_english() {
     assert_eq!(early_fixes(&s), 0);
     assert_eq!(s.doc, "ищвечній");
 }
+
+#[test]
+fn early_fix_of_a_russian_word_is_not_retyped_again_on_the_space() {
+    // Прогон в ВМ 9 декабря, набор «чередование»: «наверное» исправлялось на третьей букве, а на
+    // пробеле перенабиралось целиком ещё раз (188 мс), хотя буквы в поле уже были верные.
+    let mut s = Sim::new(classifier(), "en");
+    layouts(&mut s, &["en", "ru", "uk"]);
+    s.type_as("наверное ", "ru");
+    assert_eq!(s.doc, "наверное ");
+    assert_eq!(s.layout.0, "ru");
+    assert_eq!(s.actions.len(), 1, "{:?}", s.actions);
+}
