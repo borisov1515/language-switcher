@@ -1,0 +1,737 @@
+﻿# Стенд функции 2 «язык до первой буквы» (FR-14..FR-17, FR-08, NFR-03, NFR-04; ADR-039) в ВМ LS-Test.
+# ЧЕРНОВИК: написан без запуска (в среде автора нет PowerShell и Hyper-V). Что проверить при первом прогоне —
+# в конце этого заголовка, пункты «Проверить».
+#
+#   chat-vm.ps1 -Parts chats,immediate,windows,manual,password,editor,load [-Browsers edge,chrome] [-Reps 10]
+#               [-Tag run1] [-PauseMs 400] [-InfoPauses 200,800] [-Cycle ru,uk,en] [-ColdStarts 3]
+#               [-ImmVariants 0/0,0/30,0/60,0/120,250/60,300/60] [-WinSet nru,ven,buk] [-Hotkey auto|altshift|winspace]
+#               [-EditorPauseMs 800] [-LoadClicks 30] [-Seed 20261209] [-ExtraAgentArgs '--chat-recheck 200']
+#               [-AgentCommit <хеш>] [-CopyAgent <путь к ls-agent.exe на хосте>] [-Restore] [-Finish] [-Snapshot m3-pre]
+# Файлы: spikes/results/chat-vm/<Tag>-<часть>.jsonl (строка на попытку), diag-<Tag>-<часть>[-<браузер>].jsonl (журнал
+# агента целиком: в нём только коды и числа), <Tag>-summary.md (сводка; её и отчёт делает chat-vm-report.ps1).
+#
+# Ввод — только «аппаратный» для гостя: клавиатура Hyper-V (Msvm_Keyboard.TypeScancodes) и мышь Hyper-V
+# (Msvm_SyntheticMouse). Агент: C:\ls\ls-agent.exe --chat --diag-log <файл>, без --accept-injected.
+# Другие ключи агента передаются через -ExtraAgentArgs: --chat-no-screen (без распознавания с экрана), --chat-enter <мс>
+# и --chat-recheck <мс> (паузы перед чтением после входа в окно и после щелчка; по умолчанию 50 и 250).
+# Снимков экрана стенд не делает. В записи идут только собственные тестовые тексты стенда.
+#
+# Раскладка подтверждается независимо от агента двумя способами:
+#   1) ls-spike fg — раскладка окна с фокусом;
+#   2) пробная клавиша со скан-кодом 0x1F («S»): s в EN, ы в RU, і в UK (таблица — crates/core/src/layouts.rs).
+#      Знак читается из заголовка окна страницы (inp=…, pw=…) или из файла после Ctrl+S (Блокнот, VS Code).
+#
+# Чужая начальная раскладка. Старые стенды (Set-StartLayout в m3-vm.ps1 и accuracy-vm.ps1) меняли раскладку в самом
+# окне и затем уводили и возвращали фокус. Для функции 2 так нельзя по двум причинам: смену раскладки в окне агент
+# считает ручным выбором человека и при возврате в тот же чат вернёт именно её (FR-17, причина manual), а возврат
+# фокуса сам является входом в окно, то есть тем действием, которое проверяется. Поэтому:
+#   * чужая раскладка включается, пока фокус в постороннем окне (Проводник с папкой C:\ls\pages): ls-spike switch там;
+#   * в проверяемое окно фокус переносит само проверяемое действие — настоящий Alt+Tab с клавиатуры Hyper-V
+#     (перед этим стенд активирует проверяемое окно и затем Проводник, чтобы Alt+Tab вернул именно его);
+#   * это работает, когда раскладка в Windows общая для всех окон (так по умолчанию и так считает программа).
+#     Стенд проверяет это в начале каждой части при остановленном агенте (Detect-LayoutMode) и пишет в каждую запись
+#     layout_mode. Если раскладка у каждого окна своя (per_window), включается запасной путь: агент останавливается,
+#     раскладка меняется в самом окне, фокус уходит в Проводник, агент запускается заново (память о ручном выборе
+#     пуста). Запасной путь медленный и на практике не проверялся.
+#   * в частях со щелчками по чатам (chats, immediate) начальная раскладка — та, что осталась от прежнего чата (так и
+#     в жизни: человек писал в одном чате и щёлкнул другой). Перед щелчком стенд читает её через fg; если она совпала
+#     с ожидаемой для нового чата (прошлая попытка не удалась), стенд уводит фокус в Проводник, включает там раскладку
+#     текущего чата и возвращается (start_fixed=true). Если и после этого совпадает — попытка недействительна.
+#
+# Холодный запуск Chromium. Только что запущенный браузер на первое обращение UI Automation отдаёт почти пустое
+# дерево (опыты S4, B5). Стенд поэтому сам к UI Automation не обращается вовсе (ни sel, ни read, ни context: старые
+# стенды «прогревали» ими браузер) и первую попытку после каждого запуска браузера пишет с пометкой cold=true.
+#
+# Координаты щелчков. Страница chat.html в режиме стенда (?stand=…) после щелчка в области сообщений пишет в заголовок
+# geo=…: координаты этого щелчка и центров кнопок в своих единицах. Стенд делает два таких щелчка в известных точках
+# мыши Hyper-V и по ним пересчитывает координаты кнопок (масштаб и сдвиг), ничего не зная о рамке браузера и масштабе
+# экрана. Попал ли щелчок в нужную кнопку, видно по chat=… в заголовке; промах — недействительная попытка и новая калибровка.
+#
+# Проверить при первом прогоне (всё это написано по коду и отчётам, а не по опыту):
+#   1. Калибровка: точки $CalSets попадают в область сообщений (экран гостя 1024x768, окно браузера развёрнуто).
+#   2. Общая раскладка: layout_mode=global в записях. Иначе пойдёт запасной путь.
+#   3. Горячая клавиша смены раскладки в ВМ (часть manual): стенд пробует Alt+Shift, затем Win+Space.
+#   4. Заголовки окон: «f2-ru.txt», «f2-code-en.txt» (Блокнот и VS Code показывают имя файла), Проводник — «pages».
+#   5. Блокнот открывает второй файл вкладкой, а не окном: набор окон nen рядом с nru может не сработать (стенд скажет).
+#   6. Распознаватель с кириллицей в ВМ (часть editor): если его нет, часть пишет skipped и не считается сбоем.
+#   7. Восстановление снимка и выключение ВМ (-Restore, -Finish): в репозитории такого кода раньше не было, прежние
+#      прогоны делали это руками; здесь те же действия через tools\vm\checkpoint.ps1 и Stop-VM -TurnOff.
+param([string[]]$Parts = @('chats'), [string[]]$Browsers = @('edge','chrome'), [int]$Reps = 10, [string]$Tag = 'run1',
+  [int]$PauseMs = 400, [int[]]$InfoPauses = @(200, 800), [string[]]$Cycle = @('ru','uk','en'), [int]$ColdStarts = 3,
+  [string[]]$ImmVariants = @('0/0','0/30','0/60','0/120','250/60','300/60'), [string[]]$WinSet = @('nru','ven','buk'),
+  [string]$Hotkey = 'auto', [int]$EditorPauseMs = 800, [int]$LoadClicks = 30, [int]$Seed = 20261209,
+  [string]$ExtraAgentArgs = '', [string]$AgentCommit = '', [string]$CopyAgent = '',
+  [switch]$Restore, [switch]$Finish, [string]$Snapshot = 'm3-pre')
+$ErrorActionPreference = 'Stop'
+
+# --- снимок ВМ перед прогоном (по желанию): как в прежних прогонах, tools\vm\checkpoint.ps1 -Restore m3-pre
+if ($Restore) {
+  $env:LS_VM_ROOT = 'C:\Projects\Language Switcher\vm-data'   # то же значение, что в c-lib.ps1
+  & "$PSScriptRoot\..\..\tools\vm\checkpoint.ps1" -Restore $Snapshot
+  . "$PSScriptRoot\..\..\tools\vm\common.ps1"
+  $ready = $false; $t0 = Get-Date
+  while (-not $ready -and ((Get-Date) - $t0).TotalSeconds -lt 300) {
+    try { $ready = [bool](Invoke-Command -VMName $VmName -Credential (Get-GuestCredential) -ErrorAction Stop -ScriptBlock { [bool](Get-Process explorer -ErrorAction SilentlyContinue) }) } catch { $ready = $false }
+    if (-not $ready) { Start-Sleep 5 }
+  }
+  if (-not $ready) { throw "стенд: ВМ после восстановления снимка $Snapshot не ответила за 300 с (нет сессии пользователя)" }
+  Start-Sleep 10
+}
+
+# Общие функции прежних стендов: постоянное соединение (Sess, G), помощник в сессии пользователя (Start-Helper, Ui),
+# журнал агента приращениями (Diag-New, Diag-Code), Stop-LsAgent, Start-LsAgent, FileText, Ensure-Other; из c-lib.ps1 и
+# m2-lib.ps1 — Send-Scan, Scan-Of, Type-Keys, Key-*, Stop-Procs, Start-Browser, Parse-Title, раскладки $EN $RU $UK.
+# Внимание: имена переменных PowerShell не различают регистр, а эти файлы заводят $Apps, $Sets, $Max, $From, $Suffix,
+# $Repeat, $Commit, $Klid, $Edge, $Chrome, $EN, $RU, $UK, $Repo, $S (соединение) и другие: здесь их не переопределять.
+. "$PSScriptRoot\accuracy-vm.ps1" -NoRun -Tag $Tag -AgentCommit $AgentCommit -NoShots
+
+$ResChat = Join-Path $ResDir 'chat-vm'
+New-Item -ItemType Directory -Force $ResChat | Out-Null
+$RunId = Get-Date -Format 'yyyyMMdd-HHmmss'
+$InputSrc = 'Hyper-V Msvm_Keyboard.TypeScancodes / Msvm_SyntheticMouse'
+$ChatUrl = 'file:///C:/ls/pages/chat.html'
+$BrowserWin = 'LS-Spike'          # одно слово: ls-spike activate берёт только первое слово аргумента
+$OutsideWin = 'pages'             # окно Проводника с папкой C:\ls\pages
+$Confirmed = 'автоматически, стендом; чтение независимо от программы'
+$LangOf = @{}; foreach ($l in 'en','ru','uk') { $LangOf[[string]$Klid[$l]] = $l }
+$AppName = @{ edge='Microsoft Edge'; chrome='Google Chrome'; notepad='Блокнот (Notepad)'; vscode='VS Code' }
+$script:LayoutMode = 'unknown'; $script:CurChat = ''; $script:Geo = $null; $script:DiagName = ''; $script:AgentExtra = ''
+
+# --- таблица «клавиша -> знак» из ядра (crates/core/src/layouts.rs: [en, EN, ru, RU, uk, UK]); разбор как в accuracy-vm-report.ps1
+$KeyMap = @{ en=@{}; ru=@{}; uk=@{} }
+foreach ($line in (Get-Content (Join-Path $Repo 'crates\core\src\layouts.rs') -Encoding UTF8)) {
+  if ($line -notmatch '^\s*\((0x[0-9A-Fa-f]{2}), \[(.+)\]\),') { continue }
+  $sc = [Convert]::ToInt32($Matches[1], 16)
+  $ch = @([regex]::Matches($Matches[2], "'(\\.|[^'\\])'") | % { $v = $_.Groups[1].Value; if ($v.Length -eq 2) { $v.Substring(1) } else { $v } })
+  if ($ch.Count -ne 6) { continue }
+  $i = 0; foreach ($l in 'en','ru','uk') { $KeyMap[$l][$sc] = [string]$ch[$i]; $i += 2 }
+}
+# Что дадут клавиши (по позициям US-раскладки) в раскладке языка $lang
+function Render([string]$keys, [string]$lang) { -join ($keys.ToCharArray() | % { $c = $KeyMap[$lang][[int]$ScanMap[[string]$_]]; if ($c) { $c } else { '?' } }) }
+# Пробная клавиша 0x1F: s / ы / і — различает все три раскладки
+$Probe = @{}; foreach ($l in 'en','ru','uk') { $Probe[$l] = Render 's' $l }
+if ($Probe['en'] -cne 's' -or $Probe['ru'] -cne 'ы' -or $Probe['uk'] -cne 'і') { throw "стенд: таблица раскладок ядра прочитана неверно (пробная клавиша: $($Probe['en']) $($Probe['ru']) $($Probe['uk']))" }
+# Слова части immediate. ghbdtn: EN «ghbdtn», RU «привет», UK тоже «привет» (все шесть клавиш в RU и UK дают одни
+# буквы), поэтому смесь RU/UK по нему не видна. ghbdsn: EN «ghbdsn», RU «привыт», UK «привіт» — различает все три.
+$ImmWords = @('ghbdtn', 'ghbdsn')
+# Слово, которое человек набирает после ручной смены раскладки (часть manual): настоящее слово в этой раскладке
+$HandWord = @{ en='hello'; ru='ghbdtn'; uk='ghbdsn' }
+# Тексты документов для Блокнота и VS Code (вымышленные, те же фразы, что на странице chat.html, и ещё одна строка)
+$DocText = @{
+  ru = "Привет! Завтра встречаемся в офисе, как договаривались?`nДа, я принесу документы и ноутбук, обсудим всё подробно.`nОтлично, тогда увидимся около десяти.`nСпасибо за помощь, всё получилось."
+  en = "Hi! Are we still meeting tomorrow at the office?`nYes, I will bring the documents and the laptop with me.`nGreat, see you around ten then.`nThanks for the help, everything worked out."
+}
+# Окна части windows (и editor): n — Блокнот, v — VS Code, b — браузер со страницей чата
+$WinDef = @{
+  nru = @{ kind='file'; app='notepad'; lang='ru'; win='f2-ru.txt'; file='C:\ls\f2-ru.txt'; field='документ f2-ru.txt (RichEditD2DPT)'; how='файл после Ctrl+S' }
+  nen = @{ kind='file'; app='notepad'; lang='en'; win='f2-en.txt'; file='C:\ls\f2-en.txt'; field='документ f2-en.txt (RichEditD2DPT)'; how='файл после Ctrl+S' }
+  ven = @{ kind='file'; app='vscode'; lang='en'; win='f2-code-en.txt'; file='C:\ls\f2-code-en.txt'; field='редактор файла f2-code-en.txt (Plain Text), editor.accessibilitySupport=off'; how='файл после Ctrl+S' }
+  vru = @{ kind='file'; app='vscode'; lang='ru'; win='f2-code-ru.txt'; file='C:\ls\f2-code-ru.txt'; field='редактор файла f2-code-ru.txt (Plain Text), editor.accessibilitySupport=off'; how='файл после Ctrl+S' }
+  buk = @{ kind='web'; app=$Browsers[0]; lang='uk'; win=$BrowserWin; file=''; field='textarea #inp (chat.html, открыт чат uk, интерфейс английский)'; how='заголовок окна страницы (inp=…), читается ls-spike fg' }
+}
+
+# --- запись результата: одна строка JSON на попытку
+function Rec([string]$part, $o) {
+  $o['run'] = $RunId; $o['commit'] = $Commit; $o['agent_sha256'] = $AgentSha; $o['agent_args'] = $AgentArgs
+  $o['layout_mode'] = $script:LayoutMode; $o['input'] = $InputSrc; $o['confirmed'] = $Confirmed; $o['at'] = (Get-Date).ToString('s')
+  [IO.File]::AppendAllText((Join-Path $ResChat "$Tag-$part.jsonl"), (($o | ConvertTo-Json -Compress -Depth 6) + "`n"), $Utf8)
+}
+
+# --- мышь Hyper-V (координаты — пиксели экрана гостя 1024x768), как в m3-vm.ps1
+$script:Mouse = Get-CimAssociatedInstance -InputObject (Get-VmCim) -ResultClassName Msvm_SyntheticMouse
+function Mouse-Click([int]$x, [int]$y) {
+  Invoke-CimMethod -InputObject $script:Mouse -MethodName SetAbsolutePosition -Arguments @{ horizontalPosition = $x; verticalPosition = $y } | Out-Null
+  Start-Sleep -Milliseconds 150
+  Invoke-CimMethod -InputObject $script:Mouse -MethodName ClickButton -Arguments @{ buttonIndex = [uint32]1 } | Out-Null
+}
+
+# --- клавиши и точные паузы
+function Key-Probe    { Send-Scan ([byte[]](0x1F,0x9F)) }
+function Key-AltTab   { Send-Scan ([byte[]](0x38,0x0F,0x8F,0xB8)) }
+function Key-CtrlEnd  { Send-Scan ([byte[]](0x1D,0xE0,0x4F,0xE0,0xCF,0x9D)) }
+function Key-AltShift { Send-Scan ([byte[]](0x38,0x2A,0xAA,0xB8)) }
+function Key-WinSpace { Send-Scan ([byte[]](0xE0,0x5B,0x39,0xB9,0xE0,0xDB)) }
+# Ждать до отметки $ms по секундомеру: Start-Sleep в Windows округляет до ~15 мс, поэтому грубая пауза и точное ожидание
+function Wait-Until([Diagnostics.Stopwatch]$sw, [double]$ms) {
+  $rest = $ms - $sw.Elapsed.TotalMilliseconds; if ($rest -gt 20) { Start-Sleep -Milliseconds ([int]($rest - 18)) }
+  while ($sw.Elapsed.TotalMilliseconds -lt $ms) { [Threading.Thread]::SpinWait(100) }
+}
+# Клавиши слова с паузой $gap между ними; 0 — все одним вызовом TypeScancodes. Возвращает затраченные мс.
+function Type-Paced([string]$keys, [int]$gap) {
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  if ($gap -le 0) { Send-Scan (Scan-Of $keys) }
+  else { $n = 0; foreach ($k in $keys.ToCharArray()) { Wait-Until $sw ($n * $gap); Send-Scan (Scan-Of ([string]$k)); $n++ } }
+  [int]$sw.Elapsed.TotalMilliseconds
+}
+
+# --- журнал агента: строки функции 2 (ev=context) разбираются, остальные — короткими кодами
+function Diag-Take {
+  $ctx = @(); $other = @()
+  foreach ($line in @(Diag-New)) {
+    if ($line -like '*"ev":"context"*') { try { $ctx += ($line | ConvertFrom-Json) } catch { $other += 'bad_line' } }
+    else { $c = Diag-Code $line; if ($c -ne 'stats') { $other += $c } }
+  }
+  [pscustomobject]@{ ctx = @($ctx); other = @($other) }
+}
+function Ctx-Sum($ctx) { (@($ctx) | % { "$($_.cause)/$($_.why)/$($_.src)/$($_.lang)/$($_.wait_ms)ms" }) -join ' ' }
+function Has-Why($ctx, [string]$why) { @(@($ctx) | ? { $_.why -eq $why }).Count -gt 0 }
+# Агент с функцией 2. Журнал — отдельный файл на часть; -Keep не стирает его (перезапуск внутри части).
+function Start-ChatAgent([string]$name, [string]$extra = '', [switch]$Keep) {
+  Stop-LsAgent
+  $script:DiagName = $name; $script:Diag = "C:\ls\diag-chat-$Tag-$name.jsonl"
+  if (-not $Keep) { $script:DiagPos = [long]0; G { param($p) Remove-Item $p -ErrorAction SilentlyContinue } @($script:Diag) }
+  $script:AgentArgs = ("--chat $extra $ExtraAgentArgs").Trim() -replace '\s+', ' '
+  Start-LsAgent
+}
+function Save-Diag {
+  if (-not $script:DiagName) { return }
+  $all = [string](G { param($p) if (Test-Path $p) { [IO.File]::ReadAllText($p, [Text.Encoding]::UTF8) } else { '' } } @($script:Diag))
+  [IO.File]::WriteAllText((Join-Path $ResChat "diag-$Tag-$($script:DiagName).jsonl"), ($all -replace "`r", ''), $Utf8)
+}
+function End-Part([string[]]$procs) { Stop-LsAgent; Save-Diag; $script:DiagName = ''; Stop-Procs $procs }
+
+# --- окна и раскладка
+# Перевести фокус в окно (подготовка, не проверяемое действие) и вернуть ls-spike fg
+function Activate([string]$win, [int]$settle = 600) { (Ui @("activate $win", "sleep $settle", 'fg'))[-1] }
+# Чужая раскладка, пока фокус в Проводнике. Пауза 900 мс до смены: агент к этому времени закончил свои чтения после
+# входа в Проводник (вход 50 мс и до двух повторов по 300 мс). Возвращает fg Проводника с этой раскладкой.
+function Set-OutsideLayout([string]$wrongKlid) {
+  $f = $null
+  foreach ($n in 1..3) {
+    $f = (Ui @("activate $OutsideWin", 'sleep 900', "switch postfocus $wrongKlid", 'sleep 400', 'fg'))[-1]
+    if ($f.layout -eq $wrongKlid -and $f.exe -like 'explorer*') { return $f }
+  }
+  throw "стенд: в Проводнике не включилась раскладка $wrongKlid за 3 попытки (окно $($f.exe) [$($f.title)], раскладка $($f.layout))"
+}
+# Общая ли раскладка у окон. Агент должен быть остановлен: иначе при входе в окно раскладку сменит он сам.
+function Detect-LayoutMode([string]$win) {
+  $a = Activate $win 500
+  $other = @($EN, $RU, $UK | ? { $_ -ne $a.layout })[0]
+  $null = Set-OutsideLayout $other
+  $b = Activate $win 700
+  if ($b.title -notlike "*$win*") { throw "стенд: окно $win не активируется (впереди $($b.exe) [$($b.title)])" }
+  if ($b.layout -eq $other) { 'global' } else { 'per_window' }
+}
+# Подготовка входа в окно $win с чужой раскладкой. После неё фокус в Проводнике, а Alt+Tab вернёт $win.
+# Возвращает объект с полем layout — раскладка, с которой человек войдёт в окно.
+function Prepare-Entry([string]$win, [string]$wrongKlid) {
+  if ($script:LayoutMode -eq 'global') {
+    $a = Activate $win 500
+    if ($a.title -notlike "*$win*") { throw "стенд: окно $win не активируется (впереди $($a.exe) [$($a.title)])" }
+    return (Set-OutsideLayout $wrongKlid)
+  }
+  # Запасной путь (раскладка у каждого окна своя): без агента меняем раскладку в самом окне и запускаем агент заново.
+  Stop-LsAgent
+  $r = Ui @("activate $win", 'sleep 400', "switch postfocus $wrongKlid", 'sleep 300', 'fg', "activate $OutsideWin", 'sleep 500', 'fg')
+  if ($r[4].layout -ne $wrongKlid -or $r[7].exe -notlike 'explorer*') { throw "стенд: запасной путь не включил раскладку $wrongKlid в окне $win" }
+  $null = Start-ChatAgent $script:DiagName $script:AgentExtra -Keep
+  $r[4]
+}
+# То же для щелчков по чатам: после возврата в окно раскладка заведомо не равна ожидаемой для следующего чата.
+function Force-Layout([string]$win, [string]$wrongKlid) {
+  if ($script:LayoutMode -ne 'global') { $null = Ui @("activate $win", 'sleep 300', "switch postfocus $wrongKlid", 'sleep 300') }
+  $null = Set-OutsideLayout $wrongKlid
+  Activate $win 900
+}
+# Агент жив и собран с функцией 2: после входа в окно в журнале должна появиться хотя бы одна запись ev=context.
+function Assert-ChatAlive([string]$win) {
+  $null = Diag-Take
+  $null = Ui @("activate $OutsideWin", 'sleep 700', "activate $win", 'sleep 1500')
+  $dg = Diag-Take
+  if (-not $dg.ctx.Count) { throw "стенд: после входа в окно $win в журнале агента нет записей ev=context. В ВМ старая сборка ls-agent.exe без --chat? (журнал: $($dg.other -join ' '))" }
+  "функция 2 отвечает: $(Ctx-Sum $dg.ctx)"
+}
+# Горячая клавиша смены раскладки в ВМ: определяется в Проводнике (ручная смена там проверке не мешает)
+function Detect-Hotkey {
+  if ($Hotkey -ne 'auto') { return $Hotkey }
+  $f0 = Activate $OutsideWin 700
+  Key-AltShift; Start-Sleep -Milliseconds 700
+  if ((Ui @('fg'))[0].layout -ne $f0.layout) { return 'altshift' }
+  Key-WinSpace; Start-Sleep -Milliseconds 1000
+  if ((Ui @('fg'))[0].layout -ne $f0.layout) { return 'winspace' }
+  throw 'стенд: ни Alt+Shift, ни Win+Space не сменили раскладку в ВМ; задайте -Hotkey или настройте ВМ'
+}
+function Press-Hotkey([string]$hk) { if ($hk -eq 'winspace') { Key-WinSpace; Start-Sleep -Milliseconds 400 } else { Key-AltShift }; Start-Sleep -Milliseconds 500 }
+
+# --- браузер со страницей чата в режиме стенда
+# Окно развёрнуто (--start-maximized); профиль и остановка прежних браузеров — как в Start-Browser (c-lib.ps1).
+# К UI Automation стенд не обращается: первым читателем дерева браузера должен быть агент.
+function Start-ChatBrowser([string]$br, [string]$mode) {
+  Start-Browser $br @('--start-maximized', ($ChatUrl + '?stand=' + $mode))
+  $f = Activate $BrowserWin 800
+  if ($f.title -notlike '*LS-Spike Chat*') { throw "стенд: страница чата не на переднем плане ($($f.exe) [$($f.title)])" }
+  $script:CurChat = [string](Title-Chat $f.title)
+  $f
+}
+function Title-Chat($t) { if ([string]$t -match '\|chat=([a-z]*)') { $Matches[1] } else { '' } }
+function Read-Geo {
+  $t = [string](Ui @('fg'))[0].title
+  if ($t -notmatch 'geo=([a-z0-9:;,.\-]+)') { return $null }
+  $h = @{}; foreach ($kv in ($Matches[1] -split ';')) { $pair = $kv -split ':'; if ($pair.Count -eq 2) { $h[$pair[0]] = $pair[1] } }
+  $h
+}
+# Точки калибровки (мышь Hyper-V, экран 1024x768): по две на попытку, обе должны попасть в область сообщений
+$CalSets = @(@(560, 330, 780, 470), @(420, 300, 640, 420), @(700, 260, 900, 400))
+function Calibrate-Geo {
+  foreach ($cs in $CalSets) {
+    Mouse-Click $cs[0] $cs[1]; Start-Sleep -Milliseconds 450; $g1 = Read-Geo
+    if (-not $g1) { continue }
+    Mouse-Click $cs[2] $cs[3]; Start-Sleep -Milliseconds 450; $g2 = Read-Geo
+    if (-not $g2 -or [int]$g2['n'] -ne ([int]$g1['n'] + 1)) { continue }
+    $c1 = $g1['c'] -split ','; $c2 = $g2['c'] -split ','
+    $dx = [double]$c2[0] - [double]$c1[0]; $dy = [double]$c2[1] - [double]$c1[1]
+    if ([math]::Abs($dx) -lt 20 -or [math]::Abs($dy) -lt 20) { continue }
+    $kx = ($cs[2] - $cs[0]) / $dx; $ky = ($cs[3] - $cs[1]) / $dy
+    if ($kx -lt 0.4 -or $kx -gt 4 -or $ky -lt 0.4 -or $ky -gt 4) { continue }
+    $pts = @{}
+    foreach ($name in 'en','ru','uk','inp','msgs','pw') { if ($g2.ContainsKey($name)) { $xy = $g2[$name] -split ','; $pts[$name] = @([double]$xy[0], [double]$xy[1]) } }
+    $script:Geo = @{ kx = $kx; ky = $ky; x0 = $cs[2]; y0 = $cs[3]; cx0 = [double]$c2[0]; cy0 = [double]$c2[1]; dpr = [string]$g2['dpr']; pts = $pts }
+    return ("калибровка: масштаб {0:n3} x {1:n3}, dpr страницы {2}; кнопки ru {3}, uk {4}, en {5}; поле {6}" -f $kx, $ky, $g2['dpr'], ((Geo-Point 'ru') -join ','), ((Geo-Point 'uk') -join ','), ((Geo-Point 'en') -join ','), ((Geo-Point 'inp') -join ','))
+  }
+  throw 'стенд: страница не сообщила координаты щелчков (geo= в заголовке). Окно браузера развёрнуто? Точки $CalSets попадают в область сообщений? Страница открыта с ?stand=…?'
+}
+# Точка мыши Hyper-V для элемента страницы: en, ru, uk — кнопки чатов; inp — поле сообщения; pw — поле пароля
+function Geo-Point([string]$name) {
+  $g = $script:Geo; $xy = $g.pts[$name]
+  if (-not $xy) { throw "стенд: в калибровке нет элемента $name" }
+  @([int][math]::Round($g.x0 + ($xy[0] - $g.cx0) * $g.kx), [int][math]::Round($g.y0 + ($xy[1] - $g.cy0) * $g.ky))
+}
+function Click-El([string]$name) { $xy = Geo-Point $name; Mouse-Click $xy[0] $xy[1] }
+# Открыть чат щелчком (подготовка, не измерение); при промахе — новая калибровка
+function Open-Chat([string]$lang) {
+  $f = $null
+  foreach ($n in 1..2) {
+    Click-El $lang; Start-Sleep -Milliseconds 900
+    $f = (Ui @('fg'))[0]
+    if ((Title-Chat $f.title) -eq $lang) { $script:CurChat = $lang; return $f }
+    $null = Calibrate-Geo
+  }
+  throw "стенд: щелчок по кнопке чата $lang не открыл его (заголовок [$($f.title)])"
+}
+# Текст поля страницы из заголовка окна (inp или pw); ждёт, пока он появится (до ~1,2 с). Возвращает fg и текст.
+function Read-Inp([string]$field = 'inp') {
+  $f = $null; $v = $null
+  foreach ($n in 1..8) { $f = (Ui @('fg'))[0]; $v = Parse-Title $f.title $field; if ($v) { break }; Start-Sleep -Milliseconds 150 }
+  [pscustomobject]@{ fg = $f; text = [string]$v }
+}
+# Следующий чат по кругу -Cycle после открытого сейчас
+function Next-Chat { $i = [array]::IndexOf($Cycle, [string]$script:CurChat); $Cycle[($i + 1) % $Cycle.Count] }
+# Перед щелчком по чату $to: окно страницы впереди и раскладка не равна ожидаемой (см. заголовок файла)
+function Ensure-WrongStart([string]$to) {
+  $f = (Ui @('fg'))[0]; $fixed = $false
+  if ($f.title -notlike '*LS-Spike Chat*') { $f = Activate $BrowserWin 900 }
+  if ($f.layout -eq $Klid[$to] -or -not $LangOf.ContainsKey([string]$f.layout)) {
+    $cur = Title-Chat $f.title
+    $w = if ($cur -and $cur -ne $to) { $cur } else { @('en','ru','uk' | ? { $_ -ne $to })[0] }
+    $f = Force-Layout $BrowserWin $Klid[$w]; $fixed = $true
+  }
+  [pscustomobject]@{ fg = $f; fixed = $fixed }
+}
+# Общая подготовка частей со страницей чата: браузер, калибровка (агент ещё не запущен), режим раскладки, агент
+function Setup-Browser([string]$br, [string]$mode, [string]$log, [string]$extra = '') {
+  Stop-LsAgent; Stop-Procs @('notepad', 'Code', 'KeePassXC'); Ensure-Other
+  $f = Start-ChatBrowser $br $mode
+  "$br`: $($f.exe) [$($f.title)] версия $($AppVer[$br])"
+  "  " + (Calibrate-Geo)
+  $script:LayoutMode = Detect-LayoutMode $BrowserWin
+  "  раскладка окон: $($script:LayoutMode)"
+  $script:AgentExtra = $extra
+  "  " + (Start-ChatAgent $log $extra)
+  "  " + (Assert-ChatAlive $BrowserWin)
+}
+
+# --- попытки
+# chats: щелчок по кнопке чата, пауза, пробная клавиша (FR-14, FR-15)
+function Chat-Trial([string]$br, [string]$to, [int]$pause, [string]$id, [bool]$cold, [Random]$rnd) {
+  $idle = $rnd.Next(500, 1201); Start-Sleep -Milliseconds $idle
+  $st = Ensure-WrongStart $to; $f0 = $st.fg; $prev = Title-Chat $f0.title
+  $xy = Geo-Point $to
+  $null = Diag-Take
+  Mouse-Click $xy[0] $xy[1]; $sw = [Diagnostics.Stopwatch]::StartNew()
+  Wait-Until $sw $pause; $real = [int]$sw.Elapsed.TotalMilliseconds
+  Key-Probe
+  Start-Sleep -Milliseconds 350
+  $r = Read-Inp 'inp'; $dg = Diag-Take
+  $now = Title-Chat $r.fg.title; $script:CurChat = $now
+  $bad = if ($now -ne $to) { 'щелчок не открыл нужный чат' } elseif ($f0.layout -eq $Klid[$to]) { 'начальная раскладка совпала с ожидаемой' } else { '' }
+  $ok = (-not $bad) -and ($r.fg.layout -eq $Klid[$to]) -and ($r.text -ceq $Probe[$to])
+  Rec 'chats' ([ordered]@{ part='chats'; id=$id; app=$AppName[$br]; exe=$r.fg.exe; version=$AppVer[$br]; field='textarea #inp (chat.html, режим стенда, интерфейс английский)'
+    action='щелчок мышью по кнопке чата, пауза, клавиша 0x1F'; from_chat=$prev; to_chat=$to; cold=$cold; pause_ms=$pause; pause_real_ms=$real; idle_ms=$idle
+    start_layout=$f0.layout; start_fixed=$st.fixed; expected_lang=$to; expected_layout=$Klid[$to]; observed_layout=$r.fg.layout; expected_char=$Probe[$to]; observed_char=$r.text
+    chat_after=$now; valid=(-not $bad); invalid_why=$bad; ok=$ok; context=@($dg.ctx); diag=@($dg.other)
+    verified_by='раскладка — ls-spike fg; знак и открытый чат — заголовок окна страницы (inp=…, chat=…)' })
+  "{0} chats {1}: ok={2}{3} {4}->{5} пауза {6} начало {7} стало {8} знак [{9}] | {10}" -f $br, $id, $ok, $(if ($bad) { " НЕДЕЙСТВИТЕЛЬНА ($bad)" } else { '' }), $prev, $to, $real, $LangOf[[string]$f0.layout], $LangOf[[string]$r.fg.layout], $r.text, (Ctx-Sum $dg.ctx)
+  if ($now -ne $to) { $null = Calibrate-Geo; $null = Open-Chat $to }
+}
+# Разбор слова части immediate: single — всё слово в одной раскладке; mixed — знаки из разных; damaged — потеря или лишнее
+function Word-Kind([string]$keys, [string]$got) {
+  $one = @('en','ru','uk' | ? { (Render $keys $_) -ceq $got })
+  if ($one.Count) { return [pscustomobject]@{ kind = 'single'; layouts = ($one -join '|') } }
+  if ($got.Length -eq $keys.Length) {
+    $per = @()
+    for ($n = 0; $n -lt $keys.Length; $n++) { $k = [string]$keys[$n]; $g = [string]$got[$n]; $per += (@('en','ru','uk' | ? { (Render $k $_) -ceq $g }) -join '|') }
+    if (-not @($per | ? { -not $_ }).Count) { return [pscustomobject]@{ kind = 'mixed'; layouts = ($per -join ',') } }
+  }
+  [pscustomobject]@{ kind = 'damaged'; layouts = '' }
+}
+# immediate: щелчок по чату и сразу слово из шести клавиш (FR-16): $lead мс до первой клавиши, $gap мс между клавишами
+function Imm-Trial([string]$br, [string]$to, [int]$lead, [int]$gap, [string]$keys, [string]$id, [Random]$rnd) {
+  $idle = $rnd.Next(500, 1201); Start-Sleep -Milliseconds $idle
+  $st = Ensure-WrongStart $to; $f0 = $st.fg; $prev = Title-Chat $f0.title
+  $xy = Geo-Point $to
+  $null = Diag-Take
+  Mouse-Click $xy[0] $xy[1]; $sw = [Diagnostics.Stopwatch]::StartNew()
+  Wait-Until $sw $lead; $real = [int]$sw.Elapsed.TotalMilliseconds
+  $typeMs = Type-Paced $keys $gap
+  Start-Sleep -Milliseconds 1300   # запоздалое решение (чтение через 250 мс и ещё одно через 600 мс) успевает случиться
+  $r = Read-Inp 'inp'; $dg = Diag-Take
+  $now = Title-Chat $r.fg.title; $script:CurChat = $now
+  $wk = Word-Kind $keys $r.text
+  $bad = if ($now -ne $to) { 'щелчок не открыл нужный чат' } elseif ($f0.layout -eq $Klid[$to]) { 'начальная раскладка совпала с ожидаемой' } else { '' }
+  $ok = (-not $bad) -and ($wk.kind -eq 'single')
+  Rec 'immediate' ([ordered]@{ part='immediate'; id=$id; app=$AppName[$br]; exe=$r.fg.exe; version=$AppVer[$br]; field='textarea #inp (chat.html, режим стенда)'
+    action='щелчок мышью по кнопке чата и сразу шесть клавиш'; from_chat=$prev; to_chat=$to; variant="$lead/$gap"; lead_ms=$lead; lead_real_ms=$real; gap_ms=$gap; type_ms=$typeMs; idle_ms=$idle
+    keys=$keys; in_en=(Render $keys 'en'); in_ru=(Render $keys 'ru'); in_uk=(Render $keys 'uk'); start_layout=$f0.layout; start_fixed=$st.fixed; expected_lang=$to
+    observed_text=$r.text; word_kind=$wk.kind; word_layouts=$wk.layouts; observed_layout=$r.fg.layout; chat_after=$now
+    valid=(-not $bad); invalid_why=$bad; ok=$ok; context=@($dg.ctx); diag=@($dg.other)
+    verified_by='текст и открытый чат — заголовок окна страницы (inp=…, chat=…); раскладка после слова — ls-spike fg' })
+  "{0} immediate {1}: ok={2}{3} {4}->{5} {6} [{7}] {8} ({9}) раскладка после {10} | {11}" -f $br, $id, $ok, $(if ($bad) { " НЕДЕЙСТВИТЕЛЬНА ($bad)" } else { '' }), $prev, $to, $keys, $r.text, $wk.kind, $wk.layouts, $LangOf[[string]$r.fg.layout], (Ctx-Sum $dg.ctx)
+  if ($now -ne $to) { $null = Calibrate-Geo; $null = Open-Chat $to }
+}
+
+# --- документы и программы для окон
+function Write-GuestFile([string]$path, [string]$text) { G { param($p, $t) [IO.File]::WriteAllText($p, $t, (New-Object Text.UTF8Encoding($false))) } @($path, $text) }
+function Read-FileStable([string]$path) {
+  $prev = (FileText $path) -replace "`r", ''
+  foreach ($n in 1..8) { Start-Sleep -Milliseconds 250; $cur = (FileText $path) -replace "`r", ''; if ($cur -ceq $prev) { return $cur }; $prev = $cur }
+  $prev
+}
+function Open-Notepad([string]$file) { & "$VmDir\guest-ui.ps1" -Exe notepad.exe -Arguments $file; Start-Sleep 5 }
+# VS Code как в m3-vm.ps1; настройки как в c-b6.ps1 плюс выключенная поддержка специальных возможностей: тогда текст
+# документа через UI Automation не отдаётся и остаётся путь через распознавание с экрана (опыт B, ADR-011).
+function Open-VsCode([string]$file) {
+  G { New-Item -ItemType Directory -Force 'C:\ls\vsc-ud\User' | Out-Null
+      [IO.File]::WriteAllText('C:\ls\vsc-ud\User\settings.json', '{"telemetry.telemetryLevel":"off","workbench.startupEditor":"none","update.mode":"none","extensions.autoUpdate":false,"extensions.autoCheckUpdates":false,"workbench.enableExperiments":false,"security.workspace.trust.enabled":false,"files.encoding":"utf8","editor.accessibilitySupport":"off"}', (New-Object Text.UTF8Encoding($false))) }
+  & "$VmDir\guest-ui.ps1" -Exe 'C:\ls\apps\vscode\Code.exe' -Arguments "--user-data-dir=C:\ls\vsc-ud --extensions-dir=C:\ls\vsc-ext --disable-extensions --skip-welcome $file"
+  Start-Sleep 14
+}
+# Открыть окна набора и поставить каретку в конец документов. Возвращает описания окон по порядку.
+function Open-Windows([string[]]$names) {
+  $defs = @($names | % { if (-not $WinDef.ContainsKey($_)) { throw "стенд: неизвестное окно $_ (есть: $($WinDef.Keys -join ', '))" }; $WinDef[$_] })
+  if (@($defs | ? { $_.app -eq 'vscode' }).Count -gt 1) { throw 'стенд: два файла VS Code откроются вкладками одного окна; оставьте в наборе одно окно VS Code' }
+  Stop-LsAgent; Stop-Procs @('notepad', 'Code', 'chrome', 'msedge', 'KeePassXC'); Start-Sleep 2; Ensure-Other
+  foreach ($d in $defs) { if ($d.kind -eq 'file') { Write-GuestFile $d.file $DocText[$d.lang] } }
+  foreach ($d in $defs) {
+    if ($d.app -eq 'notepad') { Open-Notepad $d.file } elseif ($d.app -eq 'vscode') { Open-VsCode $d.file } else { $null = Start-ChatBrowser $d.app $d.lang }
+  }
+  foreach ($d in $defs) {
+    $f = Activate $d.win 800
+    if ($f.title -notlike "*$($d.win)*") { throw "стенд: окно «$($d.win)» не найдено (впереди $($f.exe) [$($f.title)]). Блокнот мог открыть второй файл вкладкой: уберите nen из -WinSet." }
+    if ($d.kind -eq 'file') { Key-CtrlEnd; Start-Sleep -Milliseconds 300 }
+    Write-Host "  окно $($d.win): $($f.exe) [$($f.title)] фокус $($f.focus_class)"   # не в выход функции: она возвращает описания окон
+  }
+  ,$defs
+}
+# Знак пробной клавиши в окне $d. Файл: что добавилось в конец документа после Ctrl+S. Знак затем стирается
+# (и документ сохраняется), чтобы язык документа оставался прежним.
+function Read-Probe($d, [string]$webField = 'inp') {
+  if ($d.kind -eq 'web') {
+    $r = Read-Inp $webField
+    if ($r.text.Length -ge 1) { foreach ($n in 1..([math]::Min(3, $r.text.Length))) { Key-Backspace; Start-Sleep -Milliseconds 80 } }
+    return [pscustomobject]@{ char = $r.text; note = '' }
+  }
+  Key-Ctrl 's'; Start-Sleep -Milliseconds 800
+  $t = Read-FileStable $d.file; $orig = $DocText[$d.lang]
+  if (-not $t.StartsWith($orig, [StringComparison]::Ordinal)) { return [pscustomobject]@{ char = $null; note = 'документ изменён не в конце' } }
+  $add = $t.Substring($orig.Length)
+  if ($add.Length -ge 1 -and $add.Length -le 3) { foreach ($n in 1..$add.Length) { Key-Backspace; Start-Sleep -Milliseconds 80 }; Key-Ctrl 's'; Start-Sleep -Milliseconds 600 }
+  [pscustomobject]@{ char = $add; note = $(if ($add.Length -gt 3) { 'в конце документа больше трёх лишних знаков, не стёрты' } else { '' }) }
+}
+# Вход в окно настоящим Alt+Tab (перед этим Prepare-Entry), пауза, пробная клавиша. Возвращает fg, знак и журнал.
+function Enter-Trial($d, [int]$pause, [string]$webField = 'inp') {
+  $null = Diag-Take
+  Key-AltTab; $sw = [Diagnostics.Stopwatch]::StartNew()
+  Wait-Until $sw $pause; $real = [int]$sw.Elapsed.TotalMilliseconds
+  Key-Probe
+  Start-Sleep -Milliseconds 350
+  $f = (Ui @('fg'))[0]
+  $entered = ($f.title -like "*$($d.win)*")
+  $pr = if ($entered) { Read-Probe $d $webField } else { [pscustomobject]@{ char = $null; note = '' } }   # в чужом окне ничего не стираем
+  $dg = Diag-Take
+  [pscustomobject]@{ fg = $f; entered = $entered; char = $pr.char; note = $pr.note; real = $real; dg = $dg }
+}
+# Версии программ в ВМ (для записей и отчёта)
+function Get-AppVersions {
+  G { $v = @{}
+      foreach ($kv in @(@('edge', 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'), @('chrome', 'C:\Program Files\Google\Chrome\Application\chrome.exe'), @('vscode', 'C:\ls\apps\vscode\Code.exe'))) {
+        if (Test-Path $kv[1]) { $v[$kv[0]] = [string](Get-Item $kv[1]).VersionInfo.ProductVersion } }
+      # -ErrorAction SilentlyContinue: ошибка без остановки в ВМ на хосте (где $ErrorActionPreference = Stop) оборвала бы стенд
+      try { $v['notepad'] = [string](Get-AppxPackage Microsoft.WindowsNotepad -ErrorAction SilentlyContinue | Select-Object -First 1).Version } catch { $v['notepad'] = '' }
+      try { $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue; $v['windows'] = "$($os.Caption) $($os.Version)" } catch { $v['windows'] = '' }
+      $v }
+}
+# Секунды процессора всех процессов с такими именами (в ВМ)
+function Cpu-Of([string[]]$names) {
+  [double](G { param($list) $sum = 0.0; foreach ($p in (Get-Process -Name ($list -split ',') -ErrorAction SilentlyContinue)) { try { $sum += $p.TotalProcessorTime.TotalSeconds } catch { } }; $sum } @($names -join ','))
+}
+function Browser-Proc([string]$br) { if ($br -eq 'edge') { 'msedge' } else { 'chrome' } }
+
+# --- части
+function Run-Chats([string]$br) {
+  $rnd = New-Object Random ($Seed + 1000 * ([array]::IndexOf(@('edge','chrome'), $br) + 1))
+  Setup-Browser $br '1' "chats-$br"
+  # Холодные запуски: браузер запускается заново при работающем агенте; первая же попытка — щелчок по чату.
+  # Координаты кнопок — из калибровки первого запуска (окно развёрнуто, страница та же); промах виден по chat=.
+  for ($c = 0; $c -lt $ColdStarts; $c++) {
+    $to = $Cycle[$c % $Cycle.Count]; $w = @('en','ru','uk' | ? { $_ -ne $to })[$c % 2]
+    Start-Browser $br @('--start-maximized', ($ChatUrl + '?stand=1'))
+    $null = Set-OutsideLayout $Klid[$w]
+    $f = Activate $BrowserWin 1500
+    if ($f.title -notlike '*LS-Spike Chat*') { throw "стенд: после перезапуска страница чата не на переднем плане ($($f.exe) [$($f.title)])" }
+    $script:CurChat = ''
+    Chat-Trial $br $to $PauseMs "$br-cold$($c + 1)" $true $rnd
+  }
+  $t0 = Get-Date; $cpuB = Cpu-Of @(Browser-Proc $br); $cpuA = Cpu-Of @('ls-agent'); $n = 0
+  foreach ($pause in (@($PauseMs) + @($InfoPauses))) {
+    for ($k = 0; $k -lt $Reps * $Cycle.Count; $k++) { Chat-Trial $br (Next-Chat) $pause "$br-p$pause-$($k + 1)" $false $rnd; $n++ }
+  }
+  # Нагрузка за серию (NFR-04, справочно): секунды процессора браузера и агента
+  $sec = ((Get-Date) - $t0).TotalSeconds
+  Rec 'load' ([ordered]@{ part='load'; phase='chats'; app=$AppName[$br]; version=$AppVer[$br]; agent='ls-agent --chat'; clicks=$n; seconds=[math]::Round($sec, 1)
+    browser_cpu_s=[math]::Round((Cpu-Of @(Browser-Proc $br)) - $cpuB, 2); agent_cpu_s=[math]::Round((Cpu-Of @('ls-agent')) - $cpuA, 2); verified_by='Get-Process в ВМ, TotalProcessorTime до и после' })
+  End-Part @(Browser-Proc $br)
+}
+
+function Run-Immediate([string]$br) {
+  $rnd = New-Object Random ($Seed + 2000 + 100 * ([array]::IndexOf(@('edge','chrome'), $br) + 1))
+  Setup-Browser $br '1' "immediate-$br"
+  foreach ($v in $ImmVariants) {
+    $lead = [int]($v -split '/')[0]; $gap = [int]($v -split '/')[1]
+    for ($k = 0; $k -lt $Reps * $Cycle.Count; $k++) { Imm-Trial $br (Next-Chat) $lead $gap ($ImmWords[$k % $ImmWords.Count]) "$br-$lead-$gap-$($k + 1)" $rnd }
+  }
+  End-Part @(Browser-Proc $br)
+}
+
+# windows: жалоба владельца «язык не меняется при переходе в другое окно». Три окна с текстом на разных языках,
+# вход настоящим Alt+Tab с чужой раскладкой, пауза, пробная клавиша.
+function Run-Windows {
+  $defs = Open-Windows $WinSet
+  $script:LayoutMode = Detect-LayoutMode $defs[0].win
+  "  раскладка окон: $($script:LayoutMode)"
+  $script:AgentExtra = ''
+  "  " + (Start-ChatAgent 'windows')
+  "  " + (Assert-ChatAlive $defs[0].win)
+  foreach ($rep in 1..$Reps) {
+    $ti = 0
+    foreach ($d in $defs) {
+      $w = @('en','ru','uk' | ? { $_ -ne $d.lang })[($rep + $ti) % 2]; $ti++
+      $pre = Prepare-Entry $d.win $Klid[$w]
+      $e = Enter-Trial $d $PauseMs
+      $bad = if (-not $e.entered) { 'Alt+Tab привёл в другое окно' } elseif ($pre.layout -eq $Klid[$d.lang]) { 'начальная раскладка совпала с ожидаемой' } else { '' }
+      $ok = (-not $bad) -and ($e.fg.layout -eq $Klid[$d.lang]) -and ([string]$e.char -ceq $Probe[$d.lang])
+      Rec 'windows' ([ordered]@{ part='windows'; id="$($d.win)-$rep"; app=$AppName[$d.app]; exe=$e.fg.exe; version=$AppVer[$d.app]; field=$d.field; window=$d.win
+        action='Alt+Tab из Проводника, пауза, клавиша 0x1F'; pause_ms=$PauseMs; pause_real_ms=$e.real; start_layout=$pre.layout; expected_lang=$d.lang; expected_layout=$Klid[$d.lang]
+        observed_layout=$e.fg.layout; expected_char=$Probe[$d.lang]; observed_char=$e.char; note=$e.note; fg_title_ok=$e.entered; focus_class=$e.fg.focus_class
+        valid=(-not $bad); invalid_why=$bad; ok=$ok; context=@($e.dg.ctx); diag=@($e.dg.other); verified_by="раскладка — ls-spike fg; знак — $($d.how)" })
+      "windows {0}#{1}: ok={2}{3} начало {4} ждали {5} стало {6} знак [{7}] {8}| {9}" -f $d.win, $rep, $ok, $(if ($bad) { " НЕДЕЙСТВИТЕЛЬНА ($bad)" } else { '' }), $LangOf[[string]$pre.layout], $d.lang, $LangOf[[string]$e.fg.layout], $e.char, $e.note, (Ctx-Sum $e.dg.ctx)
+    }
+  }
+  End-Part @('notepad', 'Code', 'chrome', 'msedge')
+}
+
+# manual (FR-17): в русском чате человек сам меняет раскладку горячей клавишей и набирает слово; затем
+#   same_click — щелчок в том же чате: раскладка остаётся его; return — уход в другое окно и возврат: остаётся его
+#   (в другом окне стенд включает третью раскладку, чтобы возврат было видно); other_chat — другой чат: язык чата.
+function Run-Manual([string]$br) {
+  Setup-Browser $br '1' "manual-$br"
+  $hk = Detect-Hotkey
+  "  горячая клавиша смены раскладки: $hk"
+  $field = 'textarea #inp (chat.html, режим стенда)'
+  foreach ($rep in 1..$Reps) {
+    $null = Activate $BrowserWin 700
+    $null = Open-Chat 'ru'; Start-Sleep -Milliseconds 900
+    $fa = (Ui @('fg'))[0]; $null = Diag-Take
+    # ручная смена: раскладка должна стать не русской (не языком чата)
+    $fm = $fa; $presses = 0
+    do { Press-Hotkey $hk; $presses++; $fm = (Ui @('fg'))[0] } while ($fm.layout -eq $RU -and $presses -lt 3)
+    $ml = $LangOf[[string]$fm.layout]
+    if (-not $ml -or $ml -eq 'ru' -or $fm.title -notlike '*LS-Spike Chat*') {
+      Rec 'manual' ([ordered]@{ part='manual'; id="$br-$rep-hand"; step='hand'; app=$AppName[$br]; version=$AppVer[$br]; field=$field; hotkey=$hk; presses=$presses; auto_layout=$fa.layout; observed_layout=$fm.layout; valid=$false; invalid_why='горячая клавиша не дала раскладку, отличную от языка чата'; ok=$false; context=@(); diag=@(); verified_by='ls-spike fg' })
+      "$br manual #$rep`: НЕДЕЙСТВИТЕЛЬНА, после $presses нажатий $hk раскладка $($fm.layout)"; continue
+    }
+    $word = $HandWord[$ml]; $expText = (Render $word $ml) + ' '
+    Type-Keys ($word + ' ') 60; Start-Sleep -Milliseconds 600
+    $r = Read-Inp 'inp'; $dg = Diag-Take
+    $ok = ($r.fg.layout -eq $Klid[$ml]) -and ($r.text -ceq $expText)
+    Rec 'manual' ([ordered]@{ part='manual'; id="$br-$rep-hand"; step='hand'; app=$AppName[$br]; exe=$r.fg.exe; version=$AppVer[$br]; field=$field; action="в чате ru: $hk x$presses, слово $word и пробел"; hotkey=$hk; presses=$presses
+      auto_layout=$fa.layout; manual_lang=$ml; expected_layout=$Klid[$ml]; observed_layout=$r.fg.layout; expected_text=$expText; observed_text=$r.text; valid=$true; invalid_why=''; ok=$ok; context=@($dg.ctx); diag=@($dg.other)
+      verified_by='раскладка — ls-spike fg; текст — заголовок окна страницы (inp=…)' })
+    "$br manual #$rep hand: ok=$ok после чата ru авто $($LangOf[[string]$fa.layout]), рукой $ml, текст [$($r.text)] | $(Ctx-Sum $dg.ctx)"
+    $base = $r.text
+
+    # same_click: щелчок в поле того же чата; ждём повторное чтение (250 мс) и ещё одно (600 мс)
+    Click-El 'inp'; Start-Sleep -Milliseconds 1300
+    $f1 = (Ui @('fg'))[0]; Key-Probe; Start-Sleep -Milliseconds 350
+    $r = Read-Inp 'inp'; $dg = Diag-Take
+    $got = if ($r.text.Length -gt $base.Length) { $r.text.Substring($base.Length) } else { '' }
+    $ok = ($f1.layout -eq $Klid[$ml]) -and ($r.fg.layout -eq $Klid[$ml]) -and ($got -ceq $Probe[$ml])
+    Rec 'manual' ([ordered]@{ part='manual'; id="$br-$rep-same_click"; step='same_click'; app=$AppName[$br]; exe=$r.fg.exe; version=$AppVer[$br]; field=$field; action='щелчок мышью в поле того же чата, 1,3 с, клавиша 0x1F'; manual_lang=$ml
+      expected_layout=$Klid[$ml]; observed_layout=$r.fg.layout; layout_before_key=$f1.layout; expected_char=$Probe[$ml]; observed_char=$got; chat_after=(Title-Chat $r.fg.title); valid=$true; invalid_why=''; ok=$ok; context=@($dg.ctx); diag=@($dg.other)
+      verified_by='раскладка — ls-spike fg; знак — заголовок окна страницы (inp=…)' })
+    "$br manual #$rep same_click: ok=$ok раскладка $($LangOf[[string]$r.fg.layout]) знак [$got] | $(Ctx-Sum $dg.ctx)"
+    $base = $r.text
+
+    # return: фокус в Проводник (там третья раскладка), обратно настоящим Alt+Tab
+    $third = @('en','ru','uk' | ? { $_ -ne 'ru' -and $_ -ne $ml })[0]
+    $pre = Set-OutsideLayout $Klid[$third]; $null = Diag-Take
+    Key-AltTab; $sw = [Diagnostics.Stopwatch]::StartNew(); Wait-Until $sw $PauseMs; $real = [int]$sw.Elapsed.TotalMilliseconds
+    Key-Probe; Start-Sleep -Milliseconds 350
+    $r = Read-Inp 'inp'; $dg = Diag-Take
+    $back = ($r.fg.title -like '*LS-Spike Chat*')
+    $got = if ($r.text.Length -gt $base.Length) { $r.text.Substring($base.Length) } else { '' }
+    $bad = if (-not $back) { 'Alt+Tab привёл в другое окно' } else { '' }
+    $ok = (-not $bad) -and ($r.fg.layout -eq $Klid[$ml]) -and ($got -ceq $Probe[$ml])
+    Rec 'manual' ([ordered]@{ part='manual'; id="$br-$rep-return"; step='return'; app=$AppName[$br]; exe=$r.fg.exe; version=$AppVer[$br]; field=$field; action='в Проводник и обратно (Alt+Tab), пауза, клавиша 0x1F'; manual_lang=$ml; pause_ms=$PauseMs; pause_real_ms=$real
+      outside_layout=$pre.layout; expected_layout=$Klid[$ml]; observed_layout=$r.fg.layout; expected_char=$Probe[$ml]; observed_char=$got; chat_after=(Title-Chat $r.fg.title); valid=(-not $bad); invalid_why=$bad; ok=$ok; context=@($dg.ctx); diag=@($dg.other)
+      verified_by='раскладка — ls-spike fg; знак — заголовок окна страницы (inp=…)' })
+    "$br manual #$rep return: ok=$ok$(if ($bad) { " НЕДЕЙСТВИТЕЛЬНА ($bad)" }) снаружи $third, стало $($LangOf[[string]$r.fg.layout]) знак [$got] | $(Ctx-Sum $dg.ctx)"
+    if (-not $back) { $null = Activate $BrowserWin 900 }
+
+    # other_chat: другой чат (язык не чата ru и не ручной раскладки) — ручной выбор забыт, включается язык переписки
+    $f0 = (Ui @('fg'))[0]; $xy = Geo-Point $third; $null = Diag-Take
+    Mouse-Click $xy[0] $xy[1]; $sw = [Diagnostics.Stopwatch]::StartNew(); Wait-Until $sw $PauseMs; $real = [int]$sw.Elapsed.TotalMilliseconds
+    Key-Probe; Start-Sleep -Milliseconds 350
+    $r = Read-Inp 'inp'; $dg = Diag-Take
+    $now = Title-Chat $r.fg.title; $script:CurChat = $now
+    $bad = if ($now -ne $third) { 'щелчок не открыл нужный чат' } elseif ($f0.layout -eq $Klid[$third]) { 'начальная раскладка совпала с ожидаемой' } else { '' }
+    $ok = (-not $bad) -and ($r.fg.layout -eq $Klid[$third]) -and ($r.text -ceq $Probe[$third])
+    Rec 'manual' ([ordered]@{ part='manual'; id="$br-$rep-other_chat"; step='other_chat'; app=$AppName[$br]; exe=$r.fg.exe; version=$AppVer[$br]; field=$field; action='щелчок мышью по кнопке другого чата, пауза, клавиша 0x1F'; manual_lang=$ml; to_chat=$third; pause_ms=$PauseMs; pause_real_ms=$real
+      start_layout=$f0.layout; expected_layout=$Klid[$third]; observed_layout=$r.fg.layout; expected_char=$Probe[$third]; observed_char=$r.text; chat_after=$now; valid=(-not $bad); invalid_why=$bad; ok=$ok; context=@($dg.ctx); diag=@($dg.other)
+      verified_by='раскладка — ls-spike fg; знак и открытый чат — заголовок окна страницы (inp=…, chat=…)' })
+    "$br manual #$rep other_chat: ok=$ok$(if ($bad) { " НЕДЕЙСТВИТЕЛЬНА ($bad)" }) чат $third, стало $($LangOf[[string]$r.fg.layout]) знак [$($r.text)] | $(Ctx-Sum $dg.ctx)"
+    if ($now -ne $third) { $null = Calibrate-Geo }
+  }
+  End-Part @(Browser-Proc $br)
+}
+
+# password (FR-08): страница чата с полем пароля под русской перепиской (chat.html?stand=pw-ru), фокус в поле пароля.
+# Вход в окно с чужой раскладкой (EN или UK), 1 с: раскладка не меняется, в журнале причина password, чтений нет.
+# Значение поля пароля — пробный знак стенда (вымышленное), видно в заголовке страницы как pw=….
+function Run-Password([string]$br) {
+  Setup-Browser $br 'pw-ru' "password-$br"
+  Click-El 'pw'; Start-Sleep -Milliseconds 500     # калибровка увела фокус со страницы: возвращаем его в поле пароля
+  $d = @{ kind='web'; win=$BrowserWin }
+  foreach ($rep in 1..$Reps) {
+    $w = @('en', 'uk')[$rep % 2]
+    $pre = Prepare-Entry $BrowserWin $Klid[$w]
+    $e = Enter-Trial $d 1000 'pw'
+    $pwLine = Has-Why $e.dg.ctx 'password'; $reads = @($e.dg.ctx | ? { $_.status -eq 'read' }).Count
+    $bad = if (-not $e.entered) { 'Alt+Tab привёл в другое окно' } else { '' }
+    $ok = (-not $bad) -and ($e.fg.layout -eq $Klid[$w]) -and ([string]$e.char -ceq $Probe[$w]) -and $pwLine -and ($reads -eq 0)
+    Rec 'password' ([ordered]@{ part='password'; id="$br-$rep"; app=$AppName[$br]; exe=$e.fg.exe; version=$AppVer[$br]; field='input type=password #pw под перепиской ru (chat.html?stand=pw-ru, значение тестовое)'
+      action='Alt+Tab из Проводника в окно с фокусом в поле пароля, 1 с, клавиша 0x1F'; pause_ms=1000; pause_real_ms=$e.real; start_layout=$pre.layout; expected_layout=$Klid[$w]; observed_layout=$e.fg.layout
+      expected_char=$Probe[$w]; observed_char=$e.char; journal_password=$pwLine; journal_reads=$reads; valid=(-not $bad); invalid_why=$bad; ok=$ok; context=@($e.dg.ctx); diag=@($e.dg.other)
+      verified_by='раскладка — ls-spike fg; знак — заголовок окна страницы (pw=…); причина — журнал агента' })
+    "$br password #$rep`: ok=$ok$(if ($bad) { " НЕДЕЙСТВИТЕЛЬНА ($bad)" }) начало $w стало $($LangOf[[string]$e.fg.layout]) знак [$($e.char)] password=$pwLine чтений=$reads | $(Ctx-Sum $e.dg.ctx)"
+  }
+  End-Part @(Browser-Proc $br)
+}
+
+# editor: путь через распознавание с экрана. VS Code с русским текстом, специальные возможности выключены: ждём src=screen.
+# Нет распознавателя с кириллицей (c-ocr.ps1 -ListOnly) — запись skipped, это не сбой программы.
+function Run-Editor {
+  G { New-Item -ItemType Directory -Force C:\ls\ocr | Out-Null; Remove-Item C:\ls\ocr-last.json -ErrorAction SilentlyContinue }
+  Copy-Item -ToSession (Sess) -Path (Join-Path $PSScriptRoot 'c-ocr.ps1') -Destination 'C:\ls\ocr\c-ocr.ps1' -Force
+  $null = & "$VmDir\guest-ui.ps1" -Exe powershell.exe -Arguments '-NoProfile -ExecutionPolicy Bypass -File C:\ls\ocr\c-ocr.ps1 -Name list -ListOnly' -Wait -TimeoutSec 120
+  $j = [string](G { if (Test-Path C:\ls\ocr-last.json) { [IO.File]::ReadAllText('C:\ls\ocr-last.json', [Text.Encoding]::UTF8) } else { '' } })
+  $recs = @(); if ($j) { $recs = @(($j | ConvertFrom-Json).available_recognizer_languages) }
+  $cyr = @($recs | ? { $_ -match '^(ru|uk|be|bg|mk|sr-Cyrl|kk)' })
+  "editor: распознаватели в ВМ: $($recs -join ', ')"
+  if (-not $cyr.Count) {
+    Rec 'editor' ([ordered]@{ part='editor'; id='skipped'; app=$AppName['vscode']; version=$AppVer['vscode']; field=$WinDef['vru'].field; skipped='no recognizer'; recognizers=@($recs); valid=$false; invalid_why='в ВМ нет распознавателя с кириллицей'; ok=$false; context=@(); diag=@(); verified_by='c-ocr.ps1 -ListOnly (OcrEngine.AvailableRecognizerLanguages)' })
+    'editor: skipped: no recognizer'; return
+  }
+  $defs = Open-Windows @('vru'); $d = $defs[0]
+  $script:LayoutMode = Detect-LayoutMode $d.win
+  $script:AgentExtra = ''
+  "  " + (Start-ChatAgent 'editor')
+  "  " + (Assert-ChatAlive $d.win)
+  foreach ($rep in 1..$Reps) {
+    $w = @('en', 'uk')[$rep % 2]
+    $pre = Prepare-Entry $d.win $Klid[$w]
+    $e = Enter-Trial $d $EditorPauseMs
+    $sw = @($e.dg.ctx | ? { $_.why -eq 'switch' }); $screen = @($sw | ? { $_.src -eq 'screen' }).Count -gt 0
+    $bad = if (-not $e.entered) { 'Alt+Tab привёл в другое окно' } else { '' }
+    $ok = (-not $bad) -and ($e.fg.layout -eq $RU) -and ([string]$e.char -ceq $Probe['ru'])
+    Rec 'editor' ([ordered]@{ part='editor'; id="vscode-$rep"; app=$AppName['vscode']; exe=$e.fg.exe; version=$AppVer['vscode']; field=$d.field; window=$d.win; action='Alt+Tab из Проводника, пауза, клавиша 0x1F'
+      pause_ms=$EditorPauseMs; pause_real_ms=$e.real; start_layout=$pre.layout; expected_lang='ru'; expected_layout=$RU; observed_layout=$e.fg.layout; expected_char=$Probe['ru']; observed_char=$e.char; note=$e.note
+      src_screen=$screen; recognizers=@($recs); valid=(-not $bad); invalid_why=$bad; ok=$ok; context=@($e.dg.ctx); diag=@($e.dg.other); verified_by="раскладка — ls-spike fg; знак — $($d.how); источник языка — журнал агента (src)" })
+    "editor #$rep`: ok=$ok$(if ($bad) { " НЕДЕЙСТВИТЕЛЬНА ($bad)" }) начало $w стало $($LangOf[[string]$e.fg.layout]) знак [$($e.char)] src=screen:$screen | $(Ctx-Sum $e.dg.ctx)"
+  }
+  End-Part @('Code')
+}
+
+# load (NFR-04, справочно): те же щелчки по чатам без агента и с агентом (--chat) в только что запущенном браузере,
+# затем 30 с без ввода. Секунды процессора браузера и агента — цена чтения дерева элементов.
+function Run-Load([string]$br) {
+  Stop-LsAgent; Stop-Procs @('notepad', 'Code', 'KeePassXC'); Ensure-Other
+  $null = Start-ChatBrowser $br '1'
+  "  " + (Calibrate-Geo)
+  $script:LayoutMode = Detect-LayoutMode $BrowserWin
+  $script:DiagName = ''; $script:AgentArgs = ''
+  foreach ($phase in 'no_agent', 'agent') {
+    if ($phase -eq 'agent') { $script:AgentExtra = ''; "  " + (Start-ChatAgent "load-$br"); $null = Activate $BrowserWin 800 }
+    $t0 = Get-Date; $cpuB = Cpu-Of @(Browser-Proc $br); $cpuA = Cpu-Of @('ls-agent')
+    for ($k = 0; $k -lt $LoadClicks; $k++) { $to = Next-Chat; Click-El $to; $script:CurChat = $to; Start-Sleep -Milliseconds 600; Key-Probe; Start-Sleep -Milliseconds 750 }
+    $sec = ((Get-Date) - $t0).TotalSeconds
+    $o = [ordered]@{ part='load'; phase=$phase; app=$AppName[$br]; version=$AppVer[$br]; agent=$(if ($phase -eq 'agent') { 'ls-agent --chat' } else { 'не запущен' }); clicks=$LoadClicks; seconds=[math]::Round($sec, 1)
+      browser_cpu_s=[math]::Round((Cpu-Of @(Browser-Proc $br)) - $cpuB, 2); agent_cpu_s=[math]::Round((Cpu-Of @('ls-agent')) - $cpuA, 2); verified_by='Get-Process в ВМ, TotalProcessorTime до и после' }
+    Rec 'load' $o
+    "$br load $phase`: щелчков $LoadClicks за $($o['seconds']) с; процессор браузера $($o['browser_cpu_s']) с, агента $($o['agent_cpu_s']) с"
+  }
+  $t0 = Get-Date; $cpuB = Cpu-Of @(Browser-Proc $br); $cpuA = Cpu-Of @('ls-agent')
+  Start-Sleep 30
+  $o = [ordered]@{ part='load'; phase='idle'; app=$AppName[$br]; version=$AppVer[$br]; agent='ls-agent --chat'; clicks=0; seconds=[math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
+    browser_cpu_s=[math]::Round((Cpu-Of @(Browser-Proc $br)) - $cpuB, 2); agent_cpu_s=[math]::Round((Cpu-Of @('ls-agent')) - $cpuA, 2); verified_by='Get-Process в ВМ, TotalProcessorTime до и после' }
+  Rec 'load' $o
+  "$br load idle: $($o['seconds']) с без ввода; процессор браузера $($o['browser_cpu_s']) с, агента $($o['agent_cpu_s']) с"
+  End-Part @(Browser-Proc $br)
+}
+
+# --- запуск
+Start-Helper
+if ($CopyAgent) {
+  Stop-LsAgent
+  Copy-Item -ToSession (Sess) -Path $CopyAgent -Destination 'C:\ls\ls-agent.exe' -Force
+  "ls-agent.exe скопирован в ВМ из $CopyAgent"
+}
+$AgentSha = [string](G { (Get-FileHash C:\ls\ls-agent.exe).Hash })
+$AppVer = Get-AppVersions
+G { New-Item -ItemType Directory -Force C:\ls\pages | Out-Null }
+Copy-Item -ToSession (Sess) -Path (Join-Path $Repo 'spikes\pages\chat.html') -Destination 'C:\ls\pages\chat.html' -Force
+"chat-vm: прогон $RunId, метка $Tag, части $($Parts -join ','); агент: коммит $Commit, sha256 $AgentSha"
+"программы в ВМ: Edge $($AppVer['edge']), Chrome $($AppVer['chrome']), VS Code $($AppVer['vscode']), Блокнот $($AppVer['notepad']); $($AppVer['windows'])"
+foreach ($part in $Parts) {
+  $tp = Get-Date
+  switch ($part) {
+    'chats'     { foreach ($b in $Browsers) { Run-Chats $b } }
+    'immediate' { foreach ($b in $Browsers) { Run-Immediate $b } }
+    'windows'   { Run-Windows }
+    'manual'    { foreach ($b in $Browsers) { Run-Manual $b } }
+    'password'  { foreach ($b in $Browsers) { Run-Password $b } }
+    'editor'    { Run-Editor }
+    'load'      { foreach ($b in $Browsers) { Run-Load $b } }
+    default     { throw "стенд: неизвестная часть '$part' (есть: chats, immediate, windows, manual, password, editor, load)" }
+  }
+  "часть {0}: готово за {1:n1} мин" -f $part, ((Get-Date) - $tp).TotalMinutes
+}
+Stop-LsAgent
+& "$PSScriptRoot\chat-vm-report.ps1" -Tag $Tag -PauseMs $PauseMs -SummaryOnly
+
+# --- после прогона (по желанию): снимок восстановлен, ВМ выключена — как записано в прежних отчётах
+if ($Finish) {
+  if ($script:S) { Remove-PSSession $script:S -ErrorAction SilentlyContinue; $script:S = $null }
+  & "$VmDir\checkpoint.ps1" -Restore $Snapshot
+  Stop-VM -Name $VmName -TurnOff -Force
+  "ВМ $VmName`: снимок $Snapshot восстановлен, ВМ выключена"
+}
