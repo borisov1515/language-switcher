@@ -102,6 +102,13 @@ pub mod trace {
     pub const NO_RECOGNIZER: u32 = 1 << 15;
     /// Снимок или распознавание не удались.
     pub const SCREEN_FAILED: u32 = 1 << 16;
+    /// Каких заготовок не было перед чтением: обход предков, запрос для предков, запрос для
+    /// поиска, условие поиска. Вместе с `REBUILT` или `NO_TOOLS`; в `err` тогда код ошибки,
+    /// с которой заготовка не создалась в прошлый раз.
+    pub const WAS_NO_WALKER: u32 = 1 << 17;
+    pub const WAS_NO_UP: u32 = 1 << 18;
+    pub const WAS_NO_FIND: u32 = 1 << 19;
+    pub const WAS_NO_VISIBLE: u32 = 1 << 20;
 }
 
 /// Настройки функции 2.

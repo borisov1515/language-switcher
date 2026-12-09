@@ -331,11 +331,11 @@ impl Uia {
                 });
             }
             if self.visible.is_none() {
-                self.visible = self
-                    .uia
-                    .CreatePropertyCondition(UIA_IsOffscreenPropertyId, &variant_false())
-                    .or_else(|_| self.uia.CreateTrueCondition())
-                    .ok();
+                self.visible = self.keep(
+                    self.uia
+                        .CreatePropertyCondition(UIA_IsOffscreenPropertyId, &variant_false())
+                        .or_else(|_| self.uia.CreateTrueCondition()),
+                );
             }
         }
     }
@@ -475,8 +475,21 @@ impl Uia {
         let failed = (ContextStatus::Failed, Reading::empty());
         self.trace.set(0);
         self.kind.set(0);
-        self.err.set(0);
-        if !self.tools_ready() {
+        // Код ошибки прошлой неудачной попытки создать заготовки не стираем: он уйдёт в
+        // журнал вместе с этим чтением.
+        if self.tools_ready() {
+            self.err.set(0);
+        } else {
+            for (missing, bit) in [
+                (self.walker.is_none(), trace::WAS_NO_WALKER),
+                (self.up.is_none(), trace::WAS_NO_UP),
+                (self.find.is_none(), trace::WAS_NO_FIND),
+                (self.visible.is_none(), trace::WAS_NO_VISIBLE),
+            ] {
+                if missing {
+                    self.mark(bit);
+                }
+            }
             self.build_tools();
             self.mark(if self.tools_ready() {
                 trace::REBUILT
