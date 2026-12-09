@@ -442,13 +442,21 @@ impl Uia {
             FIELD_LETTERS,
         );
         let mut source = Source::Field;
+        // Над документом во всё окно переписки нет.
+        let tall = input.is_some_and(|r| nearby::is_tall(&r, window.as_ref()));
         if found.lang.is_some() {
-            let print = Print::of(field_lines.iter().copied());
+            // Документ: текст у курсора в другом месте того же документа другой, и по нему
+            // нельзя судить, что «чат сменился». Отпечаток пустой, ручной выбор раскладки
+            // в документе держится (FR-17). У поля сообщения отпечаток по черновику.
+            let print = if tall {
+                Print::default()
+            } else {
+                Print::of(field_lines.iter().copied())
+            };
             return (ContextStatus::Read, reading(found, source, print));
         }
 
-        // Видимый текст над полем. Над документом во всё окно переписки нет.
-        let tall = input.is_some_and(|r| nearby::is_tall(&r, window.as_ref()));
+        // Видимый текст над полем.
         let mut near: Vec<String> = Vec::new();
         let mut window_texts: Option<u32> = None;
         if let Some(input) = input.filter(|_| !tall) {

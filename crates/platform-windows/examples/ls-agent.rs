@@ -70,6 +70,11 @@ fn main() {
     }
     // Язык до первой буквы (функция 2).
     cfg.chat.enabled = args.iter().any(|a| a == "--chat");
+    if cfg.chat.enabled {
+        // Как в приложении: без этого прямоугольники элементов и снимок экрана расходятся
+        // при масштабе не 100 %.
+        ls_platform_windows::dpi::enable_per_monitor_v2();
+    }
     cfg.chat.screen = !args.iter().any(|a| a == "--chat-no-screen");
     if let Some(ms) = value("--chat-enter").and_then(|p| p.parse().ok()) {
         cfg.chat.enter_ms = ms;
