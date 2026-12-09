@@ -16,6 +16,9 @@ use ls_core::ports::{FieldInfo, LayoutCatalog};
 use ls_core::types::{InputEvent, KeyPos, LayoutId, Millis, Modifiers};
 use std::sync::Arc;
 
+mod chat;
+pub use chat::{ChatConfig, ContextAnswer, ContextRequest, ContextStatus};
+
 /// Окно и поле, куда сейчас идёт ввод.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Focus {
@@ -175,6 +178,11 @@ pub trait Os {
     /// Поставить перехват заново (сторож).
     fn reinstall_hooks(&mut self);
     fn log(&mut self, ev: &DiagEvent);
+    /// Прочитать в другом потоке текст у места ввода (функция 2); ответ придёт в
+    /// `Engine::on_context` с тем же номером.
+    fn read_context(&mut self, _focus: &Focus, _req: ContextRequest) {}
+    /// Строка журнала диагностики в готовом виде (JSON): только коды и числа.
+    fn log_line(&mut self, _json: &str) {}
 }
 
 #[derive(Debug, Clone)]
@@ -212,6 +220,9 @@ pub struct EngineConfig {
     /// мс после него и друг после друга (ADR-028). Поданные пачкой сразу за перенабором, они
     /// пропадали в Блокноте, и следующее исправление стирало лишнее.
     pub replay_pace_ms: u32,
+    /// Язык до первой буквы (функция 2). По умолчанию выключена: включает программа по
+    /// настройкам, а стенды — ключом запуска.
+    pub chat: ChatConfig,
 }
 
 impl EngineConfig {
@@ -226,6 +237,7 @@ impl EngineConfig {
             sync_split: false,
             sync_barrier: 0,
             replay_pace_ms: 10,
+            chat: ChatConfig::default(),
         }
     }
 }

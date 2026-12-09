@@ -20,6 +20,8 @@ pub mod autostart;
 #[cfg(windows)]
 pub mod badge;
 #[cfg(windows)]
+pub mod context;
+#[cfg(windows)]
 pub mod dpi;
 #[cfg(windows)]
 pub mod hook;
