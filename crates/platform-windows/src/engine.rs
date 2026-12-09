@@ -16,6 +16,12 @@ use ls_core::ports::{FieldInfo, LayoutCatalog};
 use ls_core::types::{InputEvent, KeyPos, LayoutId, Millis, Modifiers};
 use std::sync::Arc;
 
+mod chat;
+#[cfg(test)]
+mod chat_tests;
+pub use chat::trace as context_trace;
+pub use chat::{ChatConfig, ContextAnswer, ContextRequest, ContextStatus};
+
 /// Окно и поле, куда сейчас идёт ввод.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Focus {
@@ -175,6 +181,11 @@ pub trait Os {
     /// Поставить перехват заново (сторож).
     fn reinstall_hooks(&mut self);
     fn log(&mut self, ev: &DiagEvent);
+    /// Прочитать в другом потоке текст у места ввода (функция 2); ответ придёт в
+    /// `Engine::on_context` с тем же номером.
+    fn read_context(&mut self, _focus: &Focus, _req: ContextRequest) {}
+    /// Строка журнала диагностики в готовом виде (JSON): только коды и числа.
+    fn log_line(&mut self, _json: &str) {}
 }
 
 #[derive(Debug, Clone)]
@@ -212,6 +223,9 @@ pub struct EngineConfig {
     /// мс после него и друг после друга (ADR-028). Поданные пачкой сразу за перенабором, они
     /// пропадали в Блокноте, и следующее исправление стирало лишнее.
     pub replay_pace_ms: u32,
+    /// Язык до первой буквы (функция 2). По умолчанию выключена: включает программа по
+    /// настройкам, а стенды — ключом запуска.
+    pub chat: ChatConfig,
 }
 
 impl EngineConfig {
@@ -226,6 +240,7 @@ impl EngineConfig {
             sync_split: false,
             sync_barrier: 0,
             replay_pace_ms: 10,
+            chat: ChatConfig::default(),
         }
     }
 }
@@ -300,6 +315,10 @@ pub struct Engine<O: Os, C: LayoutCatalog> {
     last_reinstall: Millis,
     /// Сколько раз сторож переустановил перехват.
     pub reinstalls: u32,
+    /// Язык до первой буквы (функция 2).
+    /// Значение `Gate::switch_gestures`, уже учтённое при сверке раскладки.
+    gestures: u32,
+    chat: chat::ChatState,
 }
 
 impl<O: Os, C: LayoutCatalog> Engine<O, C> {
@@ -332,6 +351,8 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             sync_off: false,
             last_reinstall: 0,
             reinstalls: 0,
+            gestures: 0,
+            chat: chat::ChatState::default(),
         };
         let (now, focus) = (e.os.now(), e.os.focus());
         e.focus_changed(focus, now);
@@ -413,10 +434,15 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         self.app = AppInfo::default();
         self.layout_ok = false;
         self.probe_sent = None;
+        // Сочетания, нажатые до входа в окно (Alt+Shift+Tab), к его раскладке не относятся.
+        self.gestures = self.gate.switch_gestures();
         if let Some(f) = focus {
             self.app = self.os.app(&f);
             self.request_probe(&f, at);
             self.sync_layout(at, true);
+            self.chat_entered(at);
+        } else {
+            self.chat_cancel();
         }
     }
 
@@ -436,9 +462,20 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             Some(actual) => {
                 self.layout_ok = true;
                 if self.ctl.current_layout() != Some(&actual) {
+                    // Человек меняет раскладку сочетанием клавиш. Смена без него — дело
+                    // системы: общая раскладка переносится в окно, получившее фокус, чуть
+                    // позже самого фокуса, и ручным выбором это не считается.
+                    // Сочетание, нажатое, пока программа сама меняла раскладку, остаётся
+                    // за человеком: его смена придёт следом.
+                    let gestures = self.gate.switch_gestures();
+                    let manual = !ours && gestures != self.gestures;
+                    if manual {
+                        self.gestures = gestures;
+                        self.chat_manual(f.top, &actual);
+                    }
                     self.feed(InputEvent::LayoutChanged {
                         layout: actual,
-                        by_us: ours,
+                        by_us: !manual,
                         at,
                     });
                 }
@@ -547,6 +584,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
                     true,
                 );
                 self.sync_layout(at, true);
+                self.chat_entered(at);
             }
         } else if let Some(since) = self.moved.take() {
             // Фокус вернулся на прежний элемент: слово продолжается.
@@ -560,6 +598,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         }
         self.element = probe.element;
         self.text = probe.takes_text();
+        self.chat_probe(&probe);
         self.gate.set_field_known(probe.password.is_some());
         self.field = probe.password.map(|is_password| FieldInfo {
             app: self.app.name.clone(),
@@ -576,6 +615,9 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
     pub fn set_config(&mut self, cfg: EngineConfig) {
         self.ctl.config = cfg.core.clone();
         self.cfg = cfg;
+        if !self.cfg.chat.enabled || self.cfg.core.paused {
+            self.chat_cancel();
+        }
         self.rearm();
     }
 
@@ -596,6 +638,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
                     self.feed(InputEvent::Mouse { at });
                     if ev.kind == Kind::Mouse {
                         self.nav_at = Some(at);
+                        self.chat_recheck(at);
                     }
                 }
                 Kind::Key => self.on_key(&ev),
@@ -669,6 +712,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
                 self.note("skip", "late", keys, 0, false);
             }
         }
+        self.chat_key(ev, at);
         if self.ctl.buffer_len() == 0 {
             if is_navigation(ev) {
                 self.nav_at = Some(self.os.now());
@@ -929,6 +973,8 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         });
         if !switched {
             self.sync_layout(at, true);
+        } else if what == "fix" {
+            self.chat_fixed(focus.top, &set_layout);
         }
         let note = match (switched, guard.selection) {
             (false, _) => "layout_not_confirmed",

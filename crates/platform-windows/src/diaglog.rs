@@ -8,7 +8,7 @@ use std::io::Write;
 use std::path::Path;
 
 /// Имя программы для журнала: только латиница, цифры и `._-`.
-fn safe(name: &str) -> String {
+pub(crate) fn safe(name: &str) -> String {
     name.chars()
         .take(64)
         .map(|c| {

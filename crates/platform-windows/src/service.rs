@@ -1,8 +1,9 @@
 //! Служба исправления набора (функция 1): запускает потоки перехвата, контроллера, наблюдателя
 //! фокуса и чтения поля и связывает их (ADR-003, ADR-033).
 
+use crate::context::ContextReader;
 use crate::diaglog::DiagFile;
-use crate::engine::{Engine, EngineConfig, Probe};
+use crate::engine::{ContextAnswer, Engine, EngineConfig, Probe};
 use crate::gate::{Gate, GateStats};
 use crate::hook::{self, HookThread};
 use crate::inspect::Inspector;
@@ -22,6 +23,8 @@ use windows::Win32::System::Threading::{
 enum Msg {
     FocusHint,
     Probe(u64, Probe),
+    /// Ответ чтения текста у места ввода (функция 2).
+    Context(Box<ContextAnswer>),
     Config(Box<EngineConfig>),
     UndoHotkey,
     /// Поток перехвата запущен: его номер нужен сторожу.
@@ -46,6 +49,8 @@ pub struct TypingService {
 /// `uia`: сколько длились пробное и первое обращение к UI Automation, мс (0 — ещё не было).
 /// `mod_settles`: сколько задержанных Shift и Ctrl подано после перенабора.
 /// `sync`: ожидания окна при перенаборе (опыт `EngineConfig::sync_ms`).
+/// `chat_*`: сколько раз функция 2 включила раскладку и сколько раз читала текст у места ввода.
+#[allow(clippy::too_many_arguments)]
 fn stats_line(
     what: &str,
     s: &GateStats,
@@ -54,9 +59,11 @@ fn stats_line(
     (uia_warmup_ms, uia_first_ms): (u64, u64),
     mod_settles: u32,
     sync: SyncStats,
+    (chat_switches, chat_reads): (u32, u32),
+    reader_respawns: u32,
 ) -> String {
     format!(
-        "{{\"ev\":\"{what}\",\"hook_calls\":{},\"hook_max_us\":{},\"hook_over_1ms\":{},\"hold_trips\":{},\"overflows\":{},\"hook_reinstalls\":{reinstalls},\"inspector_respawns\":{respawns},\"uia_warmup_ms\":{uia_warmup_ms},\"uia_first_ms\":{uia_first_ms},\"mod_settles\":{mod_settles},\"sync_calls\":{},\"sync_total_ms\":{},\"sync_max_ms\":{},\"sync_timeouts\":{}}}",
+        "{{\"ev\":\"{what}\",\"hook_calls\":{},\"hook_max_us\":{},\"hook_over_1ms\":{},\"hold_trips\":{},\"overflows\":{},\"hook_reinstalls\":{reinstalls},\"inspector_respawns\":{respawns},\"uia_warmup_ms\":{uia_warmup_ms},\"uia_first_ms\":{uia_first_ms},\"mod_settles\":{mod_settles},\"sync_calls\":{},\"sync_total_ms\":{},\"sync_max_ms\":{},\"sync_timeouts\":{},\"chat_switches\":{chat_switches},\"chat_reads\":{chat_reads},\"reader_respawns\":{reader_respawns}}}",
         s.hook_calls,
         s.hook_max_us,
         s.hook_over_1ms,
@@ -89,12 +96,17 @@ fn run(
         }
     };
     let me = std::thread::current();
+    let (context_tx, me2) = (probe_tx.clone(), me.clone());
     let inspector = Inspector::start(move |token, probe| {
         let _ = probe_tx.send(Msg::Probe(token, probe));
         me.unpark();
     });
+    let reader = ContextReader::start(classifier.clone(), move |answer| {
+        let _ = context_tx.send(Msg::Context(Box::new(answer)));
+        me2.unpark();
+    });
     let diag = diag.and_then(|p| DiagFile::open(&p).ok());
-    let os = WinOs::new(gate.clone(), inspector, hook_thread, diag);
+    let os = WinOs::new(gate.clone(), inspector, reader, hook_thread, diag);
     let mut engine = Engine::new(os, WinCatalog::new(), classifier, gate.clone(), cfg);
     engine.os_mut().log_raw(&format!(
         "{{\"ev\":\"start\",\"version\":\"{}\"}}",
@@ -112,6 +124,7 @@ fn run(
             match rx.try_recv() {
                 Ok(Msg::FocusHint) => hint = true,
                 Ok(Msg::Probe(token, probe)) => engine.on_probe(token, probe),
+                Ok(Msg::Context(answer)) => engine.on_context(*answer),
                 Ok(Msg::Config(cfg)) => engine.set_config(*cfg),
                 Ok(Msg::UndoHotkey) => engine.undo_hotkey(),
                 Ok(Msg::Hook(_)) => {}
@@ -124,6 +137,8 @@ fn run(
                         engine.os().inspector_warm_times(),
                         engine.os().mod_settles(),
                         engine.os().sync_stats(),
+                        engine.chat_counts(),
+                        engine.os().reader_respawns(),
                     );
                     engine.os_mut().log_raw(&line);
                     return;
@@ -136,6 +151,7 @@ fn run(
             engine.on_focus_hint();
         }
         engine.pump();
+        engine.chat_tick();
         if last_idle.elapsed() >= IDLE_EVERY {
             last_idle = Instant::now();
             engine.idle();
@@ -150,10 +166,16 @@ fn run(
                 engine.os().inspector_warm_times(),
                 engine.os().mod_settles(),
                 engine.os().sync_stats(),
+                engine.chat_counts(),
+                engine.os().reader_respawns(),
             );
             engine.os_mut().log_raw(&line);
         }
-        std::thread::park_timeout(IDLE_EVERY);
+        // Чтение текста у места ввода назначено на определённый момент: просыпаемся к нему.
+        let nap = engine.chat_wait().map_or(IDLE_EVERY, |ms| {
+            IDLE_EVERY.min(Duration::from_millis(ms.max(1)))
+        });
+        std::thread::park_timeout(nap);
     }
 }
 

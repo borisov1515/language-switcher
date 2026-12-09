@@ -92,7 +92,10 @@ mod imp {
     /// не показываются.
     fn engine_config(model: &Model) -> EngineConfig {
         let mut cfg = EngineConfig::new(model.controller_config());
-        let hotkeys = model.store().get().hotkeys;
+        let settings = model.store().get();
+        // Язык до первой буквы (функция 2, FR-21: включается отдельно от исправления набора).
+        cfg.chat.enabled = settings.chat_language;
+        let hotkeys = settings.hotkeys;
         cfg.hotkeys = HotkeyAction::ALL
             .into_iter()
             .filter(|a| a.wired())
@@ -108,7 +111,8 @@ mod imp {
         cfg
     }
 
-    /// Исправление слов, набранных не в той раскладке (функция 1).
+    /// Исправление слов, набранных не в той раскладке (функция 1), и язык до первой буквы
+    /// (функция 2): обе работают в одном потоке контроллера.
     pub struct Typing(TypingService);
 
     impl Typing {
