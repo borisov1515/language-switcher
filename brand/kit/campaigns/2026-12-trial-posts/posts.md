@@ -1,6 +1,6 @@
 # Trial posts, December 2026
 
-Three first posts, one per platform. Status: **drafts, waiting for the owner's go**. Machine-readable copy: `posts.json`. Rules: `AI_BRIEF.md` (section 3a for "No AI models. No cloud.").
+Three first posts, one per platform. Status: **approved by the owner on 2026-12-08, to be published by the posting bot**. Publish the texts and media as written; any change needs a new approval. Variant B of the X post is a spare and is not approved. Machine-readable copy: `posts.json`. Rules: `AI_BRIEF.md` (section 3a for "No AI models. No cloud.").
 
 After each publication add a row to `Typoglot-content-log` (date, platform, text, media, link).
 
