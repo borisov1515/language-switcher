@@ -465,10 +465,12 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
                     // Человек меняет раскладку сочетанием клавиш. Смена без него — дело
                     // системы: общая раскладка переносится в окно, получившее фокус, чуть
                     // позже самого фокуса, и ручным выбором это не считается.
+                    // Сочетание, нажатое, пока программа сама меняла раскладку, остаётся
+                    // за человеком: его смена придёт следом.
                     let gestures = self.gate.switch_gestures();
                     let manual = !ours && gestures != self.gestures;
-                    self.gestures = gestures;
                     if manual {
+                        self.gestures = gestures;
                         self.chat_manual(f.top, &actual);
                     }
                     self.feed(InputEvent::LayoutChanged {

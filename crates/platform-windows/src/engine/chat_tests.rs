@@ -51,6 +51,8 @@ struct World {
     switch_ok: bool,
     /// Человек нажимает эту клавишу, пока идёт смена раскладки.
     key_on_switch: Option<u16>,
+    /// Человек нажимает Alt+Shift, пока идёт смена раскладки.
+    hotkey_on_switch: bool,
     /// Что получила программа.
     typed: String,
 }
@@ -110,6 +112,11 @@ impl Os for FakeOs {
         w.now += 5;
         if let Some(scan) = w.key_on_switch.take() {
             w.user_key(scan, 0, false);
+        }
+        if std::mem::take(&mut w.hotkey_on_switch) {
+            let tick = w.now as u32;
+            w.gate.modifier(PhysMod::LAlt, true, tick);
+            w.gate.modifier(PhysMod::LShift, true, tick);
         }
         if w.switch_ok {
             w.layout = to.clone();
@@ -188,6 +195,7 @@ impl Rig {
             lines: Vec::new(),
             switch_ok: true,
             key_on_switch: None,
+            hotkey_on_switch: false,
             typed: String::new(),
         }));
         let classifier = Arc::new(ls_langdata::builtin_classifier());
@@ -799,4 +807,29 @@ fn clicks_inside_a_document_read_from_the_screen_do_not_recognize_it_again() {
     r.answer(text("en", EN_CHAT));
     r.enter(EDITOR, "editor");
     assert!(r.w.borrow().requests[0].screen);
+}
+
+#[test]
+fn hotkey_pressed_while_the_program_switches_is_still_a_manual_choice() {
+    // Сочетание нажато в те миллисекунды, пока программа сама включала раскладку по тексту
+    // чата (сборка CI 9 декабря: ручной выбор после этого потерялся).
+    let mut r = Rig::new("en");
+    r.enter(CHAT, "chat");
+    r.w.borrow_mut().hotkey_on_switch = true;
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("ru", "switch"));
+    // Система выполнила сочетание: раскладка сменилась, человек отпустил клавиши.
+    r.w.borrow_mut().layout = LayoutId("en".into());
+    r.alt_shift(false);
+    r.chord(0x4B, 0, true);
+    assert!(r.e.controller().manual_lock());
+    r.enter(EDITOR, "editor");
+    r.answer(text(
+        "uk",
+        "Привіт, завтра зустрічаємося біля десятої, візьми документи",
+    ));
+    assert_eq!(r.layout(), "uk");
+    r.enter(CHAT, "chat");
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("en", "manual"));
 }
