@@ -2,7 +2,7 @@
 # Ввод — только клавиатура и мышь Hyper-V (Msvm_Keyboard, Msvm_SyntheticMouse). Агент: ls-agent --chat --diag-log,
 # без --accept-injected. Буква подтверждается независимо от агента: Блокнот — ls-spike read (UIA, без ввода),
 # Edge — заголовок окна страницы chat.html (inp=…); раскладка — ls-spike fg. Снимков экрана нет.
-#   chat-smoke.ps1 [-Parts baseline,notepad,edge,click] [-SwitchBy keys|spike] [-Reps 3] [-WaitMs 600] [-Out smoke.jsonl]
+#   chat-smoke.ps1 [-Parts baseline,notepad,edge,click,manual,fix] [-SwitchBy keys|spike] [-Reps 3] [-WaitMs 600] [-Out smoke.jsonl]
 # Вход по Alt+Tab: окно-цель выводится вперёд (чтобы Alt+Tab из Проводника вёл в него), затем Проводник, в нём
 # включается начальная раскладка, Alt+Tab, пауза WaitMs, клавиша 0x1F (S).
 # -SwitchBy keys: раскладка в Проводнике меняется клавишами Win+Пробел (как человек; при общей раскладке Windows
@@ -40,6 +40,7 @@ function Mouse-Click([int]$x, [int]$y) {
 function Key-AltTab { Send-Scan ([byte[]](0x38,0x0F,0x8F,0xB8)) }
 function Key-WinSpace { Send-Scan ([byte[]](0xE0,0x5B,0x39,0xB9,0xE0,0xDB)) }
 function Key-S { Send-Scan ([byte[]](0x1F,0x9F)) }
+function Key-AltShift { Send-Scan ([byte[]](0x38,0x2A,0xAA,0xB8)) }
 function Parse-Title($t, $f) { if ($t -match "$f=(`"(?:[^`"\\]|\\.)*`")") { $Matches[1] | ConvertFrom-Json } else { $null } }
 function Stop-Procs([string[]]$names) { G { param($names) foreach ($n in $names) { Get-Process $n -EA SilentlyContinue | Stop-Process -Force } } @(,$names) }
 # Раскладка окна с фокусом: клавишами (до 4 нажатий Win+Пробел, раскладок три) или ls-spike. Возвращает число нажатий.
@@ -107,6 +108,7 @@ G { param($p, $t, $d) New-Item -ItemType Directory -Force C:\ls\f2 | Out-Null; [
     Remove-Item $d -EA SilentlyContinue
     Get-ChildItem 'C:\Users\*\AppData\Local\Packages\Microsoft.WindowsNotepad_*\LocalState' -Directory -EA SilentlyContinue | % { Remove-Item (Join-Path $_.FullName 'TabState\*'), (Join-Path $_.FullName 'WindowState\*') -Recurse -Force -EA SilentlyContinue } } @($DocPath, $DocText, $Diag)
 $script:AgentSha = [string](G { (Get-FileHash C:\ls\ls-agent.exe).Hash })
+& "$VmDir\guest.ps1" -CopyFrom (Join-Path $Repo 'spikes\pages\chat.html') -CopyTo C:\ls\pages\ | Out-Null   # страница из этой же ветки
 "сборка: коммит $Commit; ls-agent.exe в ВМ sha256 $script:AgentSha; смена раскладки в Проводнике: $SwitchBy"
 $t = SpikeJ "activate $ExplWin"
 if (-not $t.ok) { & "$VmDir\guest-ui.ps1" -Exe explorer.exe -Arguments 'C:\ls\pages'; Start-Sleep 4; $t = SpikeJ "activate $ExplWin"; if (-not $t.ok) { throw 'окно Проводника pages не найдено' } }
@@ -166,7 +168,7 @@ if ('baseline' -in $Parts) {
   Enter-AltTab 'baseline-edge' 'edge' $RU 'ы' $RU 1
 }
 
-if (@($Parts | ? { $_ -in 'notepad','edge','click' }).Count) { Start-LsAgent }
+if (@($Parts | ? { $_ -in 'notepad','edge','click','manual','fix' }).Count) { Start-LsAgent }
 if ('notepad' -in $Parts) {
   '--- Alt+Tab в Блокнот с русским текстом, в Проводнике EN'
   foreach ($i in 1..$Reps) { Enter-AltTab 'alttab-notepad' 'notepad' $EN 'ы' $RU $i }
@@ -197,6 +199,75 @@ if ('click' -in $Parts) {
       foreach ($l in (Ctx $dg)) { "    $l" }
     }
   }
+}
+# Что вставлено в текст: середина между общим началом и общим концом старого и нового текста.
+function Inserted([string]$old, [string]$new) {
+  $a = 0; while ($a -lt $old.Length -and $a -lt $new.Length -and $old[$a] -ceq $new[$a]) { $a++ }
+  $b = 0; while ($b -lt ($old.Length - $a) -and $b -lt ($new.Length - $a) -and $old[$old.Length - 1 - $b] -ceq $new[$new.Length - 1 - $b]) { $b++ }
+  $new.Substring($a, $new.Length - $a - $b)
+}
+if ('manual' -in $Parts) {
+  # Ручной выбор настоящими клавишами (FR-17): в русском чате Edge человек сам включает EN; выбор держится при щелчке
+  # в том же чате и при возврате из другого окна и забывается, когда чат сменился. Журнал блока пишется целиком.
+  # На странице один русский чат, поэтому «другой чат» — украинский (ждём і), затем снова русский (ждём ы).
+  foreach ($hk in 'altshift', 'winspace') {
+    "--- ручной выбор: $hk"
+    $null = SpikeJ "activate $DocName"; Start-Sleep -Milliseconds 900
+    $null = SpikeJ 'activate LS-Spike Chat'; Start-Sleep -Milliseconds 900
+    Mouse-Click $Rc.en[0] $Rc.en[1]; Start-Sleep -Milliseconds 1500
+    $null = Diag-New
+    Mouse-Click $Rc.ru[0] $Rc.ru[1]; Start-Sleep -Milliseconds 1500
+    $fa = SpikeJ 'fg'; $dgAuto = Diag-New
+    $presses = 0; $seen = @(); $fm = $fa
+    while ($fm.layout -ne $EN -and $presses -lt 3) {
+      if ($hk -eq 'winspace') { Key-WinSpace } else { Key-AltShift }
+      $presses++; Start-Sleep -Milliseconds 1000; $fm = SpikeJ 'fg'; $seen += "$($fm.exe)/$($fm.class)/$($fm.layout)"
+    }
+    $dgHot = Diag-New
+    $valid = ($fa.layout -eq $RU) -and ($fm.layout -eq $EN) -and ($fm.exe -match 'msedge')
+    $steps = @()
+    Key-S; Start-Sleep -Milliseconds 1000; $f = SpikeJ 'fg'; $v = [string](Parse-Title $f.title 'inp'); $dg = Diag-New
+    $steps += [ordered]@{ step = 'после ручной смены: пробная клавиша'; expected = 's'; observed = $(if ($v.Length) { [string]$v[$v.Length - 1] } else { '' }); inp = $v; layout = $f.layout; exe = $f.exe; journal = @($dg) }
+    Mouse-Click $Rc.ru[0] $Rc.ru[1]; Start-Sleep -Milliseconds $WaitMs; Key-S; Start-Sleep -Milliseconds 1200; $f = SpikeJ 'fg'; $v = [string](Parse-Title $f.title 'inp'); $dg = Diag-New
+    $steps += [ordered]@{ step = 'щелчок по тому же чату, пауза, пробная клавиша'; expected = 's'; observed = $(if ($v.Length) { [string]$v[$v.Length - 1] } else { '' }); inp = $v; layout = $f.layout; exe = $f.exe; journal = @($dg) }
+    Key-AltTab; Start-Sleep -Milliseconds 1500; $fn = SpikeJ 'fg'
+    Key-AltTab; Start-Sleep -Milliseconds $WaitMs; Key-S; Start-Sleep -Milliseconds 1200; $f = SpikeJ 'fg'; $v = [string](Parse-Title $f.title 'inp'); $dg = Diag-New
+    $steps += [ordered]@{ step = 'Alt+Tab в Блокнот и обратно, пауза, пробная клавиша'; expected = 's'; observed = $(if ($v.Length) { [string]$v[$v.Length - 1] } else { '' }); inp = $v; layout = $f.layout; exe = $f.exe; away_exe = $fn.exe; journal = @($dg) }
+    Mouse-Click $Rc.uk[0] $Rc.uk[1]; Start-Sleep -Milliseconds $WaitMs; Key-S; Start-Sleep -Milliseconds 1200; $f = SpikeJ 'fg'; $v = [string](Parse-Title $f.title 'inp'); $dg = Diag-New
+    $steps += [ordered]@{ step = 'щелчок по другому чату (украинский), пауза, пробная клавиша'; expected = 'і'; observed = $(if ($v.Length) { [string]$v[$v.Length - 1] } else { '' }); inp = $v; layout = $f.layout; exe = $f.exe; journal = @($dg) }
+    Mouse-Click $Rc.ru[0] $Rc.ru[1]; Start-Sleep -Milliseconds $WaitMs; Key-S; Start-Sleep -Milliseconds 1200; $f = SpikeJ 'fg'; $v = [string](Parse-Title $f.title 'inp'); $dg = Diag-New
+    $steps += [ordered]@{ step = 'снова русский чат, пауза, пробная клавиша (ручной выбор забыт)'; expected = 'ы'; observed = $(if ($v.Length) { [string]$v[$v.Length - 1] } else { '' }); inp = $v; layout = $f.layout; exe = $f.exe; journal = @($dg) }
+    foreach ($st in $steps) { $st['ok'] = ($st.observed -ceq $st.expected) }
+    Rec ([ordered]@{ step = 'manual'; hotkey = $hk; app = 'Microsoft Edge'; field = 'textarea #inp страницы chat.html, русский чат'; auto_layout = $fa.layout; presses = $presses; fg_after_each_press = @($seen); manual_layout = $fm.layout; valid = $valid
+      journal_auto = @($dgAuto); journal_hotkey = @($dgHot); steps = @($steps); ok = ($valid -and -not @($steps | ? { -not $_.ok }).Count); verified_by = 'заголовок окна страницы (inp=…) и ls-spike fg' })
+    "manual {0}: после щелчка по русскому чату [{1}]; нажатий {2}; окно после каждого: {3}; действительна={4}" -f $hk, $fa.layout, $presses, ($seen -join ' | '), $valid
+    '  журнал (включение языка чата):'; foreach ($l in $dgAuto) { "    $l" }
+    '  журнал (горячая клавиша):'; foreach ($l in $dgHot) { "    $l" }
+    foreach ($st in $steps) { "  {0}: ждали [{1}] получили [{2}] (inp=[{3}], {4} {5}) {6}" -f $st.step, $st.expected, $st.observed, $st.inp, $st.exe, $st.layout, $(if ($st.ok) { 'OK' } else { 'НЕ СОВПАЛО' }); foreach ($l in $st.journal) { "    $l" } }
+  }
+}
+if ('fix' -in $Parts) {
+  '--- исправление набора (функция 1) сразу после входа в окно'
+  $null = SpikeJ "activate $DocName"; Start-Sleep -Milliseconds 1200
+  $t0 = [string](SpikeJ 'read').text
+  $null = SpikeJ "activate $ExplWin"; Start-Sleep -Milliseconds 500
+  $presses = Set-Layout $EN; $before = SpikeJ 'fg'; $null = Diag-New
+  Key-AltTab; Start-Sleep -Milliseconds $WaitMs; Type-Keys 'ghbdtn ' 60; Start-Sleep -Milliseconds 2000
+  $after = SpikeJ 'fg'; $t1 = [string](SpikeJ 'read').text; $got = Inserted $t0 $t1; $dg = Diag-New
+  $ok = ($before.exe -match 'explorer') -and ($before.layout -eq $EN) -and ($after.exe -match 'notepad') -and ($got -ceq 'привет ')
+  Rec ([ordered]@{ step = 'fix-notepad'; app = 'Блокнот (Notepad)'; field = "документ $DocName (RichEditD2DPT), русский текст"; before_exe = $before.exe; before_layout = $before.layout; keys = 'ghbdtn и пробел (клавиши слова «привет»)'; expected_text = 'привет '; observed_text = $got; after_exe = $after.exe; ok = $ok; journal = @($dg); verified_by = 'ls-spike read (UIA): что вставлено в документ' })
+  "fix-notepad: Проводник [{0} {1}]; после [{2}]; вставлено [{3}] ждали [привет ] {4}" -f $before.exe, $before.layout, $after.exe, $got, $(if ($ok) { 'OK' } else { 'НЕ СОВПАЛО' })
+  foreach ($l in $dg) { "    $l" }
+  $null = SpikeJ 'activate LS-Spike Chat'; Start-Sleep -Milliseconds 900
+  Mouse-Click $Rc.en[0] $Rc.en[1]; Start-Sleep -Milliseconds 1500
+  $null = SpikeJ "activate $ExplWin"; Start-Sleep -Milliseconds 500
+  $presses = Set-Layout $RU; $before = SpikeJ 'fg'; $null = Diag-New
+  Key-AltTab; Start-Sleep -Milliseconds $WaitMs; Type-Keys 'hello ' 60; Start-Sleep -Milliseconds 2000
+  $after = SpikeJ 'fg'; $got = [string](Parse-Title $after.title 'inp'); $dg = Diag-New
+  $ok = ($before.exe -match 'explorer') -and ($before.layout -eq $RU) -and ($after.exe -match 'msedge') -and ($got -ceq 'hello ')
+  Rec ([ordered]@{ step = 'fix-edge'; app = 'Microsoft Edge'; field = 'textarea #inp страницы chat.html, английский чат'; before_exe = $before.exe; before_layout = $before.layout; keys = 'hello и пробел'; expected_text = 'hello '; observed_text = $got; after_exe = $after.exe; after_layout = $after.layout; ok = $ok; journal = @($dg); verified_by = 'заголовок окна страницы (inp=…)' })
+  "fix-edge: Проводник [{0} {1}]; после [{2} {3}]; в поле [{4}] ждали [hello ] {5}" -f $before.exe, $before.layout, $after.exe, $after.layout, $got, $(if ($ok) { 'OK' } else { 'НЕ СОВПАЛО' })
+  foreach ($l in $dg) { "    $l" }
 }
 Start-Sleep 1
 if ($script:AgentOn) { '--- остаток журнала'; foreach ($l in (Ctx (Diag-New))) { "    $l" } }

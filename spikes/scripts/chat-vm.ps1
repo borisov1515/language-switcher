@@ -91,7 +91,13 @@ $RunId = Get-Date -Format 'yyyyMMdd-HHmmss'
 $InputSrc = 'Hyper-V Msvm_Keyboard.TypeScancodes / Msvm_SyntheticMouse'
 $ChatUrl = 'file:///C:/ls/pages/chat.html'
 $BrowserWin = 'LS-Spike'          # одно слово: ls-spike activate берёт только первое слово аргумента
-$OutsideWin = 'pages'             # окно Проводника с папкой C:\ls\pages
+$OutsideWin = '"pages - File"'    # окно Проводника с папкой C:\ls\pages («pages - File Explorer»). Просто «pages» нельзя:
+                                  # так же находится окно браузера «Restore pages» (появляется после принудительного закрытия),
+                                  # и «Проводником» становится оно (первый прогон chat-smoke.ps1). Кавычки нужны из-за пробелов.
+# Ensure-Other из accuracy-vm.ps1 ищет окно по слову «pages»; здесь — по тому же заголовку, что и весь стенд.
+function Ensure-Other { $t = (Ui @("activate $OutsideWin"))[0]; if (-not $t.ok) { & "$VmDir\guest-ui.ps1" -Exe explorer.exe -Arguments 'C:\ls\pages'; Start-Sleep 4; if (-not (Ui @("activate $OutsideWin"))[0].ok) { throw 'стенд: окно Проводника с папкой C:\ls\pages не найдено' } } }
+# Ключи браузера: окно развёрнуто; без окна «Restore pages» (браузеры стенд закрывает принудительно).
+$BrowserArgs = @('--start-maximized', '--hide-crash-restore-bubble')
 $Confirmed = 'автоматически, стендом; чтение независимо от программы'
 $LangOf = @{}; foreach ($l in 'en','ru','uk') { $LangOf[[string]$Klid[$l]] = $l }
 $AppName = @{ edge='Microsoft Edge'; chrome='Google Chrome'; notepad='Блокнот (Notepad)'; vscode='VS Code' }
@@ -193,7 +199,8 @@ function End-Part([string[]]$procs) { Stop-LsAgent; Save-Diag; $script:DiagName 
 # --- окна и раскладка
 # Перевести фокус в окно (подготовка, не проверяемое действие) и вернуть ls-spike fg
 function Activate([string]$win, [int]$settle = 600) { (Ui @("activate $win", "sleep $settle", 'fg'))[-1] }
-# Чужая раскладка, пока фокус в Проводнике. Пауза 900 мс до смены: агент к этому времени закончил свои чтения после
+# Чужая раскладка, пока фокус в Проводнике. В ВМ LS-Test ls-spike switch postfocus в Проводнике меняет общую раскладку:
+# окно, в которое затем входят, получает её так же, как после Win+Пробел (проверено chat-smoke.ps1). Пауза 900 мс до смены: агент к этому времени закончил свои чтения после
 # входа в Проводник (вход 50 мс и до двух повторов по 300 мс). Возвращает fg Проводника с этой раскладкой.
 function Set-OutsideLayout([string]$wrongKlid) {
   $f = $null
@@ -257,7 +264,8 @@ function Press-Hotkey([string]$hk) { if ($hk -eq 'winspace') { Key-WinSpace; Sta
 # Окно развёрнуто (--start-maximized); профиль и остановка прежних браузеров — как в Start-Browser (c-lib.ps1).
 # К UI Automation стенд не обращается: первым читателем дерева браузера должен быть агент.
 function Start-ChatBrowser([string]$br, [string]$mode) {
-  Start-Browser $br @('--start-maximized', ($ChatUrl + '?stand=' + $mode))
+  Start-Browser $br ($BrowserArgs + @($ChatUrl + '?stand=' + $mode))
+  if ((Ui @('activate "Restore pages"'))[0].ok) { Key-Esc; Start-Sleep -Milliseconds 800; if ((Ui @('activate "Restore pages"'))[0].ok) { throw 'стенд: окно браузера «Restore pages» не закрылось' } }
   $f = Activate $BrowserWin 800
   if ($f.title -notlike '*LS-Spike Chat*') { throw "стенд: страница чата не на переднем плане ($($f.exe) [$($f.title)])" }
   $script:CurChat = [string](Title-Chat $f.title)
@@ -420,6 +428,9 @@ function Open-Windows([string[]]$names) {
   $defs = @($names | % { if (-not $WinDef.ContainsKey($_)) { throw "стенд: неизвестное окно $_ (есть: $($WinDef.Keys -join ', '))" }; $WinDef[$_] })
   if (@($defs | ? { $_.app -eq 'vscode' }).Count -gt 1) { throw 'стенд: два файла VS Code откроются вкладками одного окна; оставьте в наборе одно окно VS Code' }
   Stop-LsAgent; Stop-Procs @('notepad', 'Code', 'chrome', 'msedge', 'KeePassXC'); Start-Sleep 2; Ensure-Other
+  # Блокнот Windows 11 помнит несохранённые вкладки: после принудительного закрытия открывает прежний документ с пометкой
+  # «изменён» и ставит фокус не в текст (InputSiteWindowClass). Память вкладок стирается перед запуском.
+  G { Get-ChildItem 'C:\Users\*\AppData\Local\Packages\Microsoft.WindowsNotepad_*\LocalState' -Directory -ErrorAction SilentlyContinue | % { Remove-Item (Join-Path $_.FullName 'TabState\*'), (Join-Path $_.FullName 'WindowState\*') -Recurse -Force -ErrorAction SilentlyContinue } }
   foreach ($d in $defs) { if ($d.kind -eq 'file') { Write-GuestFile $d.file $DocText[$d.lang] } }
   foreach ($d in $defs) {
     if ($d.app -eq 'notepad') { Open-Notepad $d.file } elseif ($d.app -eq 'vscode') { Open-VsCode $d.file } else { $null = Start-ChatBrowser $d.app $d.lang }
@@ -427,6 +438,7 @@ function Open-Windows([string[]]$names) {
   foreach ($d in $defs) {
     $f = Activate $d.win 800
     if ($f.title -notlike "*$($d.win)*") { throw "стенд: окно «$($d.win)» не найдено (впереди $($f.exe) [$($f.title)]). Блокнот мог открыть второй файл вкладкой: уберите nen из -WinSet." }
+    if ($d.app -eq 'notepad' -and $f.focus_class -ne 'RichEditD2DPT') { throw "стенд: в Блокноте фокус не в поле документа ($($f.focus_class))" }
     if ($d.kind -eq 'file') { Key-CtrlEnd; Start-Sleep -Milliseconds 300 }
     Write-Host "  окно $($d.win): $($f.exe) [$($f.title)] фокус $($f.focus_class)"   # не в выход функции: она возвращает описания окон
   }
@@ -484,7 +496,7 @@ function Run-Chats([string]$br) {
   # Координаты кнопок — из калибровки первого запуска (окно развёрнуто, страница та же); промах виден по chat=.
   for ($c = 0; $c -lt $ColdStarts; $c++) {
     $to = $Cycle[$c % $Cycle.Count]; $w = @('en','ru','uk' | ? { $_ -ne $to })[$c % 2]
-    Start-Browser $br @('--start-maximized', ($ChatUrl + '?stand=1'))
+    Start-Browser $br ($BrowserArgs + @($ChatUrl + '?stand=1'))
     $null = Set-OutsideLayout $Klid[$w]
     $f = Activate $BrowserWin 1500
     if ($f.title -notlike '*LS-Spike Chat*') { throw "стенд: после перезапуска страница чата не на переднем плане ($($f.exe) [$($f.title)])" }
@@ -516,7 +528,9 @@ function Run-Immediate([string]$br) {
 # вход настоящим Alt+Tab с чужой раскладкой, пауза, пробная клавиша.
 function Run-Windows {
   $defs = Open-Windows $WinSet
-  $script:LayoutMode = Detect-LayoutMode $defs[0].win
+  # Режим раскладки определяется не по Блокноту: ls-spike fg читает там раскладку не того потока (см. ниже).
+  $probeWin = @($defs | ? { $_.app -ne 'notepad' })[0]
+  $script:LayoutMode = if ($probeWin) { Detect-LayoutMode $probeWin.win } else { 'global' }
   "  раскладка окон: $($script:LayoutMode)"
   $script:AgentExtra = ''
   "  " + (Start-ChatAgent 'windows')
@@ -528,7 +542,10 @@ function Run-Windows {
       $pre = Prepare-Entry $d.win $Klid[$w]
       $e = Enter-Trial $d $PauseMs
       $bad = if (-not $e.entered) { 'Alt+Tab привёл в другое окно' } elseif ($pre.layout -eq $Klid[$d.lang]) { 'начальная раскладка совпала с ожидаемой' } else { '' }
-      $ok = (-not $bad) -and ($e.fg.layout -eq $Klid[$d.lang]) -and ([string]$e.char -ceq $Probe[$d.lang])
+      # В Блокноте раскладку подтверждает только знак: ls-spike fg читает раскладку потока окна верхнего уровня, а набор
+      # идёт в другом потоке (прогон chat-smoke.ps1: fg сообщал RU, пробная клавиша давала «s»).
+      $layOk = ($d.app -eq 'notepad') -or ($e.fg.layout -eq $Klid[$d.lang])
+      $ok = (-not $bad) -and $layOk -and ([string]$e.char -ceq $Probe[$d.lang])
       Rec 'windows' ([ordered]@{ part='windows'; id="$($d.win)-$rep"; app=$AppName[$d.app]; exe=$e.fg.exe; version=$AppVer[$d.app]; field=$d.field; window=$d.win
         action='Alt+Tab из Проводника, пауза, клавиша 0x1F'; pause_ms=$PauseMs; pause_real_ms=$e.real; start_layout=$pre.layout; expected_lang=$d.lang; expected_layout=$Klid[$d.lang]
         observed_layout=$e.fg.layout; expected_char=$Probe[$d.lang]; observed_char=$e.char; note=$e.note; fg_title_ok=$e.entered; focus_class=$e.fg.focus_class
