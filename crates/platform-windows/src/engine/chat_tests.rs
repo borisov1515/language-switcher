@@ -266,9 +266,24 @@ impl Rig {
         self.e.chat_tick();
     }
 
+    /// Alt+Shift: раскладка меняется, клавиш в очереди нет.
+    fn hotkey(&mut self, layout: &str) {
+        self.alt_shift(true);
+        self.w.borrow_mut().layout = LayoutId(layout.into());
+        self.alt_shift(false);
+    }
+
+    /// Alt и Shift нажаты или отпущены (модификаторы через очередь не идут).
+    fn alt_shift(&mut self, down: bool) {
+        let w = self.w.borrow();
+        let tick = w.now as u32;
+        w.gate.modifier(PhysMod::LAlt, down, tick);
+        w.gate.modifier(PhysMod::LShift, down, tick);
+    }
+
     /// Человек сам переключил раскладку; ядро узнаёт об этом со следующей клавишей.
     fn switch_by_hand(&mut self, layout: &str) {
-        self.w.borrow_mut().layout = LayoutId(layout.into());
+        self.hotkey(layout);
         self.chord(scan::LSHIFT, 0, false);
         // Shift через очередь не идёт: о смене узнаём по обычной клавише (стрелка).
         self.chord(0x4B, 0, true);
@@ -480,7 +495,7 @@ fn manual_switch_during_the_read_wins() {
     let mut r = Rig::new("en");
     r.enter(CHAT, "chat");
     // Человек переключил раскладку, пока шло чтение; клавиш после этого не было.
-    r.w.borrow_mut().layout = LayoutId("uk".into());
+    r.hotkey("uk");
     r.answer(text("ru", RU_CHAT));
     assert_eq!(r.layout(), "uk");
     assert_eq!(r.why(), "late");
@@ -701,4 +716,53 @@ fn log_has_codes_and_numbers_only() {
             "в журнале текст: {word}"
         );
     }
+}
+
+#[test]
+fn layout_carried_into_the_window_by_the_system_is_not_a_manual_choice() {
+    // Раскладка в Windows общая: в окно, получившее фокус, она переносится из прежнего окна
+    // чуть позже самого фокуса. Человек при этом ничего не переключал (прогон в ВМ 9 декабря:
+    // вход по Alt+Tab, 0 из 12).
+    let mut r = Rig::new("en");
+    r.go(CHAT, "chat");
+    r.w.borrow_mut().layout = LayoutId("uk".into());
+    r.wait(60);
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!(r.layout(), "ru");
+    assert_eq!(r.why(), "switch");
+    assert!(!r.e.controller().manual_lock());
+    // И в следующий раз так же: «ручного выбора» за окном не записано.
+    r.enter(EDITOR, "editor");
+    r.answer(text("en", EN_CHAT));
+    assert_eq!(r.layout(), "en");
+    r.go(CHAT, "chat");
+    r.wait(60);
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!(r.layout(), "ru");
+    assert_eq!(r.why(), "switch");
+}
+
+#[test]
+fn hotkey_pressed_on_the_way_into_the_window_is_not_a_choice_for_it() {
+    // Alt+Shift+Tab: сочетание нажато до входа в окно и к его раскладке не относится.
+    let mut r = Rig::new("en");
+    r.alt_shift(true);
+    r.go(CHAT, "chat");
+    r.alt_shift(false);
+    r.w.borrow_mut().layout = LayoutId("uk".into());
+    r.wait(60);
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!(r.layout(), "ru");
+    assert_eq!(r.why(), "switch");
+}
+
+#[test]
+fn shift_for_a_capital_letter_is_not_a_layout_hotkey() {
+    let mut r = Rig::new("en");
+    r.go(CHAT, "chat");
+    r.w.borrow_mut().layout = LayoutId("uk".into());
+    // Shift нажат один: раскладку так не меняют.
+    r.chord(scan::LSHIFT, 0, false);
+    r.chord(0x4B, 0, true);
+    assert!(!r.e.controller().manual_lock());
 }

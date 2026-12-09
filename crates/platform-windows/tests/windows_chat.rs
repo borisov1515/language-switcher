@@ -44,6 +44,8 @@ const ES_AUTOHSCROLL: u32 = 0x80;
 const PRIVET: [u16; 6] = [0x22, 0x23, 0x30, 0x20, 0x14, 0x31];
 /// Стрелка влево (расширенная клавиша): текста не набирает.
 const LEFT: u16 = 0x4B;
+const LCTRL: u16 = 0x1D;
+const LALT: u16 = 0x38;
 
 /// Строки переписки: больше 40 букв на окно.
 const RU_LINES: [&str; 3] = [
@@ -162,8 +164,7 @@ fn layout_of(raw: isize) -> u32 {
     }
 }
 
-/// Сменить раскладку окна запросом со стороны: для программы это то же, что переключение
-/// раскладки человеком.
+/// Сменить раскладку окна запросом со стороны.
 fn set_layout(raw: isize, hkl: u32) {
     unsafe {
         PostMessageW(
@@ -413,6 +414,12 @@ fn layout_follows_the_text_of_the_window_on_real_windows() {
         Duration::from_secs(5),
         "русский чат перед ручным выбором",
     );
+    // Человек меняет раскладку сочетанием клавиш; смену без сочетания программа считает
+    // делом системы (ADR-039). Настоящий Alt+Shift зависел бы от настроек машины, поэтому
+    // здесь Ctrl+Alt (для программы такое же сочетание), а раскладку меняет запрос.
+    send(&[key(LCTRL, false, false), key(LALT, false, false)]);
+    std::thread::sleep(Duration::from_millis(40));
+    send(&[key(LALT, false, true), key(LCTRL, false, true)]);
     set_layout(ru.edit, EN);
     // О ручной смене программа узнаёт по следующей клавише.
     send(&[key(LEFT, true, false), key(LEFT, true, true)]);

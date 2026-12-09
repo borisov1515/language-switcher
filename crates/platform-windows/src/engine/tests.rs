@@ -383,6 +383,18 @@ impl Rig {
     }
 
     /// Человек нажал клавишу, контроллер успел её обработать.
+    /// Человек сам переключил раскладку сочетанием Alt+Shift (ADR-009). Смена без сочетания
+    /// ручной не считается: так система переносит общую раскладку в окно с фокусом.
+    fn switch_by_hand(&mut self, layout: &str) {
+        let mut w = self.w.borrow_mut();
+        let tick = w.now as u32;
+        w.gate.modifier(PhysMod::LAlt, true, tick);
+        w.gate.modifier(PhysMod::LShift, true, tick);
+        w.layout = LayoutId(layout.into());
+        w.gate.modifier(PhysMod::LShift, false, tick);
+        w.gate.modifier(PhysMod::LAlt, false, tick);
+    }
+
     fn press(&mut self, scan: u16, shift: bool) {
         self.press_lagging(scan, shift);
         self.e.pump();
@@ -862,7 +874,7 @@ fn separator_that_outran_the_controller_is_not_fixed_over() {
 fn manual_layout_choice_protects_one_word_and_lasts_for_the_field() {
     let mut r = Rig::new("en");
     // Человек сам включил русскую раскладку (ADR-009) и пишет латиницей по-русски.
-    r.w.borrow_mut().layout = LayoutId("ru".into());
+    r.switch_by_hand("ru");
     r.type_as("hello ", "en");
     assert_eq!(
         r.doc(),
@@ -983,7 +995,7 @@ fn focus_that_comes_back_after_navigation_was_not_a_field_change() {
     // VS Code: Enter, новое слово, и посреди него фокус на миг уходит на другой элемент.
     let mut r = Rig::new("en");
     // Человек сам включил русскую раскладку (ADR-009): следующее слово не трогаем.
-    r.w.borrow_mut().layout = LayoutId("ru".into());
+    r.switch_by_hand("ru");
     r.press(scan::ENTER, false);
     assert!(r.e.controller().manual_word());
     r.type_as("hel", "en");
@@ -1002,7 +1014,7 @@ fn focus_that_comes_back_after_navigation_was_not_a_field_change() {
 #[test]
 fn entering_another_field_ends_the_manual_layout_choice() {
     let mut r = Rig::new("en");
-    r.w.borrow_mut().layout = LayoutId("ru".into());
+    r.switch_by_hand("ru");
     r.press(scan::TAB, false);
     assert!(r.e.controller().manual_word());
     r.type_as("hel", "en");

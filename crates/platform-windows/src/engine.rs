@@ -315,6 +315,8 @@ pub struct Engine<O: Os, C: LayoutCatalog> {
     /// Сколько раз сторож переустановил перехват.
     pub reinstalls: u32,
     /// Язык до первой буквы (функция 2).
+    /// Значение `Gate::switch_gestures`, уже учтённое при сверке раскладки.
+    gestures: u32,
     chat: chat::ChatState,
 }
 
@@ -348,6 +350,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             sync_off: false,
             last_reinstall: 0,
             reinstalls: 0,
+            gestures: 0,
             chat: chat::ChatState::default(),
         };
         let (now, focus) = (e.os.now(), e.os.focus());
@@ -430,6 +433,8 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         self.app = AppInfo::default();
         self.layout_ok = false;
         self.probe_sent = None;
+        // Сочетания, нажатые до входа в окно (Alt+Shift+Tab), к его раскладке не относятся.
+        self.gestures = self.gate.switch_gestures();
         if let Some(f) = focus {
             self.app = self.os.app(&f);
             self.request_probe(&f, at);
@@ -456,12 +461,18 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             Some(actual) => {
                 self.layout_ok = true;
                 if self.ctl.current_layout() != Some(&actual) {
-                    if !ours {
+                    // Человек меняет раскладку сочетанием клавиш. Смена без него — дело
+                    // системы: общая раскладка переносится в окно, получившее фокус, чуть
+                    // позже самого фокуса, и ручным выбором это не считается.
+                    let gestures = self.gate.switch_gestures();
+                    let manual = !ours && gestures != self.gestures;
+                    self.gestures = gestures;
+                    if manual {
                         self.chat_manual(f.top, &actual);
                     }
                     self.feed(InputEvent::LayoutChanged {
                         layout: actual,
-                        by_us: ours,
+                        by_us: !manual,
                         at,
                     });
                 }

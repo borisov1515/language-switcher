@@ -79,6 +79,20 @@ pub enum PhysMod {
 const HELD_MODS: u8 =
     PhysMod::LShift as u8 | PhysMod::RShift as u8 | PhysMod::LCtrl as u8 | PhysMod::RCtrl as u8;
 
+/// Нажатие модификатора `pressed` при уже нажатых `now` (биты `PhysMod`, вместе с ним)
+/// похоже на смену раскладки: Win, либо одновременно две группы из Shift, Ctrl, Alt.
+fn switch_gesture(now: u8, pressed: u8) -> bool {
+    const SHIFT: u8 = PhysMod::LShift as u8 | PhysMod::RShift as u8;
+    const CTRL: u8 = PhysMod::LCtrl as u8 | PhysMod::RCtrl as u8;
+    const ALT: u8 = PhysMod::LAlt as u8 | PhysMod::RAlt as u8;
+    const WIN: u8 = PhysMod::LWin as u8 | PhysMod::RWin as u8;
+    if pressed & WIN != 0 {
+        return true;
+    }
+    let groups = [SHIFT, CTRL, ALT].iter().filter(|g| now & **g != 0).count();
+    groups >= 2
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// Нажатие клавиши человеком.
@@ -207,6 +221,9 @@ pub struct Gate {
     overflow: AtomicBool,
     /// Часы на момент последнего события, увиденного перехватом (любого, включая движение мыши).
     last_seen: AtomicU32,
+    /// Сколько раз человек нажал сочетание, которым в Windows меняют раскладку (см.
+    /// `switch_gestures`).
+    gestures: AtomicU32,
     hold_trips: AtomicU32,
     overflows: AtomicU32,
     hook_max_us: AtomicU32,
@@ -242,6 +259,7 @@ impl Gate {
             swallowed: Default::default(),
             overflow: AtomicBool::new(false),
             last_seen: AtomicU32::new(0),
+            gestures: AtomicU32::new(0),
             hold_trips: AtomicU32::new(0),
             overflows: AtomicU32::new(0),
             hook_max_us: AtomicU32::new(0),
@@ -286,7 +304,11 @@ impl Gate {
         let bit = which as u8;
         // Сначала наблюдение, потом сведения о системе: исполнитель подгоняет второе к первому.
         if down {
-            self.phys.fetch_or(bit, O);
+            let before = self.phys.fetch_or(bit, O);
+            // Автоповтор зажатой клавиши новым нажатием не считается.
+            if before & bit == 0 && switch_gesture(before | bit, bit) {
+                self.gestures.fetch_add(1, O);
+            }
         } else {
             self.phys.fetch_and(!bit, O);
         }
@@ -552,6 +574,13 @@ impl Gate {
             self.caps.load(O),
             false,
         )
+    }
+
+    /// Счётчик сочетаний, которыми в Windows меняют раскладку: Alt+Shift, Ctrl+Shift, Win
+    /// (Win+Пробел). По нему контроллер отличает смену раскладки человеком от смены, которую
+    /// сделала система (общая раскладка переносится в окно, получившее фокус).
+    pub fn switch_gestures(&self) -> u32 {
+        self.gestures.load(O)
     }
 
     /// Какие именно клавиши-модификаторы нажаты (биты `PhysMod`).
