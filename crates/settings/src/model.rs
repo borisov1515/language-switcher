@@ -117,6 +117,9 @@ pub struct Settings {
     pub chat_language: bool,
     /// Backspace сразу после исправления отменяет его (ADR-010).
     pub undo_with_backspace: bool,
+    /// Исправлять слово по его началу, не дожидаясь пробела, когда начало не оставляет
+    /// сомнений (ADR-038).
+    pub fix_early: bool,
     /// Исправлять очевидное, даже если человек выбрал раскладку вручную (ADR-009).
     pub fix_obvious_when_locked: bool,
     pub paused: bool,
@@ -135,6 +138,7 @@ impl Default for Settings {
             fix_typing: true,
             chat_language: true,
             undo_with_backspace: true,
+            fix_early: true,
             fix_obvious_when_locked: false,
             paused: false,
             hide_badge: false,

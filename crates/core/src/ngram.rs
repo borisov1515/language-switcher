@@ -93,11 +93,56 @@ impl NgramModel {
         }
         sum / n
     }
+
+    /// Сумма логарифмов вероятностей символов начала слова: как `score`, но без признака конца
+    /// слова и без деления на длину (ADR-038). Нужна разность таких сумм для двух раскладок.
+    pub fn prefix_logp(&self, prefix: &str) -> f64 {
+        let mut ctx = [PAD, PAD];
+        let mut sum = 0.0;
+        for c in prefix.chars() {
+            let c3 = self.tri.get(&[ctx[0], ctx[1], c]).copied().unwrap_or(0.0);
+            let c2 = self.ctx.get(&ctx).copied().unwrap_or(0.0);
+            sum += ((c3 + K) / (c2 + K * self.vocab)).ln();
+            ctx = [ctx[1], c];
+        }
+        sum
+    }
+
+    /// Вес самого редкого сочетания трёх символов в начале слова (с учётом начала слова).
+    /// Ноль — такого сочетания нет ни в одном слове, на котором обучена модель.
+    pub fn prefix_min_weight(&self, prefix: &str) -> f64 {
+        let mut ctx = [PAD, PAD];
+        let mut min = f64::INFINITY;
+        for c in prefix.chars() {
+            min = min.min(self.tri.get(&[ctx[0], ctx[1], c]).copied().unwrap_or(0.0));
+            ctx = [ctx[1], c];
+        }
+        min
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prefix_logp_prefers_a_start_seen_in_words() {
+        let words = ["привет", "приветствие", "первый", "пример", "правда"];
+        let m = NgramModel::train(words.iter().map(|w| (*w, 1.0)));
+        assert!(m.prefix_logp("прив") > m.prefix_logp("пвир"));
+        // Конец слова не учитывается: начало настоящего слова не хуже целого слова.
+        assert!(m.prefix_logp("прив") > m.prefix_logp("привет"));
+    }
+
+    #[test]
+    fn prefix_min_weight_is_zero_for_an_unseen_combination() {
+        let words = ["привет", "пример"];
+        let m = NgramModel::train(words.iter().map(|w| (*w, 2.0)));
+        assert_eq!(m.prefix_min_weight("приг"), 0.0);
+        // «^^п», «^пр», «при» встречаются в обоих словах (вес 4), «рив» — в одном (вес 2).
+        assert!((m.prefix_min_weight("при") - 4.0).abs() < 1e-9);
+        assert!((m.prefix_min_weight("прив") - 2.0).abs() < 1e-9);
+    }
 
     #[test]
     fn plausible_beats_implausible() {

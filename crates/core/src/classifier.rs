@@ -15,6 +15,59 @@ pub struct LangModel {
     words: fst::Map<Cow<'static, [u8]>>,
     total: f64,
     ngram: NgramModel,
+    /// Сумма счётов по началам слов (от 3 до 8 букв), под которыми в словаре не меньше
+    /// `HEAVY_START` слов. Обход словаря для такого начала долгий, а спрашивают о началах после
+    /// каждой нажатой клавиши (ADR-038).
+    heavy: HashMap<Box<[u8]>, u64>,
+}
+
+const HEAVY_START: u32 = 32;
+const HEAVY_CHARS: std::ops::RangeInclusive<usize> = 3..=8;
+
+/// Один проход по словарю: общий счёт и таблица начал с большим числом слов.
+fn survey(words: &fst::Map<Cow<'static, [u8]>>) -> (u64, HashMap<Box<[u8]>, u64>) {
+    use fst::Streamer;
+    let mut total = 0u64;
+    let mut heavy = HashMap::new();
+    // Для каждой длины начала: текущее начало, сумма счётов и число слов под ним.
+    let mut open: Vec<(Vec<u8>, u64, u32)> = HEAVY_CHARS.map(|_| (Vec::new(), 0, 0)).collect();
+    let mut close = |slot: &mut (Vec<u8>, u64, u32)| {
+        if slot.2 >= HEAVY_START {
+            heavy.insert(slot.0.as_slice().into(), slot.1);
+        }
+        slot.2 = 0;
+    };
+    let mut stream = words.stream();
+    while let Some((key, count)) = stream.next() {
+        total += count;
+        // Байтовые границы первых букв слова (ключи словаря — UTF-8).
+        let mut ends = key
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| (**b & 0xC0) != 0x80)
+            .map(|(i, _)| i)
+            .skip(1)
+            .chain([key.len()]);
+        let mut end = ends.nth(*HEAVY_CHARS.start() - 1);
+        for slot in &mut open {
+            match end {
+                Some(e) if slot.2 > 0 && slot.0 == key[..e] => {
+                    slot.1 += count;
+                    slot.2 += 1;
+                }
+                Some(e) => {
+                    close(slot);
+                    *slot = (key[..e].to_vec(), count, 1);
+                }
+                None => close(slot),
+            }
+            end = ends.next();
+        }
+    }
+    for slot in &mut open {
+        close(slot);
+    }
+    (total, heavy)
 }
 
 impl std::fmt::Debug for LangModel {
@@ -37,29 +90,27 @@ impl LangModel {
             *merged.entry(w.to_lowercase()).or_insert(0) += *c;
         }
         let ngram = NgramModel::train(merged.iter().map(|(w, c)| (w.as_str(), ngram_weight(*c))));
-        let total = merged.values().sum::<u64>() as f64;
         let map = fst::Map::from_iter(merged.iter().map(|(w, c)| (w.as_bytes(), *c)))
             .expect("ключи отсортированы и уникальны");
+        let words = map.map_data(Cow::Owned).expect("тот же FST");
+        let (total, heavy) = survey(&words);
         LangModel {
-            words: map.map_data(Cow::Owned).expect("тот же FST"),
-            total: total.max(1.0),
+            words,
+            total: (total as f64).max(1.0),
             ngram,
+            heavy,
         }
     }
 
     /// Из готовых двоичных данных: FST словаря «слово → счёт» и n-граммная модель.
     pub fn from_parts(fst_bytes: &'static [u8], ngram_bytes: &[u8]) -> Option<Self> {
-        use fst::Streamer;
         let words = fst::Map::new(Cow::Borrowed(fst_bytes)).ok()?;
-        let mut total = 0u64;
-        let mut stream = words.stream();
-        while let Some((_, c)) = stream.next() {
-            total += c;
-        }
+        let (total, heavy) = survey(&words);
         Some(LangModel {
             words,
             total: (total as f64).max(1.0),
             ngram: NgramModel::from_bytes(ngram_bytes)?,
+            heavy,
         })
     }
 
@@ -124,6 +175,39 @@ impl LangModel {
         self.ngram.score(word)
     }
 
+    /// Есть ли в словаре хоть одно слово с таким началом (строчными буквами).
+    pub fn has_prefix(&self, prefix: &str) -> bool {
+        use fst::{IntoStreamer, Streamer};
+        let p = prefix.replace('ё', "е");
+        let mut stream = self.words.range().ge(p.as_bytes()).into_stream();
+        stream
+            .next()
+            .is_some_and(|(k, _)| k.starts_with(p.as_bytes()))
+    }
+
+    /// Доля словаря (по частоте) у слов с таким началом. Счёт прекращается, как только доля
+    /// достигла `enough`: точное значение выше порога не нужно.
+    pub fn prefix_mass(&self, prefix: &str, enough: f64) -> f64 {
+        use fst::{IntoStreamer, Streamer};
+        let p = prefix.replace('ё', "е");
+        if let Some(sum) = self.heavy.get(p.as_bytes()) {
+            return *sum as f64 / self.total;
+        }
+        let mut stream = self.words.range().ge(p.as_bytes()).into_stream();
+        let mut sum = 0u64;
+        let need = enough * self.total;
+        while let Some((k, c)) = stream.next() {
+            if !k.starts_with(p.as_bytes()) {
+                break;
+            }
+            sum += c;
+            if sum as f64 >= need && sum > 0 {
+                break;
+            }
+        }
+        sum as f64 / self.total
+    }
+
     pub fn len(&self) -> usize {
         self.words.len()
     }
@@ -184,6 +268,24 @@ pub struct Thresholds {
     /// Сокращение из списка защищённых исправляется вместе со следующим словом, только если на
     /// его клавишах слово не реже этого (`vs` → «мы»).
     pub retro_protected_min_freq: f64,
+    /// Исправление по началу слова (ADR-038). Проверка начинается с такого числа клавиш.
+    pub early_min_keys: usize,
+    /// Путь «словарь»: клавиш не меньше этого, в текущей раскладке слов с таким началом нет,
+    /// в другой их доля (по частоте) не ниже `early_dict_cand_mass`, а перевес правдоподобия
+    /// по сочетаниям букв не ниже `early_dict_llr`.
+    pub early_dict_keys: usize,
+    pub early_dict_cand_mass: f64,
+    pub early_dict_llr: f64,
+    /// Путь «невозможное сочетание»: в начале есть сочетание букв, которого в текущем языке нет
+    /// ни в одном слове, в другой раскладке все сочетания не реже `early_tri_cand_weight`, доля
+    /// слов с таким началом не ниже `early_tri_cand_mass`, перевес не ниже `early_tri_llr`.
+    pub early_tri_cand_weight: f64,
+    pub early_tri_cand_mass: f64,
+    pub early_tri_llr: f64,
+    /// Путь «перевес»: перевес не ниже `early_llr` при доле слов с таким началом в другой
+    /// раскладке не ниже `early_llr_cand_mass` (в словаре текущего языка есть мусорная строка).
+    pub early_llr: f64,
+    pub early_llr_cand_mass: f64,
 }
 
 impl Default for Thresholds {
@@ -210,6 +312,15 @@ impl Default for Thresholds {
             rare_cur_freq: 1e-6,
             ratio_cur_is_rare: 20.0,
             retro_protected_min_freq: 5e-4,
+            early_min_keys: 3,
+            early_dict_keys: 4,
+            early_dict_cand_mass: 1e-4,
+            early_dict_llr: 6.0,
+            early_tri_cand_weight: 500.0,
+            early_tri_cand_mass: 1e-3,
+            early_tri_llr: 12.0,
+            early_llr: 18.0,
+            early_llr_cand_mass: 1e-5,
         }
     }
 }
@@ -316,6 +427,16 @@ impl Default for Classifier {
     }
 }
 
+/// Письменность букв строки: `Some(true)` — все буквы латинские, `Some(false)` — латинских нет,
+/// `None` — букв нет или письменности смешаны.
+fn letters_latin(s: &str) -> Option<bool> {
+    let mut letters = s.chars().filter(|c| c.is_alphabetic());
+    let first = letters.next()?.is_ascii_alphabetic();
+    letters
+        .all(|c| c.is_ascii_alphabetic() == first)
+        .then_some(first)
+}
+
 fn is_latin(s: &str) -> bool {
     s.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
 }
@@ -350,6 +471,98 @@ impl Classifier {
                 .models
                 .get(lang)
                 .is_some_and(|m| known(Some(lang), m, &core, false).is_some())
+    }
+
+    /// Ясно ли по началу слова, что оно набирается не в той раскладке (ADR-038). `cur` — что
+    /// сейчас стоит в поле, `cands` — те же клавиши в других раскладках по порядку предпочтения.
+    /// Возвращает индекс первого кандидата, для которого правило выполнено.
+    pub fn early(&self, cur: &Candidate, cands: &[Candidate]) -> Option<usize> {
+        let th = &self.thresholds;
+        let norm = |s: &str| s.to_lowercase().replace('ё', "е");
+        let cur_text = norm(&cur.text);
+        let keys = cur_text.chars().count();
+        // Заглавная не на первом месте — имя из кода или сокращение; цифра — не слово. Клавиша,
+        // на которой правило сработало бы, должна быть буквой: знак после слова слово не
+        // продолжает (`end` и «`», `rf` и `;`). Первая клавиша тоже должна быть буквой: знак
+        // перед словом (`<адрес`, `"слово`, `:type`) ставят и в верной раскладке, а дальше он
+        // сам «доказывал» бы, что таких слов в языке нет.
+        if keys < th.early_min_keys
+            || cur.text.chars().skip(1).any(char::is_uppercase)
+            || cur_text.chars().any(|c| c.is_ascii_digit())
+            || !cur_text.chars().next().is_some_and(char::is_alphabetic)
+            || !cur_text.chars().last().is_some_and(char::is_alphabetic)
+        {
+            return None;
+        }
+        let cur_model = self.models.get(cur.lang.as_deref()?)?;
+        let cur_latin = letters_latin(&cur_text)?;
+        // Словарь и «невозможные сочетания» спрашиваются не только у текущей раскладки, но и у
+        // остальных включённых раскладок той же письменности (у русской при украинской): начало,
+        // которое объясняет любая из них, не доказывает, что нужна латиница. Спор внутри одной
+        // письменности решается на разделителе (ADR-024). Перевес по сочетаниям букв в условиях
+        // со словарём и с невозможным сочетанием считается против текущей раскладки (соседние
+        // там уже спрошены). В третьем условии, где кроме перевеса ничего нет, он считается
+        // против лучшей из них: иначе русское слово при украинской раскладке «доказывает»
+        // латиницу тем, что оно не украинское («Иудушки» → `Beleirb`, замер 8 декабря).
+        let here: Vec<(&LangModel, String)> = std::iter::once((cur_model, cur_text.clone()))
+            .chain(cands.iter().filter_map(|c| {
+                let text = norm(&c.text);
+                (text.chars().count() == keys && letters_latin(&text) == Some(cur_latin))
+                    .then(|| Some((self.models.get(c.lang.as_deref()?)?, text)))
+                    .flatten()
+            }))
+            .collect();
+        let cur_logp = cur_model.ngram().prefix_logp(&cur_text);
+        // Меньше этого перевеса не хватает ни одному из условий: словари тогда не нужны.
+        let least = th.early_dict_llr.min(th.early_tri_llr).min(th.early_llr);
+        // Словарь и сочетания букв читаются, только если до них дошло дело.
+        let known_here = std::cell::OnceCell::new();
+        let known_here = || *known_here.get_or_init(|| here.iter().any(|(m, t)| m.has_prefix(t)));
+        let impossible_here = std::cell::OnceCell::new();
+        let impossible_here = || {
+            *impossible_here.get_or_init(|| {
+                here.iter()
+                    .all(|(m, t)| m.ngram().prefix_min_weight(t) == 0.0)
+            })
+        };
+        let best_here = std::cell::OnceCell::new();
+        let best_here = || {
+            *best_here.get_or_init(|| {
+                here.iter()
+                    .map(|(m, t)| m.ngram().prefix_logp(t))
+                    .fold(cur_logp, f64::max)
+            })
+        };
+        cands.iter().position(|cand| {
+            let text = norm(&cand.text);
+            if text.chars().count() != keys
+                || !text.chars().all(char::is_alphabetic)
+                || cand.text.chars().skip(1).any(char::is_uppercase)
+                || letters_latin(&text) != Some(!cur_latin)
+            {
+                return false;
+            }
+            let Some(model) = cand.lang.as_deref().and_then(|l| self.models.get(l)) else {
+                return false;
+            };
+            let cand_logp = model.ngram().prefix_logp(&text);
+            let llr = cand_logp - cur_logp;
+            if llr < least {
+                return false;
+            }
+            let mass = |need: f64| model.prefix_mass(&text, need) >= need;
+            (keys >= th.early_dict_keys
+                && llr >= th.early_dict_llr
+                && !known_here()
+                && mass(th.early_dict_cand_mass))
+                || (llr >= th.early_tri_llr
+                    && impossible_here()
+                    && model.ngram().prefix_min_weight(&text) >= th.early_tri_cand_weight
+                    && mass(th.early_tri_cand_mass))
+                || (llr >= th.early_llr
+                    && cand_logp - best_here() >= th.early_llr
+                    && mass(th.early_llr_cand_mass))
+        })
     }
 
     /// Можно ли исправить короткое слово, оставленное перед только что исправленным (ADR-034).
@@ -842,6 +1055,149 @@ pub(crate) mod tests {
             lang: Some(l.into()),
             text: t.into(),
         }
+    }
+
+    #[test]
+    fn has_prefix_knows_starts_of_dictionary_words() {
+        let c = tiny();
+        let ru = &c.models["ru"];
+        assert!(ru.has_prefix("прив"));
+        assert!(ru.has_prefix("привет"));
+        assert!(!ru.has_prefix("привы"));
+        assert!(!ru.has_prefix("яя"));
+    }
+
+    #[test]
+    fn prefix_mass_of_a_start_with_many_words_is_their_sum() {
+        // Сто слов на «стол…» по 2 и одно другое: доля начала не зависит от того, как она
+        // считается (для начал с большим числом слов — по таблице, а не обходом словаря).
+        let mut rows: Vec<(String, u64)> = (0..100).map(|i| (format!("стол{i:03}"), 2)).collect();
+        rows.push(("стул".into(), 800));
+        let m = LangModel::from_counts(&rows);
+        assert!((m.prefix_mass("стол", 1.0) - 0.2).abs() < 1e-12);
+        assert!((m.prefix_mass("сто", 1.0) - 0.2).abs() < 1e-12);
+        assert!((m.prefix_mass("ст", 1.0) - 1.0).abs() < 1e-12);
+        assert!((m.prefix_mass("стол0", 1.0) - 0.2).abs() < 1e-12);
+        assert!((m.prefix_mass("стол00", 1.0) - 0.02).abs() < 1e-12);
+        assert!(m.prefix_mass("стол", 0.05) >= 0.05);
+        // В таблице только начала, под которыми много слов: «сто», «стол», «стол0».
+        assert_eq!(m.heavy.len(), 3);
+    }
+
+    #[test]
+    fn prefix_mass_sums_words_with_that_start() {
+        let ru: Vec<(String, u64)> = [("привет", 30u64), ("пример", 20), ("мир", 50)]
+            .iter()
+            .map(|(w, c)| (w.to_string(), *c))
+            .collect();
+        let m = LangModel::from_counts(&ru);
+        assert!((m.prefix_mass("при", 1.0) - 0.5).abs() < 1e-9);
+        assert!((m.prefix_mass("прив", 1.0) - 0.3).abs() < 1e-9);
+        assert_eq!(m.prefix_mass("прик", 1.0), 0.0);
+        // «ё» в словаре записана как «е».
+        assert!((m.prefix_mass("привё", 1.0) - 0.3).abs() < 1e-9);
+        // Достигнув нужной доли, дальше не считает.
+        assert!(m.prefix_mass("при", 0.1) >= 0.1);
+    }
+
+    #[test]
+    fn early_switches_when_start_is_impossible_here_and_common_there() {
+        let c = tiny();
+        assert_eq!(c.early(&cand("en", "ghbd"), &[cand("ru", "прив")]), Some(0));
+        // Заглавная первая буква не мешает.
+        assert_eq!(c.early(&cand("en", "Ghbd"), &[cand("ru", "Прив")]), Some(0));
+    }
+
+    #[test]
+    fn early_waits_for_enough_letters() {
+        let c = tiny();
+        assert_eq!(c.early(&cand("en", "ghb"), &[cand("ru", "при")]), None);
+    }
+
+    #[test]
+    fn early_keeps_a_start_of_a_word_of_the_current_language() {
+        let c = tiny();
+        assert_eq!(c.early(&cand("en", "hell"), &[cand("ru", "рудд")]), None);
+        assert_eq!(c.early(&cand("ru", "прив"), &[cand("en", "ghbd")]), None);
+    }
+
+    #[test]
+    fn early_takes_the_first_candidate_that_fits() {
+        let c = tiny();
+        let cands = [cand("uk", "прив"), cand("ru", "прив")];
+        assert_eq!(c.early(&cand("en", "ghbd"), &cands), Some(0));
+        let cands = [cand("uk", "спас"), cand("ru", "спас")];
+        assert_eq!(c.early(&cand("en", "cgfc"), &cands), Some(1));
+    }
+
+    #[test]
+    fn early_does_not_choose_between_languages_of_one_script() {
+        let c = tiny();
+        // «дяку» в русском словаре нет, в украинском есть, но это одна письменность.
+        assert_eq!(c.early(&cand("ru", "дяку"), &[cand("uk", "дяку")]), None);
+    }
+
+    #[test]
+    fn early_keeps_a_start_that_a_sibling_layout_explains() {
+        // «прив» набрано при украинской раскладке: украинского слова с таким началом нет, а
+        // латиницей эти клавиши дают начало частого английского слова. Но те же буквы — начало
+        // русского слова, и русская раскладка включена: спор двух раскладок одной письменности
+        // решается на разделителе, а не по началу.
+        let mut c = tiny();
+        c.add_language("uk", LangModel::from_counts(&[("дякую".to_string(), 900)]));
+        c.add_language(
+            "en",
+            LangModel::from_counts(&[("ghbd".to_string(), 5000), ("the".to_string(), 9000)]),
+        );
+        let (cur, en, ru) = (cand("uk", "прив"), cand("en", "ghbd"), cand("ru", "прив"));
+        assert_eq!(
+            c.early(&cur, std::slice::from_ref(&en)),
+            Some(0),
+            "без русской раскладки"
+        );
+        assert_eq!(c.early(&cur, &[en.clone(), ru.clone()]), None);
+        assert_eq!(c.early(&cur, &[ru, en]), None);
+    }
+
+    #[test]
+    fn early_skips_capitals_inside_digits_and_signs() {
+        let c = tiny();
+        assert_eq!(c.early(&cand("en", "ghBd"), &[cand("ru", "прИв")]), None);
+        assert_eq!(c.early(&cand("en", "GHBD"), &[cand("ru", "ПРИВ")]), None);
+        assert_eq!(c.early(&cand("en", "ghb4"), &[cand("ru", "при4")]), None);
+        // Клавиша, на которой правило сработало бы, в текущей раскладке не буква: это знак
+        // после слова, а не продолжение слова («the;» не становится «еруж»).
+        let mut c2 = tiny();
+        c2.add_language(
+            "ru",
+            LangModel::from_counts(&[("чняжа".to_string(), 1000), ("привет".to_string(), 10)]),
+        );
+        assert_eq!(c2.early(&cand("en", "xyz;"), &[cand("ru", "чняж")]), None);
+        assert_eq!(
+            c2.early(&cand("en", "xyz;f"), &[cand("ru", "чняжа")]),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn early_accepts_a_sign_key_inside_the_start() {
+        // «себя» в латинской раскладке — `ct,z`: запятая стоит на клавише «б».
+        let mut c = tiny();
+        c.add_language("ru", LangModel::from_counts(&[("себя".to_string(), 1000)]));
+        assert_eq!(c.early(&cand("en", "ct,z"), &[cand("ru", "себя")]), Some(0));
+    }
+
+    #[test]
+    fn early_waits_when_the_word_starts_with_a_sign_of_the_current_layout() {
+        // `<ekr` в латинской раскладке — скобка перед словом, а не «Булк»; `,skj` («было») ждёт
+        // разделителя по той же причине: знак в начале ничего не говорит о раскладке.
+        let mut c = tiny();
+        c.add_language(
+            "ru",
+            LangModel::from_counts(&[("булка".to_string(), 1000), ("было".to_string(), 1000)]),
+        );
+        assert_eq!(c.early(&cand("en", "<ekr"), &[cand("ru", "Булк")]), None);
+        assert_eq!(c.early(&cand("en", ",skj"), &[cand("ru", "было")]), None);
     }
 
     #[test]

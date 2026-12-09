@@ -8,6 +8,7 @@
 
 use crate::Sim;
 use ls_core::classifier::Classifier;
+use ls_core::diag::Reason;
 use ls_core::layouts::BuiltinLayouts;
 use ls_core::types::LayoutId;
 use std::collections::BTreeMap;
@@ -83,6 +84,10 @@ pub struct Cell {
     pub missed: u32,
     /// В поле не то, что задумано, и не то, что набрано (или правильное слово испорчено).
     pub spoiled: u32,
+    /// Слово исправлено по началу, не дожидаясь разделителя (ADR-038).
+    pub early: u32,
+    /// Из них в поле в итоге то, что задумано.
+    pub early_ok: u32,
 }
 
 impl Cell {
@@ -91,6 +96,8 @@ impl Cell {
         self.ok += o.ok;
         self.missed += o.missed;
         self.spoiled += o.spoiled;
+        self.early += o.early;
+        self.early_ok += o.early_ok;
     }
     pub fn pct(&self, n: u32) -> f64 {
         if self.total == 0 {
@@ -108,6 +115,13 @@ pub struct Report {
     pub messages_ok: u32,
     /// (вид слова, длина 1..4, первое слово сообщения) → счёт.
     pub cells: BTreeMap<(Kind, usize, bool), Cell>,
+    /// На какой по счёту клавише слова сработало исправление по началу → сколько раз.
+    pub early_at: BTreeMap<usize, u32>,
+    /// Слова в своей раскладке, тронутые исправлением по началу: (задумано, получено) → раз.
+    pub touched: BTreeMap<(String, String), u32>,
+    /// Слова в чужой раскладке, исправленные по началу, но не в то, что задумано:
+    /// (задумано, получено) → раз.
+    pub early_bad: BTreeMap<(String, String), u32>,
     /// (задумано, получено, причина) → сколько раз.
     pub misses: BTreeMap<(String, String, String), u32>,
     /// Сообщения с ошибками: задумано и что оказалось в поле (не больше `BAD_MAX`).
@@ -132,6 +146,15 @@ impl Report {
         self.messages_ok += o.messages_ok;
         for (k, v) in &o.cells {
             self.cells.entry(*k).or_default().add(v);
+        }
+        for (k, v) in &o.early_at {
+            *self.early_at.entry(*k).or_insert(0) += v;
+        }
+        for (k, v) in &o.touched {
+            *self.touched.entry(k.clone()).or_insert(0) += v;
+        }
+        for (k, v) in &o.early_bad {
+            *self.early_bad.entry(k.clone()).or_insert(0) += v;
         }
         for (k, v) in &o.misses {
             *self.misses.entry(k.clone()).or_insert(0) += v;
@@ -210,12 +233,22 @@ pub fn run_in(
         // Что дали бы клавиши каждого слова без программы и почему слово оставлено или изменено.
         let mut typed: Vec<Option<String>> = Vec::new();
         let mut why: Vec<String> = Vec::new();
+        // На какой клавише слово исправлено по началу (если исправлено).
+        let mut early: Vec<Option<usize>> = Vec::new();
         for (i, tok) in toks.iter().enumerate() {
             let meant = word_lang(tok, text_lang);
             typed.push(plain(tok, meant, &s.layout.0));
             let sep = if i + 1 == toks.len() { "\n" } else { " " };
+            let seen = s.ctl.diag().total();
             s.type_as(tok, meant);
             s.type_as(sep, meant);
+            early.push(
+                s.ctl
+                    .diag()
+                    .since(seen)
+                    .find(|r| r.reason == Reason::CorrectedEarly)
+                    .map(|r| r.keys),
+            );
             why.push(
                 s.ctl
                     .diag()
@@ -239,6 +272,19 @@ pub fn run_in(
                 total: 1,
                 ..Cell::default()
             };
+            if let Some(keys) = early[i] {
+                cell.early = 1;
+                cell.early_ok = u32::from(g == *tok);
+                *rep.early_at.entry(keys).or_insert(0) += 1;
+                let list = match kind {
+                    Kind::Right => Some(&mut rep.touched),
+                    Kind::Wrong if g != *tok => Some(&mut rep.early_bad),
+                    Kind::Wrong => None,
+                };
+                if let Some(list) = list {
+                    *list.entry((tok.to_string(), g.to_string())).or_insert(0) += 1;
+                }
+            }
             if g == *tok {
                 cell.ok = 1;
             } else {

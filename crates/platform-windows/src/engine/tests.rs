@@ -350,6 +350,21 @@ impl Rig {
         rig
     }
 
+    /// Как `new`, но слово исправляется только на разделителе (исправление по началу слова,
+    /// ADR-038, выключено): для проверок хода самого перенабора, где сценарий привязан к
+    /// номерам нажатий исполнителя.
+    fn at_space(layout: &str) -> Rig {
+        Self::at_space_with(layout, |_| {})
+    }
+
+    fn at_space_with(layout: &str, setup: impl FnOnce(&mut World)) -> Rig {
+        let mut rig = Self::with(layout, setup);
+        let mut cfg = EngineConfig::new(Config::new(BuiltinLayouts.installed()));
+        cfg.core.fix_early = false;
+        rig.e.set_config(cfg);
+        rig
+    }
+
     /// Поток чтения поля ответил на все запросы.
     fn answer_probes(&mut self) {
         let (tokens, probe) = {
@@ -511,7 +526,7 @@ fn mouse_click_makes_backspace_ordinary_again() {
 fn keys_typed_during_the_retype_come_after_it_in_order() {
     // FR-09: человек продолжает печатать, пока исполнитель стирает и набирает слово.
     let v = keys_of("мир", "ru");
-    let mut r = Rig::with("en", |w| {
+    let mut r = Rig::at_space_with("en", |w| {
         w.script = vec![
             (2, v[0].0, false, false),
             (7, v[1].0, false, false),
@@ -529,7 +544,7 @@ fn keys_typed_during_the_retype_are_given_back_at_the_retype_pace() {
     // Третий прогон в ВМ: клавиши человека, поданные пачкой сразу за перенабором, пропадали
     // в Блокноте. Между любыми двумя нашими нажатиями проходит не меньше шага перенабора.
     let v = keys_of("мир", "ru");
-    let mut r = Rig::with("en", |w| {
+    let mut r = Rig::at_space_with("en", |w| {
         w.script = vec![
             (2, v[0].0, false, false),
             (7, v[1].0, false, false),
@@ -552,7 +567,7 @@ fn shift_pressed_after_keys_typed_during_the_retype_does_not_reach_them() {
     // «созвон в Zoom»: «в» и пробел нажаты во время перенабора, потом человек нажал Shift для
     // следующей буквы. Shift подаётся программе после этих клавиш, а не до них.
     let v = keys_of("в ", "ru");
-    let mut r = Rig::with("en", |w| {
+    let mut r = Rig::at_space_with("en", |w| {
         w.script = vec![(3, v[0].0, false, false), (6, v[1].0, false, false)];
         w.shift_script = vec![(9, true)];
     });
@@ -576,7 +591,7 @@ fn shift_held_back_is_given_some_time_after_our_last_key() {
     // Блокнот обрабатывает нажатия с запозданием: Shift, поданный сразу за нашей клавишей,
     // делал заглавной букву перед ней («созвон В Zoom» в четвёртом прогоне в ВМ).
     let v = keys_of("в ", "ru");
-    let mut r = Rig::with("en", |w| {
+    let mut r = Rig::at_space_with("en", |w| {
         w.script = vec![(3, v[0].0, false, false), (6, v[1].0, false, false)];
         w.shift_script = vec![(9, true)];
     });
@@ -597,7 +612,7 @@ fn key_pressed_while_shift_waits_goes_before_it() {
     // и несёт свой Shift сама, а Shift подаётся после неё.
     let v = keys_of("в ", "ru");
     let z = keys_of("Я", "ru");
-    let mut r = Rig::with("en", |w| {
+    let mut r = Rig::at_space_with("en", |w| {
         w.script = vec![(3, v[0].0, false, false), (6, v[1].0, false, false)];
         w.shift_script = vec![(9, true)];
     });
@@ -626,7 +641,7 @@ fn key_held_long_after_a_retype_is_given_back_at_once() {
 #[test]
 fn second_word_typed_entirely_during_the_first_retype_comes_out_right() {
     let second = keys_of("привет ", "ru");
-    let mut r = Rig::with("en", |w| {
+    let mut r = Rig::at_space_with("en", |w| {
         w.script = second.iter().map(|k| (1, k.0, k.1, false)).collect();
     });
     r.type_as("привет ", "ru");
@@ -639,7 +654,7 @@ fn second_word_typed_entirely_during_the_first_retype_comes_out_right() {
 
 #[test]
 fn shortcut_pressed_during_the_retype_keeps_its_place_and_modifier() {
-    let mut r = Rig::with("en", |w| w.script = vec![(3, 0x2F, false, true)]);
+    let mut r = Rig::at_space_with("en", |w| w.script = vec![(3, 0x2F, false, true)]);
     r.type_as("привет ", "ru");
     assert_eq!(r.doc(), "привет ");
     // Ctrl+V дошло до программы после исправленного слова и пробела, с Ctrl.
@@ -652,7 +667,7 @@ fn shift_released_during_the_retype_does_not_stick() {
     // Прогон в ВМ 6 декабря: «привет,» выходило как «привЕТ,». Запятая в русской раскладке —
     // Shift и клавиша; человек отпускал Shift, пока шёл перенабор.
     for released_after in 1..=13 {
-        let mut r = Rig::new("en");
+        let mut r = Rig::at_space("en");
         r.type_as("привет", "ru");
         let (comma, shifted) = *keys_of(",", "ru").last().unwrap();
         assert!(shifted);
@@ -683,7 +698,7 @@ fn shift_pressed_during_the_retype_reaches_the_next_letter() {
     // Человек начал следующее слово с заглавной буквы, пока шёл перенабор: буквы перенабора
     // остаются строчными, а Shift доходит до программы к следующей клавише.
     for pressed_after in 1..=12 {
-        let mut r = Rig::with("en", |w| w.shift_script = vec![(pressed_after, true)]);
+        let mut r = Rig::at_space_with("en", |w| w.shift_script = vec![(pressed_after, true)]);
         r.type_as("привет ", "ru");
         assert_eq!(
             r.doc(),
@@ -708,7 +723,7 @@ fn shift_pressed_during_the_retype_reaches_the_next_letter() {
 fn letter_with_shift_typed_during_the_retype_stays_capital() {
     // И Shift, и буква нажаты во время перенабора: обе задержаны, буква повторяется заглавной.
     let (letter, _) = keys_of("м", "ru")[0];
-    let mut r = Rig::with("en", |w| {
+    let mut r = Rig::at_space_with("en", |w| {
         w.shift_script = vec![(4, true), (9, false)];
         w.script = vec![(6, letter, false, false)];
     });
@@ -799,7 +814,7 @@ fn unanswered_field_probe_is_repeated_while_idle() {
 #[test]
 fn autocomplete_tail_is_deleted_before_erasing() {
     // ADR-027: в адресной строке подсказка дописывает выделенный хвост.
-    let mut r = Rig::new("en");
+    let mut r = Rig::at_space("en");
     r.type_as("привет", "ru");
     r.w.borrow_mut().tail = "abc.example".into();
     r.press(scan::SPACE, false);
@@ -809,7 +824,7 @@ fn autocomplete_tail_is_deleted_before_erasing() {
 
 #[test]
 fn unconfirmed_layout_leaves_the_word_as_typed() {
-    let mut r = Rig::with("en", |w| w.switch_ok = false);
+    let mut r = Rig::at_space_with("en", |w| w.switch_ok = false);
     r.type_as("привет ", "ru");
     assert_eq!(r.doc(), "ghbdtn ", "те же клавиши вернули исходный текст");
     assert_eq!(r.layout(), "en");
@@ -824,7 +839,7 @@ fn unconfirmed_layout_leaves_the_word_as_typed() {
 fn separator_that_outran_the_controller_is_not_fixed_over() {
     // Контроллер не успел обработать последнюю букву до пробела: список клавиш устарел,
     // пробел ушёл в программу. Исправлять поверх него нельзя.
-    let mut r = Rig::new("en");
+    let mut r = Rig::at_space("en");
     let keys = keys_of("привет", "ru");
     for (scan, shift) in &keys[..5] {
         r.press(*scan, *shift);
@@ -1029,7 +1044,7 @@ fn focus_that_returns_to_the_element_keeps_the_word() {
 
 #[test]
 fn nothing_is_fixed_while_focus_is_on_another_element() {
-    let mut r = Rig::new("en");
+    let mut r = Rig::at_space("en");
     r.type_as("ghbdtn", "en");
     r.w.borrow_mut().element = 2;
     r.e.on_focus_hint();
@@ -1042,7 +1057,7 @@ fn nothing_is_fixed_while_focus_is_on_another_element() {
 
 #[test]
 fn retype_waits_for_the_window_after_every_key() {
-    let mut r = Rig::new("en");
+    let mut r = Rig::at_space("en");
     r.type_as("ghbdtn ", "en");
     assert_eq!(r.doc(), "привет ");
     // 6 стираний, смена раскладки, 6 букв и пробел.
@@ -1136,7 +1151,7 @@ fn popup_keeps_the_undo_of_the_last_fix() {
 #[test]
 fn group_with_an_editable_value_is_a_field() {
     // Редактируемая часть страницы в браузере бывает «группой»: это поле, а не подсказка.
-    let mut r = Rig::new("en");
+    let mut r = Rig::at_space("en");
     r.type_as("ghbdtn", "en");
     {
         let mut w = r.w.borrow_mut();
@@ -1150,7 +1165,7 @@ fn group_with_an_editable_value_is_a_field() {
     r.type_as(" ", "en");
     assert_eq!(r.doc(), "ghbdtn ");
     // Значение есть, но менять его нельзя: не поле.
-    let mut r = Rig::new("en");
+    let mut r = Rig::at_space("en");
     r.type_as("ghbdtn", "en");
     r.w.borrow_mut().traits = Probe::VALUE | Probe::READ_ONLY;
     popup(&mut r, 2);
@@ -1159,7 +1174,7 @@ fn group_with_an_editable_value_is_a_field() {
 
 #[test]
 fn password_field_is_never_taken_for_a_popup() {
-    let mut r = Rig::new("en");
+    let mut r = Rig::at_space("en");
     r.type_as("ghbdtn", "en");
     {
         let mut w = r.w.borrow_mut();
@@ -1283,4 +1298,220 @@ fn diagnostics_carry_no_text() {
             assert!(!line.contains(word), "текст попал в диагностику: {line}");
         }
     }
+}
+
+// Исправление по началу слова, не дожидаясь разделителя (ADR-038).
+
+#[test]
+fn word_is_fixed_on_its_fourth_letter_and_goes_on_in_the_new_layout() {
+    let mut r = Rig::new("en");
+    r.type_as("прив", "ru");
+    assert_eq!(r.doc(), "прив");
+    assert_eq!(r.layout(), "ru");
+    assert_eq!(r.w.borrow().taps, 7, "три стирания, три буквы и четвёртая");
+    assert!(!r.w.borrow().gate.holding());
+    // Остальное человек набирает сам, уже в новой раскладке; на пробеле исправлять нечего.
+    r.type_as("ет мир", "ru");
+    assert_eq!(r.doc(), "привет мир");
+    assert_eq!(r.w.borrow().taps, 7);
+    r.type_as(" ", "ru");
+    assert_eq!(r.doc(), "привет мир ");
+    assert_eq!(r.notes("fix"), [""]);
+    assert_eq!(r.slipped(), 0);
+}
+
+#[test]
+fn letters_typed_during_the_early_fix_come_after_it_in_order() {
+    // Человек не ждёт: пятая и шестая буквы нажаты, пока исполнитель стирает и набирает начало.
+    let v = keys_of("ет", "ru");
+    let mut r = Rig::with("en", |w| {
+        w.script = vec![(2, v[0].0, false, false), (5, v[1].0, false, false)];
+    });
+    r.type_as("прив", "ru");
+    assert_eq!(r.doc(), "привет");
+    assert_eq!(r.slipped(), 0, "ни одна буква не обогнала перенабор");
+    assert!(!r.w.borrow().gate.holding());
+    r.type_as(" ", "ru");
+    assert_eq!(r.doc(), "привет ");
+    assert_eq!(r.notes("fix"), [""]);
+}
+
+#[test]
+fn space_typed_during_the_early_fix_ends_the_word_after_it() {
+    // Слово из четырёх букв: пробел нажат, пока идёт перенабор.
+    let mut r = Rig::with("en", |w| w.script = vec![(3, scan::SPACE, false, false)]);
+    r.type_as("тебе", "ru");
+    assert_eq!(r.doc(), "тебе ");
+    assert_eq!(r.layout(), "ru");
+    assert_eq!(r.slipped(), 0);
+    assert!(!r.w.borrow().gate.holding());
+}
+
+#[test]
+fn capital_first_letter_survives_the_early_fix() {
+    let mut r = Rig::new("en");
+    r.type_as("Прив", "ru");
+    assert_eq!(r.doc(), "Прив");
+    r.type_as("ет ", "ru");
+    assert_eq!(r.doc(), "Привет ");
+    assert_eq!(r.w.borrow().gate.sys_bits(), 0);
+}
+
+#[test]
+fn short_word_before_is_fixed_together_with_the_start() {
+    let mut r = Rig::new("en");
+    r.type_as("я прив", "ru");
+    assert_eq!(r.doc(), "я прив");
+    r.type_as("ет ", "ru");
+    assert_eq!(r.doc(), "я привет ");
+}
+
+#[test]
+fn backspace_after_the_early_fix_is_an_ordinary_key() {
+    let mut r = Rig::new("en");
+    r.type_as("прив", "ru");
+    r.press(scan::BACKSPACE, false);
+    assert_eq!(r.doc(), "при");
+    assert_eq!(r.layout(), "ru");
+    assert!(r.notes("undo").is_empty());
+    r.type_as("вет ", "ru");
+    assert_eq!(r.doc(), "привет ");
+}
+
+#[test]
+fn backspace_after_the_word_undoes_the_early_fix() {
+    let mut r = Rig::new("en");
+    r.type_as("привет ", "ru");
+    r.press(scan::BACKSPACE, false);
+    assert_eq!(r.doc(), "ghbdtn ");
+    assert_eq!(r.layout(), "en");
+    assert_eq!(r.notes("undo"), [""]);
+}
+
+#[test]
+fn undo_hotkey_in_the_middle_of_the_word_gives_back_what_was_typed() {
+    let mut r = Rig::new("en");
+    r.type_as("приве", "ru");
+    assert_eq!(r.doc(), "приве");
+    r.e.undo_hotkey();
+    assert_eq!(r.doc(), "ghbdt");
+    assert_eq!(r.layout(), "en");
+    assert_eq!(r.notes("undo"), [""]);
+    assert!(!r.w.borrow().gate.holding());
+    // Слово продолжается как набирается, и до его конца исправлений нет.
+    r.type_as("n ", "en");
+    assert_eq!(r.doc(), "ghbdtn ");
+    assert_eq!(
+        r.notes("fix"),
+        [""],
+        "только раннее исправление, отменённое человеком"
+    );
+}
+
+#[test]
+fn fourth_letter_that_outran_the_controller_leaves_the_word_for_the_space() {
+    // Контроллер не успел обработать третью букву до четвёртой: список клавиш устарел,
+    // четвёртая буква ушла в программу. Поверх неё исправлять нельзя; слово исправится на
+    // пробеле, как раньше.
+    let mut r = Rig::new("en");
+    let keys = keys_of("привет", "ru");
+    for (scan, shift) in &keys[..2] {
+        r.press(*scan, *shift);
+    }
+    r.press_lagging(keys[2].0, keys[2].1);
+    r.press_lagging(keys[3].0, keys[3].1);
+    r.e.pump();
+    assert_eq!(r.doc(), "ghbd");
+    assert_eq!(r.layout(), "en");
+    assert_eq!(r.notes("skip"), ["late"]);
+    assert_eq!(r.w.borrow().taps, 0);
+    assert_eq!(r.e.controller().current_layout().unwrap().0, "en");
+    assert!(!r.e.controller().retype_pending());
+    r.type_as("ет", "ru");
+    assert_eq!(r.doc(), "ghbdtn", "второй попытки посреди слова нет");
+    r.type_as(" ", "ru");
+    assert_eq!(r.doc(), "привет ");
+    assert_eq!(r.layout(), "ru");
+    assert_eq!(r.notes("fix"), [""]);
+}
+
+#[test]
+fn late_separator_does_not_look_like_a_manual_layout_switch() {
+    // Пробел обогнал контроллер: исправления нет, раскладка в программе прежняя. Ядро не должно
+    // принять это за ручное переключение раскладки (ADR-009).
+    let mut r = Rig::at_space("en");
+    let keys = keys_of("привет", "ru");
+    for (scan, shift) in &keys[..5] {
+        r.press(*scan, *shift);
+    }
+    r.press_lagging(keys[5].0, keys[5].1);
+    r.press_lagging(scan::SPACE, false);
+    r.e.pump();
+    assert_eq!(r.doc(), "ghbdtn ");
+    r.type_as("я ", "ru");
+    assert!(!r.e.controller().manual_lock());
+}
+
+#[test]
+fn unconfirmed_layout_at_the_early_fix_leaves_the_word_as_typed() {
+    let mut r = Rig::with("en", |w| w.switch_ok = false);
+    r.type_as("прив", "ru");
+    assert_eq!(r.doc(), "ghbd", "те же клавиши вернули исходный текст");
+    assert_eq!(r.layout(), "en");
+    assert_eq!(r.e.controller().current_layout().unwrap().0, "en");
+    r.type_as("ет", "ru");
+    assert_eq!(r.doc(), "ghbdtn");
+    // На пробеле ещё одна попытка, как без раннего исправления.
+    r.type_as(" ", "ru");
+    assert_eq!(r.doc(), "ghbdtn ");
+    assert_eq!(
+        r.notes("fix"),
+        ["layout_not_confirmed", "layout_not_confirmed"]
+    );
+}
+
+#[test]
+fn password_noticed_at_the_early_fix_is_not_touched() {
+    // При смене фокуса поле выглядело обычным, а перед исправлением оказалось паролем (ADR-027).
+    let mut r = Rig::new("en");
+    r.w.borrow_mut().password = Some(true);
+    r.type_as("прив", "ru");
+    assert_eq!(r.doc(), "ghbd", "начало цело, четвёртая буква возвращена");
+    assert_eq!(r.layout(), "en");
+    assert_eq!(r.notes("skip"), ["password"]);
+    assert_eq!(r.w.borrow().taps, 1);
+}
+
+#[test]
+fn no_early_fix_while_focus_is_on_another_element() {
+    let mut r = Rig::new("en");
+    r.type_as("ghb", "en");
+    r.w.borrow_mut().element = 2;
+    r.e.on_focus_hint();
+    r.answer_probes();
+    // Четвёртая буква пришла, пока неясно, куда ушёл фокус: её не задерживаем.
+    r.type_as("d", "en");
+    assert_eq!(r.doc(), "ghbd");
+    assert_eq!(r.w.borrow().taps, 0);
+}
+
+#[test]
+fn popup_inside_the_field_does_not_stop_the_early_fix() {
+    // VS Code: строка подсказки берёт фокус посреди слова, набор идёт в редактор.
+    let mut r = Rig::new("en");
+    r.type_as("ghb", "en");
+    popup(&mut r, 2);
+    r.type_as("dtn ", "en");
+    assert_eq!(r.doc(), "привет ");
+    assert_eq!(r.notes("fix"), [""]);
+}
+
+#[test]
+fn early_fix_can_be_switched_off() {
+    let mut r = Rig::at_space("en");
+    r.type_as("прив", "ru");
+    assert_eq!(r.doc(), "ghbd");
+    assert_eq!(r.w.borrow().taps, 0);
+    r.type_as("ет ", "ru");
+    assert_eq!(r.doc(), "привет ");
 }

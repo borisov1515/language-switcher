@@ -47,6 +47,8 @@ fn sets(lang: &str) -> Vec<Vec<&'static str>> {
 }
 
 fn main() {
+    // Сверка списка `armed` на каждой клавише нужна тестам, а не замеру (LS_CHECK=1 включает).
+    ls_sim::check_armed(std::env::var("LS_CHECK").is_ok());
     let max: usize = std::env::var("LS_MAX")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -62,6 +64,8 @@ fn main() {
     println!("| тексты | язык | раскладки (по приоритету) | начало | сообщений | слов в чужой раскладке | исправлено, % | осталось, % | испорчено, % | из них 1–3 буквы: исправлено, % | первое слово: исправлено, % | слов в своей раскладке | испорчено, % | сообщения без ошибок, % |");
     println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     let mut misses = Vec::new();
+    // Строки второй таблицы: исправление по началу слова (ADR-038).
+    let mut early_rows = Vec::new();
     for dir in &dirs {
         let name = std::path::Path::new(dir)
             .file_name()
@@ -110,6 +114,27 @@ fn main() {
                         right.pct(right.spoiled),
                         100.0 * r.messages_ok as f64 / r.messages.max(1) as f64,
                     );
+                    let long = r.sum(|k, l, _| k == Kind::Wrong && l >= 4);
+                    let at = |f: fn(usize) -> bool| -> u32 {
+                        r.early_at
+                            .iter()
+                            .filter(|(k, _)| f(**k))
+                            .map(|(_, n)| n)
+                            .sum()
+                    };
+                    early_rows.push(format!(
+                        "| {name} | {} | {} | {st_name} | {} | {:.1} | {:.1} | {} / {} / {} | {} | {} |",
+                        lang.to_uppercase(),
+                        set.iter().map(|l| l.to_uppercase()).collect::<Vec<_>>().join("+"),
+                        long.total,
+                        long.pct(long.early),
+                        long.pct(long.ok),
+                        at(|k| k <= 3),
+                        at(|k| k == 4),
+                        at(|k| k >= 5),
+                        wrong.early - wrong.early_ok,
+                        right.early,
+                    ));
                     let carry = std::env::var("LS_CARRY").is_ok();
                     if (st != Start::Carry) != carry
                         && set.len() == 3
@@ -118,6 +143,26 @@ fn main() {
                         misses.push((format!("{name}, {}, {st_name}", lang.to_uppercase()), r));
                     }
                 }
+            }
+        }
+    }
+    println!("\n#### Исправление по началу слова, не дожидаясь разделителя (ADR-038)\n");
+    println!("| тексты | язык | раскладки (по приоритету) | начало | слов в чужой раскладке из 4+ букв | исправлено до разделителя, % | исправлено всего, % | на 3-й / 4-й / 5-й и дальше клавише, раз | исправлено по началу, а в поле не то, слов | слов в своей раскладке, тронутых по началу |");
+    println!("|---|---|---|---|---|---|---|---|---|---|");
+    for row in &early_rows {
+        println!("{row}");
+    }
+    for (title, r) in &misses {
+        if !r.touched.is_empty() {
+            println!("\nСлова в своей раскладке, тронутые по началу ({title}):\n");
+            for ((want, got), n) in &r.touched {
+                println!("- `{want}` → `{got}` ({n})");
+            }
+        }
+        if !r.early_bad.is_empty() {
+            println!("\nИсправлено по началу, а в поле не то ({title}):\n");
+            for ((want, got), n) in &r.early_bad {
+                println!("- `{want}` → `{got}` ({n})");
             }
         }
     }

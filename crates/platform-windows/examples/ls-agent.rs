@@ -3,7 +3,7 @@
 //!   ls-agent [--diag-log <файл>] [--drop-hooks-after <сек>] [--pace <мс>] [--accept-injected]
 //!            [--before-switch <мс>] [--after-switch <мс>] [--sync <мс>] [--sync-split] [--sync-barrier <n>]
 //!            [--replay-pace <мс>]
-//!            [--no-strict-apps]
+//!            [--no-strict-apps] [--no-early]
 //!            [--chat] [--chat-no-screen] [--chat-enter <мс>] [--chat-recheck <мс>]
 //!
 //! Включены все установленные раскладки, для языка которых есть словарь (EN, RU, UA), в порядке
@@ -67,6 +67,10 @@ fn main() {
     // работали.
     if args.iter().any(|a| a == "--no-strict-apps") {
         cfg.core.strict_apps.clear();
+    }
+    // Для сравнения в ВМ: без исправления по началу слова (ADR-038), только на разделителе.
+    if args.iter().any(|a| a == "--no-early") {
+        cfg.core.fix_early = false;
     }
     // Язык до первой буквы (функция 2).
     cfg.chat.enabled = args.iter().any(|a| a == "--chat");

@@ -108,6 +108,10 @@ fn elevated(s: &mut Sim) {
 fn unknown_field(s: &mut Sim) {
     s.field = None;
 }
+/// Без исправления по началу слова (ADR-038): сценарий проверяет исправление на разделителе.
+fn no_early(s: &mut Sim) {
+    s.ctl.config.fix_early = false;
+}
 fn strict_cursor(s: &mut Sim) {
     s.ctl.config.strict_apps = vec!["cursor".into()];
 }
@@ -153,7 +157,9 @@ scenarios! {
     ru_comma_triggers: "en", [T("привет,", "ru")] => "привет,", "ru";
     ru_dot_triggers: "en", [T("привет.", "ru")] => "привет.", "ru";
     ru_question_triggers: "en", [T("привет?", "ru")] => "привет?", "ru";
-    ru_sign_key_mid_word_waits: "en", [T("спасиб", "ru")] => "cgfcb,", "en";
+    ru_sign_key_mid_word_waits: "en", [Setup(no_early), T("спасиб", "ru")] => "cgfcb,", "en";
+    // С исправлением по началу слова (ADR-038) клавиша знака приходит уже в русской раскладке.
+    ru_sign_key_after_early_fix_is_a_letter: "en", [T("спасиб", "ru")] => "спасиб", "ru";
     ru_tab_separator: "en", [T("привет\t", "ru")] => "привет\t", "ru";
     ru_enter_separator: "en", [T("привет\n", "ru")] => "привет\n", "ru";
 
@@ -216,7 +222,7 @@ scenarios! {
     // Backspace во время перенабора: отмена выполняется после него.
     retype_undo_waits: "en", [Hold, T("привет ", "ru"), Bs, Release] => "ghbdtn ", "en";
     // Человек сам сменил раскладку во время перенабора: дальше ядро не вмешивается.
-    retype_manual_switch_during_retype: "en", [Hold, T("привет ", "ru"), Sw("en"), T("мир ", "ru"), Release] => "привет vbh ", "en";
+    retype_manual_switch_during_retype: "en", [Setup(no_early), Hold, T("привет ", "ru"), Sw("en"), T("мир ", "ru"), Release] => "привет vbh ", "en";
     // Знак препинания запускает исправление, а пробел за ним набран во время перенабора.
     retype_punctuation_then_space: "en", [Hold, T("привет, ", "ru"), Release] => "привет, ", "ru";
     shared_word_with_uk_disabled: "en", [Setup(only_en_ru), T("так ", "ru")] => "так ", "ru";
@@ -255,7 +261,11 @@ scenarios! {
 
     // --- отмена ---
     undo_after_space: "en", [T("привет ", "ru"), Bs] => "ghbdtn ", "en";
-    undo_after_punctuation: "en", [T("привет!", "ru"), Bs] => "ghbdtn!", "en";
+    undo_after_punctuation: "en", [Setup(no_early), T("привет!", "ru"), Bs] => "ghbdtn!", "en";
+    // Слово исправлено по началу (ADR-038): знак набран уже в верной раскладке, и Backspace
+    // после него стирает знак, как обычно. Отмена — горячей клавишей или после пробела.
+    backspace_after_sign_of_early_fixed_word: "en", [T("привет!", "ru"), Bs] => "привет", "ru";
+    undo_of_early_fixed_word_after_sign_and_space: "en", [T("привет! ", "ru"), Bs] => "ghbdtn! ", "en";
     undo_then_same_word_is_left_alone: "en", [T("привет ", "ru"), Bs, T("ghbdtn ", "en")] => "ghbdtn ghbdtn ", "en";
     undo_is_remembered_per_app: "en", [T("привет ", "ru"), Bs, Focus("chrome"), T("привет ", "ru")] => "привет ", "ru";
     no_undo_after_click: "en", [T("привет ", "ru"), Click, Bs] => "привет", "ru";
