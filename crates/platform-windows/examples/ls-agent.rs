@@ -4,6 +4,7 @@
 //!            [--before-switch <мс>] [--after-switch <мс>] [--sync <мс>] [--sync-split] [--sync-barrier <n>]
 //!            [--replay-pace <мс>]
 //!            [--no-strict-apps]
+//!            [--chat] [--chat-no-screen] [--chat-enter <мс>] [--chat-recheck <мс>]
 //!
 //! Включены все установленные раскладки, для языка которых есть словарь (EN, RU, UA), в порядке
 //! EN, RU, UA. `--drop-hooks-after` снимает перехват, как это молча делает Windows: так
@@ -11,6 +12,10 @@
 //! ввод через `SendInput` разбирается как набор человека. `--before-switch` и `--after-switch` (паузы до и после смены
 //! раскладки) — для опытов в ВМ. `--no-strict-apps` ничего не меняет: список программ со строгим порогом
 //! по умолчанию пуст (ADR-014); параметр оставлен ради старых команд стенда. Журнал диагностики не содержит текста (ADR-016).
+//! `--chat` включает язык до первой буквы (функция 2, ADR-039): по умолчанию в агенте она выключена,
+//! чтобы стенды исправления набора оставались сравнимыми. `--chat-no-screen` запрещает распознавание
+//! с экрана; `--chat-enter` и `--chat-recheck` — паузы перед чтением текста после входа в окно и
+//! после щелчка.
 
 #[cfg(windows)]
 fn main() {
@@ -62,6 +67,15 @@ fn main() {
     // работали.
     if args.iter().any(|a| a == "--no-strict-apps") {
         cfg.core.strict_apps.clear();
+    }
+    // Язык до первой буквы (функция 2).
+    cfg.chat.enabled = args.iter().any(|a| a == "--chat");
+    cfg.chat.screen = !args.iter().any(|a| a == "--chat-no-screen");
+    if let Some(ms) = value("--chat-enter").and_then(|p| p.parse().ok()) {
+        cfg.chat.enter_ms = ms;
+    }
+    if let Some(ms) = value("--chat-recheck").and_then(|p| p.parse().ok()) {
+        cfg.chat.recheck_ms = ms;
     }
     if args.iter().any(|a| a == "--accept-injected") {
         ls_platform_windows::hook::accept_injected_for_test(true);

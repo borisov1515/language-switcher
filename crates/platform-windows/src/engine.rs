@@ -17,6 +17,8 @@ use ls_core::types::{InputEvent, KeyPos, LayoutId, Millis, Modifiers};
 use std::sync::Arc;
 
 mod chat;
+#[cfg(test)]
+mod chat_tests;
 pub use chat::{ChatConfig, ContextAnswer, ContextRequest, ContextStatus};
 
 /// Окно и поле, куда сейчас идёт ввод.
@@ -312,6 +314,8 @@ pub struct Engine<O: Os, C: LayoutCatalog> {
     last_reinstall: Millis,
     /// Сколько раз сторож переустановил перехват.
     pub reinstalls: u32,
+    /// Язык до первой буквы (функция 2).
+    chat: chat::ChatState,
 }
 
 impl<O: Os, C: LayoutCatalog> Engine<O, C> {
@@ -344,6 +348,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             sync_off: false,
             last_reinstall: 0,
             reinstalls: 0,
+            chat: chat::ChatState::default(),
         };
         let (now, focus) = (e.os.now(), e.os.focus());
         e.focus_changed(focus, now);
@@ -429,6 +434,9 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             self.app = self.os.app(&f);
             self.request_probe(&f, at);
             self.sync_layout(at, true);
+            self.chat_entered(at);
+        } else {
+            self.chat_cancel();
         }
     }
 
@@ -448,6 +456,9 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             Some(actual) => {
                 self.layout_ok = true;
                 if self.ctl.current_layout() != Some(&actual) {
+                    if !ours {
+                        self.chat_manual(f.top, &actual);
+                    }
                     self.feed(InputEvent::LayoutChanged {
                         layout: actual,
                         by_us: ours,
@@ -559,6 +570,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
                     true,
                 );
                 self.sync_layout(at, true);
+                self.chat_entered(at);
             }
         } else if let Some(since) = self.moved.take() {
             // Фокус вернулся на прежний элемент: слово продолжается.
@@ -572,6 +584,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         }
         self.element = probe.element;
         self.text = probe.takes_text();
+        self.chat_probe(&probe);
         self.gate.set_field_known(probe.password.is_some());
         self.field = probe.password.map(|is_password| FieldInfo {
             app: self.app.name.clone(),
@@ -588,6 +601,9 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
     pub fn set_config(&mut self, cfg: EngineConfig) {
         self.ctl.config = cfg.core.clone();
         self.cfg = cfg;
+        if !self.cfg.chat.enabled || self.cfg.core.paused {
+            self.chat_cancel();
+        }
         self.rearm();
     }
 
@@ -608,6 +624,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
                     self.feed(InputEvent::Mouse { at });
                     if ev.kind == Kind::Mouse {
                         self.nav_at = Some(at);
+                        self.chat_recheck(at);
                     }
                 }
                 Kind::Key => self.on_key(&ev),
@@ -681,6 +698,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
                 self.note("skip", "late", keys, 0, false);
             }
         }
+        self.chat_key(ev, at);
         if self.ctl.buffer_len() == 0 {
             if is_navigation(ev) {
                 self.nav_at = Some(self.os.now());
@@ -941,6 +959,8 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         });
         if !switched {
             self.sync_layout(at, true);
+        } else if what == "fix" {
+            self.chat_fixed(focus.top, &set_layout);
         }
         let note = match (switched, guard.selection) {
             (false, _) => "layout_not_confirmed",

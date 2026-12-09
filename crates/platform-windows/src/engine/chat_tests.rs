@@ -1,0 +1,704 @@
+//! Проверки функции 2 (язык до первой буквы) в потоке контроллера на поддельной системе: окна,
+//! раскладка, ответы «чтения текста». Человек нажимает клавиши и щёлкает мышью через тот же
+//! затвор, что и перехват в Windows.
+//!
+//! Сборка: текущая из дерева. Программа: поддельная. Тип поля: условное поле ввода. Источник
+//! ввода: вызовы затвора из теста. Результат (раскладка окна, набранные буквы) проверяет сам тест.
+
+use super::*;
+use crate::gate::{KeyInput, Mods, PhysMod, Verdict};
+use ls_core::chat::{Print, Reading, Source};
+use ls_core::langdetect::Outcome;
+use ls_core::layouts::BuiltinLayouts;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+const RU_CHAT: &str = "Привет, завтра встречаемся около десяти возле магазина, возьми документы";
+const RU_CHAT_2: &str = "Посылка пришла сегодня утром, спасибо большое, всё получилось отлично";
+const EN_CHAT: &str = "Hello, please review the latest changes before tomorrow morning meeting";
+
+const EDIT: u32 = 50004;
+const BUTTON: u32 = 50000;
+
+const CHAT: Focus = Focus {
+    top: 100,
+    field: 101,
+    thread: 1,
+    pid: 10,
+};
+const EDITOR: Focus = Focus {
+    top: 200,
+    field: 201,
+    thread: 2,
+    pid: 20,
+};
+
+/// Клавиша g: в русской раскладке «п».
+const KEY_G: u16 = 0x22;
+
+struct World {
+    gate: Arc<Gate>,
+    now: Millis,
+    layout: LayoutId,
+    focus: Option<Focus>,
+    app: AppInfo,
+    /// Запросы на чтение текста, ещё не получившие ответа.
+    requests: Vec<ContextRequest>,
+    /// Сколько запросов отправлено всего.
+    asked: usize,
+    probes: Vec<u64>,
+    lines: Vec<String>,
+    switch_ok: bool,
+    /// Человек нажимает эту клавишу, пока идёт смена раскладки.
+    key_on_switch: Option<u16>,
+    /// Что получила программа.
+    typed: String,
+}
+
+impl World {
+    fn deliver(&mut self, pos: KeyPos) {
+        if pos.scan == scan::SPACE {
+            self.typed.push(' ');
+        } else if let Some(s) = BuiltinLayouts.translate(&self.layout, pos, Modifiers::default()) {
+            self.typed.push_str(&s);
+        }
+    }
+
+    /// Человек нажал клавишу: то же, что делает перехват.
+    fn user_key(&mut self, scan: u16, mods: u8, extended: bool) {
+        self.now += 1;
+        let ctrl = mods & Mods::CTRL != 0;
+        if ctrl {
+            self.gate.modifier(PhysMod::LCtrl, true, self.now as u32);
+        }
+        let verdict = self.gate.key_down(KeyInput {
+            scan,
+            vk: 0,
+            extended,
+            tick: self.now as u32,
+            system_mods: Mods(mods),
+            caps_on: false,
+        });
+        if ctrl {
+            self.gate.modifier(PhysMod::LCtrl, false, self.now as u32);
+        }
+        self.gate.key_up(scan, extended);
+        self.gate.touch(self.now as u32);
+        if verdict == Verdict::Pass && mods == 0 && !extended {
+            self.deliver(KeyPos { scan, extended });
+        }
+    }
+}
+
+struct FakeOs(Rc<RefCell<World>>);
+
+impl Os for FakeOs {
+    fn now(&self) -> Millis {
+        self.0.borrow().now
+    }
+    fn focus(&self) -> Option<Focus> {
+        self.0.borrow().focus
+    }
+    fn layout(&self, _: &Focus) -> Option<LayoutId> {
+        Some(self.0.borrow().layout.clone())
+    }
+    fn app(&self, _: &Focus) -> AppInfo {
+        self.0.borrow().app.clone()
+    }
+    fn switch_layout(&mut self, _: &Focus, to: &LayoutId) -> bool {
+        let mut w = self.0.borrow_mut();
+        w.now += 5;
+        if let Some(scan) = w.key_on_switch.take() {
+            w.user_key(scan, 0, false);
+        }
+        if w.switch_ok {
+            w.layout = to.clone();
+        }
+        w.switch_ok
+    }
+    fn tap(&mut self, stroke: Stroke) {
+        let mut w = self.0.borrow_mut();
+        w.now += 1;
+        w.deliver(stroke.pos);
+    }
+    fn pause(&mut self, ms: u32) {
+        self.0.borrow_mut().now += Millis::from(ms);
+    }
+    fn guard(&mut self, _: &Focus) -> Guard {
+        Guard {
+            password: Some(false),
+            selection: Some(0),
+        }
+    }
+    fn inspect(&mut self, _: &Focus, token: u64) {
+        self.0.borrow_mut().probes.push(token);
+    }
+    fn last_input_tick(&self) -> u32 {
+        self.0.borrow().gate.last_seen()
+    }
+    fn reinstall_hooks(&mut self) {}
+    fn log(&mut self, _: &DiagEvent) {}
+    fn read_context(&mut self, _: &Focus, req: ContextRequest) {
+        let mut w = self.0.borrow_mut();
+        w.asked += 1;
+        w.requests.push(req);
+    }
+    fn log_line(&mut self, json: &str) {
+        self.0.borrow_mut().lines.push(json.to_string());
+    }
+}
+
+struct Rig {
+    w: Rc<RefCell<World>>,
+    e: Engine<FakeOs, BuiltinLayouts>,
+    /// Что отвечает чтение поля об элементе с фокусом.
+    element: u32,
+    kind: u32,
+}
+
+fn text(lang: &str, text: &str) -> Reading {
+    Reading {
+        lang: Some(lang.into()),
+        source: Some(Source::Near),
+        letters: text.chars().filter(|c| c.is_alphabetic()).count() as u32,
+        outcome: Outcome::Clear,
+        print: Print::of(text.lines()),
+    }
+}
+
+impl Rig {
+    fn new(layout: &str) -> Rig {
+        Self::with(layout, |_| {})
+    }
+
+    fn with(layout: &str, tune: impl FnOnce(&mut EngineConfig)) -> Rig {
+        let gate = Arc::new(Gate::new());
+        let w = Rc::new(RefCell::new(World {
+            gate: gate.clone(),
+            now: 1000,
+            layout: LayoutId(layout.into()),
+            focus: Some(EDITOR),
+            app: AppInfo {
+                name: "editor".into(),
+                elevated: false,
+            },
+            requests: Vec::new(),
+            asked: 0,
+            probes: Vec::new(),
+            lines: Vec::new(),
+            switch_ok: true,
+            key_on_switch: None,
+            typed: String::new(),
+        }));
+        let classifier = Arc::new(ls_langdata::builtin_classifier());
+        let mut cfg = EngineConfig::new(Config::new(BuiltinLayouts.installed()));
+        cfg.chat.enabled = true;
+        tune(&mut cfg);
+        let e = Engine::new(FakeOs(w.clone()), BuiltinLayouts, classifier, gate, cfg);
+        let mut rig = Rig {
+            w,
+            e,
+            element: 1,
+            kind: EDIT,
+        };
+        rig.answer_probes();
+        rig
+    }
+
+    fn answer_probes(&mut self) {
+        let tokens = std::mem::take(&mut self.w.borrow_mut().probes);
+        for t in tokens {
+            self.e.on_probe(
+                t,
+                Probe {
+                    password: Some(false),
+                    element: self.element,
+                    kind: self.kind,
+                    traits: 0,
+                },
+            );
+        }
+    }
+
+    /// Прошло `ms` мс; контроллер проснулся.
+    fn wait(&mut self, ms: Millis) {
+        self.w.borrow_mut().now += ms;
+        self.e.pump();
+        self.e.chat_tick();
+    }
+
+    /// Человек перешёл в окно `focus` (раскладка в Windows общая и не меняется).
+    fn go(&mut self, focus: Focus, app: &str) {
+        {
+            let mut w = self.w.borrow_mut();
+            w.now += 20;
+            w.focus = Some(focus);
+            w.app.name = app.into();
+        }
+        self.e.on_focus_hint();
+        self.answer_probes();
+    }
+
+    /// Вход в окно и ожидание до отправки запроса на чтение.
+    fn enter(&mut self, focus: Focus, app: &str) {
+        self.go(focus, app);
+        self.wait(60);
+    }
+
+    fn click(&mut self) {
+        {
+            let mut w = self.w.borrow_mut();
+            w.now += 20;
+            w.gate.mouse();
+        }
+        self.e.pump();
+    }
+
+    fn key(&mut self, scan: u16) {
+        self.w.borrow_mut().user_key(scan, 0, false);
+        self.e.pump();
+        self.e.chat_tick();
+    }
+
+    fn chord(&mut self, scan: u16, mods: u8, extended: bool) {
+        self.w.borrow_mut().user_key(scan, mods, extended);
+        self.e.pump();
+        self.e.chat_tick();
+    }
+
+    /// Человек сам переключил раскладку; ядро узнаёт об этом со следующей клавишей.
+    fn switch_by_hand(&mut self, layout: &str) {
+        self.w.borrow_mut().layout = LayoutId(layout.into());
+        self.chord(scan::LSHIFT, 0, false);
+        // Shift через очередь не идёт: о смене узнаём по обычной клавише (стрелка).
+        self.chord(0x4B, 0, true);
+    }
+
+    /// Сколько запросов на чтение ждут ответа.
+    fn pending(&self) -> usize {
+        self.w.borrow().requests.len()
+    }
+
+    fn asked(&self) -> usize {
+        self.w.borrow().asked
+    }
+
+    /// Поток чтения ответил на последний запрос (на прежние ответа не будет).
+    fn answer_with(&mut self, status: ContextStatus, reading: Reading) {
+        let req = {
+            let mut w = self.w.borrow_mut();
+            w.now += 40;
+            let last = w.requests.pop().expect("запроса на чтение нет");
+            w.requests.clear();
+            last
+        };
+        self.e.on_context(ContextAnswer {
+            token: req.token,
+            status,
+            reading,
+            ms: 40,
+            screen_ms: 0,
+            nodes: 120,
+        });
+    }
+
+    fn answer(&mut self, reading: Reading) {
+        self.answer_with(ContextStatus::Read, reading);
+    }
+
+    fn layout(&self) -> String {
+        self.w.borrow().layout.0.clone()
+    }
+
+    fn typed(&self) -> String {
+        self.w.borrow().typed.clone()
+    }
+
+    /// Причина из последней записи журнала о функции 2.
+    fn why(&self) -> String {
+        let w = self.w.borrow();
+        let line = w.lines.last().cloned().unwrap_or_default();
+        let from = line.find("\"why\":\"").map_or(0, |i| i + 7);
+        line[from..].split('"').next().unwrap_or("").to_string()
+    }
+}
+
+#[test]
+fn off_by_default() {
+    assert!(
+        !EngineConfig::new(Config::new(BuiltinLayouts.installed()))
+            .chat
+            .enabled
+    );
+    let mut r = Rig::with("en", |c| c.chat.enabled = false);
+    r.enter(CHAT, "chat");
+    r.wait(1000);
+    assert_eq!(r.asked(), 0);
+}
+
+#[test]
+fn entering_a_window_turns_on_the_language_of_its_text() {
+    let mut r = Rig::new("en");
+    r.go(CHAT, "chat");
+    assert_eq!(
+        r.pending(),
+        0,
+        "чтение идёт не сразу: фокус ещё устанавливается"
+    );
+    r.wait(60);
+    assert_eq!(r.pending(), 1);
+    assert_eq!(
+        r.w.borrow().requests[0].langs,
+        ["en", "ru", "uk"].map(String::from)
+    );
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!(r.layout(), "ru");
+    assert_eq!(r.why(), "switch");
+    assert!(
+        !r.e.controller().manual_lock(),
+        "собственная смена раскладки не считается ручной"
+    );
+    // Первая буква выходит уже в новой раскладке.
+    r.key(KEY_G);
+    assert_eq!(r.typed(), "п");
+    // Раскладка в Windows общая: в другом окне язык берётся из его текста.
+    r.enter(EDITOR, "editor");
+    r.answer(text("en", EN_CHAT));
+    assert_eq!(r.layout(), "en");
+    r.enter(CHAT, "chat");
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!(r.layout(), "ru");
+    assert_eq!(r.e.chat_counts().0, 3);
+}
+
+#[test]
+fn right_layout_is_left_alone() {
+    let mut r = Rig::new("ru");
+    r.enter(CHAT, "chat");
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("ru", "already"));
+    assert_eq!(r.e.chat_counts().0, 0);
+}
+
+#[test]
+fn late_answer_does_not_touch_a_started_word() {
+    let mut r = Rig::new("en");
+    r.enter(CHAT, "chat");
+    // Человек начал печатать раньше, чем пришёл ответ (FR-16).
+    r.key(KEY_G);
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!(r.layout(), "en");
+    assert_eq!(r.why(), "late");
+    r.key(KEY_G);
+    assert_eq!(r.typed(), "gg");
+    // Щелчок в том же чате после этого раскладку тоже не меняет: чат запомнен.
+    r.key(scan::SPACE);
+    r.click();
+    r.wait(300);
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("en", "same_chat"));
+}
+
+#[test]
+fn typing_before_the_read_cancels_it() {
+    let mut r = Rig::new("en");
+    r.go(CHAT, "chat");
+    r.key(KEY_G);
+    r.wait(500);
+    assert_eq!(r.asked(), 0, "человек печатает: читать уже незачем");
+}
+
+#[test]
+fn key_pressed_during_the_switch_comes_out_in_the_new_layout() {
+    let mut r = Rig::new("en");
+    r.enter(CHAT, "chat");
+    r.w.borrow_mut().key_on_switch = Some(KEY_G);
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!(r.layout(), "ru");
+    assert_eq!(r.typed(), "п", "клавиша задержана на время смены раскладки");
+    assert!(!r.w.borrow().gate.holding());
+}
+
+#[test]
+fn key_already_in_the_queue_stops_the_switch() {
+    let mut r = Rig::new("en");
+    r.enter(CHAT, "chat");
+    // Клавиша нажата, но контроллер её ещё не разобрал.
+    r.w.borrow_mut().user_key(KEY_G, 0, false);
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!(r.layout(), "en");
+    assert_eq!(r.typed(), "g");
+}
+
+#[test]
+fn layout_chosen_by_hand_stays_until_the_chat_changes() {
+    let mut r = Rig::new("en");
+    r.enter(CHAT, "chat");
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!(r.layout(), "ru");
+    r.switch_by_hand("en");
+    assert!(r.e.controller().manual_lock());
+    // Щелчок в том же чате: ручной выбор остаётся (FR-17).
+    r.click();
+    r.wait(300);
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("en", "same_chat"));
+    // Ушёл в другое окно, там включился другой язык; вернулся в тот же чат: ручной выбор
+    // возвращается.
+    r.enter(EDITOR, "editor");
+    r.answer(text(
+        "uk",
+        "Привіт, завтра зустрічаємося біля десятої, візьми документи",
+    ));
+    assert_eq!(r.layout(), "uk");
+    r.enter(CHAT, "chat");
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("en", "manual"));
+    // В том же окне открыт другой чат: ручной выбор забыт, включается язык переписки.
+    r.click();
+    r.wait(300);
+    r.answer(text("ru", RU_CHAT_2));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("ru", "switch"));
+}
+
+#[test]
+fn another_chat_releases_the_manual_lock_of_the_field() {
+    let mut r = Rig::new("ru");
+    r.enter(CHAT, "chat");
+    r.answer(text("ru", RU_CHAT));
+    r.switch_by_hand("uk");
+    assert!(r.e.controller().manual_lock());
+    r.click();
+    r.wait(300);
+    r.answer(text("en", EN_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("en", "switch"));
+    assert!(!r.e.controller().manual_lock());
+}
+
+#[test]
+fn manual_switch_during_the_read_wins() {
+    let mut r = Rig::new("en");
+    r.enter(CHAT, "chat");
+    // Человек переключил раскладку, пока шло чтение; клавиш после этого не было.
+    r.w.borrow_mut().layout = LayoutId("uk".into());
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!(r.layout(), "uk");
+    assert_eq!(r.why(), "late");
+    assert!(r.e.controller().manual_lock());
+}
+
+#[test]
+fn click_in_the_same_chat_changes_nothing_and_looks_once_more() {
+    let mut r = Rig::new("en");
+    r.enter(CHAT, "chat");
+    r.answer(text("ru", RU_CHAT));
+    // Человек переключил язык исправлением слова или иначе; щёлкнул в том же чате.
+    r.click();
+    r.wait(200);
+    assert_eq!(
+        r.pending(),
+        0,
+        "после щелчка программе даётся время показать чат"
+    );
+    r.wait(100);
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!(r.why(), "same_chat");
+    // Программа могла не успеть показать другой чат: ещё одно чтение, и только одно.
+    r.wait(700);
+    assert_eq!(r.pending(), 1);
+    r.answer(text("en", EN_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("en", "switch"));
+    r.wait(2000);
+    assert_eq!(r.pending(), 0);
+}
+
+#[test]
+fn chat_switched_from_the_keyboard_is_reread() {
+    let mut r = Rig::new("en");
+    r.enter(CHAT, "chat");
+    r.answer(text("ru", RU_CHAT));
+    let before = r.asked();
+    // Ctrl+Tab.
+    r.chord(scan::TAB, Mods::CTRL, false);
+    r.wait(300);
+    assert_eq!(r.asked(), before + 1);
+    r.answer(text("en", EN_CHAT));
+    assert_eq!(r.layout(), "en");
+    // Ctrl+V и стрелки чтения не вызывают.
+    let before = r.asked();
+    r.chord(0x2F, Mods::CTRL, false);
+    r.chord(0x4B, 0, true);
+    r.wait(1000);
+    assert_eq!(r.asked(), before);
+}
+
+#[test]
+fn empty_first_answer_is_retried() {
+    let mut r = Rig::new("en");
+    r.enter(CHAT, "chat");
+    // Браузер отдаёт дерево элементов не с первого обращения (опыт S4).
+    r.answer(Reading::empty());
+    assert_eq!(r.why(), "unknown");
+    r.wait(310);
+    assert_eq!(r.pending(), 1);
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("ru", "switch"));
+}
+
+#[test]
+fn retries_are_limited() {
+    let mut r = Rig::new("en");
+    r.enter(CHAT, "chat");
+    r.answer(Reading::empty());
+    r.wait(310);
+    r.answer(Reading::empty());
+    r.wait(310);
+    r.answer(Reading::empty());
+    r.wait(5000);
+    assert_eq!(r.asked(), 3, "первое чтение и два повтора");
+}
+
+#[test]
+fn failed_read_is_retried_as_the_same_entry() {
+    let mut r = Rig::new("en");
+    r.enter(CHAT, "chat");
+    r.answer_with(ContextStatus::Failed, Reading::empty());
+    r.wait(310);
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!(r.layout(), "ru");
+}
+
+#[test]
+fn password_and_excluded_programs_are_not_touched() {
+    let mut r = Rig::new("en");
+    r.enter(CHAT, "chat");
+    r.answer_with(ContextStatus::Password, Reading::empty());
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("en", "password"));
+    r.wait(2000);
+    assert_eq!(r.pending(), 0, "поле пароля повторно не читается");
+
+    let mut r = Rig::with("en", |c| c.core.excluded_apps = vec!["Terminal".into()]);
+    r.enter(CHAT, "terminal");
+    assert_eq!(r.asked(), 0);
+    assert_eq!(r.why(), "excluded");
+}
+
+#[test]
+fn answer_for_a_window_already_left_is_dropped() {
+    let mut r = Rig::new("en");
+    r.enter(CHAT, "chat");
+    let stale = r.w.borrow().requests[0].token;
+    r.go(EDITOR, "editor");
+    r.e.on_context(ContextAnswer {
+        token: stale,
+        status: ContextStatus::Read,
+        reading: text("ru", RU_CHAT),
+        ms: 40,
+        screen_ms: 0,
+        nodes: 1,
+    });
+    assert_eq!(r.layout(), "en");
+}
+
+#[test]
+fn window_without_text_takes_the_language_typed_there() {
+    let mut r = Rig::new("ru");
+    r.enter(CHAT, "chat");
+    r.answer(Reading::empty());
+    // Три русских слова в этом окне.
+    for word in [[0x22u16, 0x23, 0x30, 0x20, 0x14, 0x31]; 3] {
+        for scan in word {
+            r.key(scan);
+        }
+        r.key(scan::SPACE);
+    }
+    assert_eq!(r.typed(), "привет привет привет ");
+    r.wait(5000);
+    r.enter(EDITOR, "editor");
+    r.answer(text("en", EN_CHAT));
+    assert_eq!(r.layout(), "en");
+    r.enter(CHAT, "chat");
+    r.answer(Reading::empty());
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("ru", "switch"));
+    assert!(r
+        .w
+        .borrow()
+        .lines
+        .last()
+        .unwrap()
+        .contains("\"src\":\"memory\""));
+}
+
+#[test]
+fn click_on_a_button_is_not_a_reason_to_read() {
+    let mut r = Rig::new("en");
+    r.kind = BUTTON;
+    r.enter(CHAT, "chat");
+    assert_eq!((r.asked(), r.why().as_str()), (0, "not_text"));
+    r.click();
+    r.wait(1000);
+    assert_eq!(r.asked(), 0);
+}
+
+#[test]
+fn element_the_reader_calls_not_text_is_left_alone() {
+    // Чтение поля ничего определённого об элементе не сказало, а поток чтения текста увидел,
+    // что это не поле.
+    let mut r = Rig::new("en");
+    r.kind = 0;
+    r.enter(CHAT, "chat");
+    r.answer_with(ContextStatus::NotText, Reading::empty());
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("en", "not_text"));
+    r.wait(2000);
+    assert_eq!(r.pending(), 0);
+}
+
+#[test]
+fn another_field_of_the_same_window_is_an_entry() {
+    let mut r = Rig::new("en");
+    r.enter(CHAT, "chat");
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!(r.layout(), "ru");
+    // Человек щёлкнул в другое поле той же страницы: рядом с ним другой текст.
+    r.click();
+    r.element = 2;
+    r.e.on_focus_hint();
+    r.answer_probes();
+    r.wait(60);
+    assert_eq!(
+        r.pending(),
+        1,
+        "новое поле читается как вход, без паузы после щелчка"
+    );
+    r.answer(text("en", EN_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("en", "switch"));
+}
+
+#[test]
+fn switch_that_was_not_confirmed_is_reported() {
+    let mut r = Rig::new("en");
+    r.w.borrow_mut().switch_ok = false;
+    r.enter(CHAT, "chat");
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!(
+        (r.layout().as_str(), r.why().as_str()),
+        ("en", "not_switched")
+    );
+    assert!(!r.w.borrow().gate.holding());
+}
+
+#[test]
+fn log_has_codes_and_numbers_only() {
+    let mut r = Rig::new("en");
+    r.enter(CHAT, "chat");
+    r.answer(text("ru", RU_CHAT));
+    let line = r.w.borrow().lines.last().cloned().unwrap();
+    assert!(line.contains("\"ev\":\"context\"") && line.contains("\"lang\":\"ru\""));
+    assert!(line.contains("\"src\":\"near\"") && line.contains("\"cause\":\"entered\""));
+    for word in RU_CHAT.split(|c: char| !c.is_alphabetic()) {
+        assert!(
+            word.is_empty() || !line.contains(word),
+            "в журнале текст: {word}"
+        );
+    }
+}

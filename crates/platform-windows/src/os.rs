@@ -1,8 +1,9 @@
 //! Windows для потока контроллера: окно с фокусом, раскладка, смена раскладки, нажатия клавиш
 //! (ADR-008, ADR-028). Решений здесь нет: только вызовы системы.
 
+use crate::context::ContextReader;
 use crate::diaglog::DiagFile;
-use crate::engine::{AppInfo, DiagEvent, Focus, Guard, Os, Stroke};
+use crate::engine::{AppInfo, ContextRequest, DiagEvent, Focus, Guard, Os, Stroke};
 use crate::gate::{Gate, PhysMod};
 use crate::hook::{self, MAGIC};
 use crate::inspect::Inspector;
@@ -39,6 +40,7 @@ const LWIN: (u16, bool) = (0x5B, true);
 pub struct WinOs {
     gate: Arc<Gate>,
     inspector: Inspector,
+    reader: ContextReader,
     hook_thread: u32,
     diag: Option<DiagFile>,
     mod_settles: u32,
@@ -95,12 +97,14 @@ impl WinOs {
     pub fn new(
         gate: Arc<Gate>,
         inspector: Inspector,
+        reader: ContextReader,
         hook_thread: u32,
         diag: Option<DiagFile>,
     ) -> WinOs {
         WinOs {
             gate,
             inspector,
+            reader,
             hook_thread,
             diag,
             mod_settles: 0,
@@ -117,6 +121,11 @@ impl WinOs {
 
     pub fn inspector_respawns(&self) -> u32 {
         self.inspector.respawns
+    }
+
+    /// Сколько раз пришлось заменить поток чтения текста у места ввода.
+    pub fn reader_respawns(&self) -> u32 {
+        self.reader.respawns
     }
 
     /// Сколько задержанных нажатий и отпусканий Shift и Ctrl подано после перенабора.
@@ -375,5 +384,13 @@ impl Os for WinOs {
         if let Some(d) = self.diag.as_mut() {
             d.write(unsafe { GetTickCount64() }, ev);
         }
+    }
+
+    fn read_context(&mut self, focus: &Focus, req: ContextRequest) {
+        self.reader.read(focus, req);
+    }
+
+    fn log_line(&mut self, json: &str) {
+        self.log_raw(json);
     }
 }

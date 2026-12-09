@@ -5,7 +5,10 @@
 //! Конфиденциальность: сюда приходит только итог чтения (код языка, число букв, отпечаток
 //! чата). В журнал идут коды и числа (ADR-016).
 
-use ls_core::chat::Reading;
+use super::*;
+use crate::diaglog::safe;
+use ls_core::chat::{Advice, Cause, ChatMemory, Keep, Reading};
+use ls_core::types::Generation;
 
 /// Запрос на чтение текста у места ввода.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,5 +88,450 @@ impl Default for ChatConfig {
             retries: 2,
             retry_ms: 300,
         }
+    }
+}
+
+/// Через сколько мс повторить отложенное чтение, если исполнитель занят перенабором.
+const BUSY_RETRY_MS: Millis = 100;
+/// Через сколько мс после щелчка прочитать текст ещё раз, если чат оказался прежним:
+/// программа могла не успеть показать другой чат.
+const SECOND_LOOK_MS: Millis = 600;
+
+/// Запрос, на который ждём ответа.
+struct Pending {
+    token: u64,
+    generation: Generation,
+    cause: Cause,
+    focus: Focus,
+    sent: Millis,
+}
+
+/// Состояние функции 2 в потоке контроллера.
+#[derive(Default)]
+pub(super) struct ChatState {
+    memory: ChatMemory,
+    token: u64,
+    waiting: Option<Pending>,
+    /// Когда читать текст.
+    due: Option<Millis>,
+    /// Человек вошёл в окно или поле, а решения для этого входа ещё не было: следующее чтение
+    /// считается входом, даже если его вызвал щелчок.
+    entry: bool,
+    /// Сколько повторов чтения осталось.
+    retries: u8,
+    /// Повтор после щелчка в том же чате ещё возможен.
+    second_look: bool,
+    /// Элемент с фокусом точно не принимает текст (кнопка, строка списка): после щелчка
+    /// текст не перечитывается.
+    not_text: bool,
+    /// Сколько раз раскладка включена по языку текста или возвращена по ручному выбору.
+    pub switches: u32,
+    /// Сколько запросов на чтение отправлено.
+    pub reads: u32,
+}
+
+/// Клавиша, которой в программах переходят в другой чат, вкладку или документ.
+fn opens_another_chat(ev: &RawEvent) -> bool {
+    const PAGE_UP: u16 = 0x49;
+    const PAGE_DOWN: u16 = 0x51;
+    const ARROWS: [u16; 4] = [0x48, 0x50, 0x4B, 0x4D];
+    let (ctrl, alt) = (ev.mods.ctrl(), ev.mods.alt());
+    if ev.mods.win() || ctrl == alt {
+        return false;
+    }
+    if ctrl {
+        // Ctrl+Tab, Ctrl+PageUp/PageDown, Ctrl+цифра.
+        (!ev.extended && (ev.scan == scan::TAB || (0x02..=0x0A).contains(&ev.scan)))
+            || (ev.extended && matches!(ev.scan, PAGE_UP | PAGE_DOWN))
+    } else {
+        // Alt+стрелка.
+        ev.extended && ARROWS.contains(&ev.scan)
+    }
+}
+
+/// Тип элемента ничего не говорит о том, набирают ли в него текст: окно, панель, группа,
+/// «прочее» или тип неизвестен. Так выглядят поля программ на Qt.
+fn vague(kind: u32) -> bool {
+    const PANE: u32 = 50033;
+    const WINDOW: u32 = 50032;
+    const GROUP: u32 = 50026;
+    const CUSTOM: u32 = 50025;
+    matches!(kind, 0 | PANE | WINDOW | GROUP | CUSTOM)
+}
+
+impl<O: Os, C: LayoutCatalog> Engine<O, C> {
+    /// Сколько раз раскладка включена функцией 2 и сколько запросов на чтение отправлено.
+    pub fn chat_counts(&self) -> (u32, u32) {
+        (self.chat.switches, self.chat.reads)
+    }
+
+    fn chat_on(&self) -> bool {
+        self.cfg.chat.enabled && !self.cfg.core.paused
+    }
+
+    /// Человек вошёл в окно или в другое поле: прочитать текст и решить (правило 1 в
+    /// `ls_core::chat`).
+    pub(super) fn chat_entered(&mut self, at: Millis) {
+        self.chat.waiting = None;
+        if !self.chat_on() {
+            self.chat.due = None;
+            return;
+        }
+        self.chat.entry = true;
+        self.chat.retries = self.cfg.chat.retries;
+        self.chat.second_look = false;
+        self.chat.not_text = false;
+        self.chat.due = Some(at + Millis::from(self.cfg.chat.enter_ms));
+    }
+
+    /// Фокуса нет или функция выключена: ничего не ждём.
+    pub(super) fn chat_cancel(&mut self) {
+        self.chat.waiting = None;
+        self.chat.due = None;
+        self.chat.entry = false;
+    }
+
+    /// Человек щёлкнул мышью или нажал клавишу перехода: возможно, открыт другой чат.
+    pub(super) fn chat_recheck(&mut self, at: Millis) {
+        // Действие человека сменило поколение: ответ на прежний запрос уже не годится.
+        self.chat.waiting = None;
+        if !self.chat_on() || self.focus.is_none() {
+            return;
+        }
+        let when = at + Millis::from(self.cfg.chat.recheck_ms);
+        if self.chat.entry {
+            // Вход ещё не разобран: чтение для него состоится в свой срок, щелчок его не
+            // откладывает.
+            self.chat.due.get_or_insert(when);
+            return;
+        }
+        if self.chat.not_text {
+            return;
+        }
+        self.chat.retries = 0;
+        self.chat.second_look = true;
+        self.chat.due = Some(when);
+    }
+
+    /// Клавиша человека обработана ядром.
+    pub(super) fn chat_key(&mut self, ev: &RawEvent, at: Millis) {
+        if self.ctl.buffer_len() > 0 {
+            // Человек печатает: запоздалое решение не применяется (FR-16), вход закончен.
+            // Ответ на уже отправленный запрос ещё пригодится: по нему запоминается чат.
+            self.chat.due = None;
+            self.chat.entry = false;
+        } else if opens_another_chat(ev) {
+            self.chat_recheck(at);
+        }
+    }
+
+    /// Ответ о поле с фокусом: принимает ли элемент текст.
+    pub(super) fn chat_probe(&mut self, probe: &Probe) {
+        self.chat.not_text = probe.kind != 0 && !probe.takes_text() && !vague(probe.kind);
+    }
+
+    /// Человек сам переключил раскладку в окне `top` (ADR-009).
+    pub(super) fn chat_manual(&mut self, top: u64, layout: &LayoutId) {
+        self.chat.memory.note_manual(top, layout.clone());
+        self.chat.waiting = None;
+        self.chat.due = None;
+        self.chat.entry = false;
+    }
+
+    /// Программа исправила слово в окне `top` и включила раскладку `layout`. Если человек
+    /// раньше сам выбрал здесь другую, тот выбор закончился: он набрал слово на другом языке.
+    pub(super) fn chat_fixed(&mut self, top: u64, layout: &LayoutId) {
+        if self.chat.memory.manual(top).is_some_and(|m| m != layout) {
+            self.chat.memory.forget_manual(top);
+        }
+    }
+
+    /// Через сколько мс нужно вызвать `chat_tick`; `None` — чтение не запланировано.
+    pub fn chat_wait(&self) -> Option<Millis> {
+        self.chat.due.map(|due| due.saturating_sub(self.os.now()))
+    }
+
+    /// Языки включённых раскладок по приоритету.
+    fn chat_langs(&self) -> Vec<String> {
+        let mut langs: Vec<String> = Vec::new();
+        for layout in &self.cfg.core.layouts {
+            if let Some(lang) = self.ctl.catalog().language(layout) {
+                if !langs.contains(&lang) {
+                    langs.push(lang);
+                }
+            }
+        }
+        langs
+    }
+
+    fn chat_layout(&self, lang: &str) -> Option<LayoutId> {
+        self.cfg
+            .core
+            .layouts
+            .iter()
+            .find(|l| self.ctl.catalog().language(l).as_deref() == Some(lang))
+            .cloned()
+    }
+
+    /// Запись журнала о функции 2: коды и числа, без текста.
+    #[allow(clippy::too_many_arguments)]
+    fn chat_log(
+        &mut self,
+        why: &str,
+        cause: Cause,
+        answer: Option<&ContextAnswer>,
+        lang: &str,
+        src: &str,
+        wait_ms: Millis,
+        ok: bool,
+    ) {
+        let (status, outcome, letters, ms, screen_ms, nodes) = match answer {
+            Some(a) => (
+                a.status.code(),
+                a.reading.outcome.code(),
+                a.reading.letters,
+                a.ms,
+                a.screen_ms,
+                a.nodes,
+            ),
+            None => ("", "", 0, 0, 0, 0),
+        };
+        let line = format!(
+            "{{\"t\":{},\"ev\":\"context\",\"why\":\"{why}\",\"cause\":\"{}\",\"status\":\"{status}\",\"src\":\"{src}\",\"lang\":\"{}\",\"outcome\":\"{outcome}\",\"letters\":{letters},\"ms\":{ms},\"screen_ms\":{screen_ms},\"nodes\":{nodes},\"wait_ms\":{wait_ms},\"app\":\"{}\",\"ok\":{ok}}}",
+            self.os.now(),
+            cause.code(),
+            safe(lang),
+            safe(&self.app.name),
+        );
+        self.os.log_line(&line);
+    }
+
+    /// Пора ли читать текст; если да — отправить запрос. Вызывается после каждого прохода
+    /// цикла контроллера.
+    pub fn chat_tick(&mut self) {
+        let Some(due) = self.chat.due else {
+            return;
+        };
+        let now = self.os.now();
+        if now < due {
+            return;
+        }
+        self.chat.due = None;
+        let cause = if self.chat.entry {
+            Cause::Entered
+        } else {
+            Cause::Recheck
+        };
+        let Some(focus) = self.focus.filter(|_| self.chat_on()) else {
+            self.chat.entry = false;
+            return;
+        };
+        if self.ctl.buffer_len() > 0 {
+            self.chat.entry = false;
+            return;
+        }
+        if self.ctl.retype_pending() || self.gate.holding() {
+            self.chat.due = Some(now + BUSY_RETRY_MS);
+            return;
+        }
+        let excluded = self
+            .cfg
+            .core
+            .excluded_apps
+            .iter()
+            .any(|x| x.eq_ignore_ascii_case(&self.app.name));
+        let password = self.field.as_ref().is_some_and(|f| f.is_password);
+        let skip = if self.chat.not_text {
+            // Фокус на кнопке или строке списка: текст туда не набирают.
+            Some("not_text")
+        } else if excluded {
+            Some("excluded")
+        } else if self.app.elevated {
+            Some("elevated")
+        } else if password {
+            Some("password")
+        } else {
+            None
+        };
+        if let Some(why) = skip {
+            self.chat.entry = false;
+            self.chat_log(why, cause, None, "", "", 0, false);
+            return;
+        }
+        self.chat.token += 1;
+        self.chat.reads += 1;
+        self.chat.waiting = Some(Pending {
+            token: self.chat.token,
+            generation: self.ctl.generation(),
+            cause,
+            focus,
+            sent: now,
+        });
+        let req = ContextRequest {
+            token: self.chat.token,
+            langs: self.chat_langs(),
+            screen: self.cfg.chat.screen,
+        };
+        self.os.read_context(&focus, req);
+    }
+
+    /// Ответ чтения текста у места ввода.
+    pub fn on_context(&mut self, answer: ContextAnswer) {
+        let Some(p) = self.chat.waiting.take_if(|p| p.token == answer.token) else {
+            return;
+        };
+        let now = self.os.now();
+        let waited = now.saturating_sub(p.sent);
+        if !self.chat_on() {
+            return;
+        }
+        // Раскладку мог сменить сам человек, пока шло чтение: о такой смене ядро узнаёт здесь
+        // (ADR-009), и ответ тогда устарел.
+        if self.focus == Some(p.focus) {
+            self.sync_layout(now, false);
+        }
+        let fresh = self.focus == Some(p.focus)
+            && self.os.focus() == self.focus
+            && self.ctl.generation() == p.generation
+            && self.ctl.buffer_len() == 0
+            && !self.ctl.retype_pending()
+            && self.gate.is_empty();
+        if answer.status != ContextStatus::Read {
+            // Пароль, не поле или чтение не удалось: решать не по чему.
+            let failed = answer.status == ContextStatus::Failed;
+            if fresh && failed && self.chat.retries > 0 {
+                self.chat.retries -= 1;
+                self.chat.due = Some(now + Millis::from(self.cfg.chat.retry_ms));
+            } else {
+                self.chat.entry = false;
+            }
+            self.chat_log(
+                answer.status.code(),
+                p.cause,
+                Some(&answer),
+                "",
+                "",
+                waited,
+                false,
+            );
+            return;
+        }
+        let src = answer.reading.source.map_or("", |s| s.code());
+        let read_lang = answer.reading.lang.clone().unwrap_or_default();
+        if !fresh {
+            // Человек уже что-то сделал (FR-16): раскладку не трогаем, но чат запоминаем,
+            // чтобы следующее чтение не приняло его за новый.
+            if self.focus == Some(p.focus) {
+                self.chat.memory.observe(p.focus.top, &answer.reading);
+                // Человек нажал клавишу, которая текста не набирает (сочетание, пробел): вход
+                // ещё не разобран, читаем снова.
+                if self.chat.entry && self.ctl.buffer_len() == 0 && self.chat.retries > 0 {
+                    self.chat.retries -= 1;
+                    self.chat
+                        .due
+                        .get_or_insert(now + Millis::from(self.cfg.chat.enter_ms));
+                }
+            }
+            self.chat_log(
+                "late",
+                p.cause,
+                Some(&answer),
+                &read_lang,
+                src,
+                waited,
+                false,
+            );
+            return;
+        }
+        self.chat.entry = false;
+        let typed = self.ctl.window_languages(Some(&FieldInfo {
+            app: self.app.name.clone(),
+            window: p.focus.top,
+            ..FieldInfo::default()
+        }));
+        let verdict = self
+            .chat
+            .memory
+            .decide(p.focus.top, p.cause, &answer.reading, &typed);
+        // Текста не оказалось: браузер мог ещё не отдать дерево элементов. Читаем снова; если
+        // текст появится, чат будет считаться другим и решение примется заново.
+        let no_text = answer.reading.lang.is_none() && answer.reading.print.is_empty();
+        if no_text && self.chat.retries > 0 {
+            self.chat.retries -= 1;
+            self.chat.due = Some(now + Millis::from(self.cfg.chat.retry_ms));
+        }
+        if verdict.new_chat && self.ctl.manual_lock() {
+            // Другой чат в том же поле: ручной выбор раскладки больше не действует (FR-17).
+            self.feed(InputEvent::FieldEntered { at: now });
+        }
+        let (target, why, lang, src) = match verdict.advice {
+            Advice::Keep(Keep::SameChat) => {
+                if std::mem::take(&mut self.chat.second_look) {
+                    self.chat.due = Some(now + SECOND_LOOK_MS);
+                }
+                self.chat_log(
+                    "same_chat",
+                    p.cause,
+                    Some(&answer),
+                    &read_lang,
+                    src,
+                    waited,
+                    false,
+                );
+                return;
+            }
+            Advice::Keep(Keep::Unknown) => {
+                self.chat_log("unknown", p.cause, Some(&answer), "", src, waited, false);
+                return;
+            }
+            Advice::Manual(layout) => {
+                let lang = self.ctl.catalog().language(&layout).unwrap_or_default();
+                (Some(layout), "manual", lang, "manual")
+            }
+            Advice::Language { lang, source } => {
+                (self.chat_layout(&lang), "switch", lang, source.code())
+            }
+        };
+        self.chat.second_look = false;
+        let Some(target) = target else {
+            self.chat_log(
+                "no_layout",
+                p.cause,
+                Some(&answer),
+                &lang,
+                src,
+                waited,
+                false,
+            );
+            return;
+        };
+        if self.ctl.manual_lock() {
+            self.chat_log("locked", p.cause, Some(&answer), &lang, src, waited, false);
+            return;
+        }
+        if self.ctl.current_layout() == Some(&target) {
+            self.chat_log("already", p.cause, Some(&answer), &lang, src, waited, true);
+            return;
+        }
+        // На время смены клавиши человека задерживаются: буква, нажатая в этот момент, выйдет
+        // уже в новой раскладке, а не посреди смены (FR-16).
+        let held = self.gate.engine_hold(self.tick32());
+        let switched = self.gate.is_empty() && self.os.switch_layout(&p.focus, &target);
+        self.gate.beat(self.tick32());
+        if switched {
+            self.chat.switches += 1;
+            self.sync_layout(self.os.now(), true);
+        }
+        let took = self.os.now().saturating_sub(p.sent);
+        let why = if switched { why } else { "not_switched" };
+        self.chat_log(why, p.cause, Some(&answer), &lang, src, took, switched);
+        self.rearm();
+        if held && self.gate.is_empty() {
+            self.os.settle_mods();
+            if self.gate.engine_release() {
+                self.os.settle_mods();
+            }
+        }
+        self.pump();
     }
 }
