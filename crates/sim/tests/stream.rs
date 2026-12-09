@@ -219,3 +219,19 @@ fn chat_messages_in_a_row_with_latin_words_inside() {
         }
     }
 }
+
+#[test]
+fn report_counts_words_retyped_again_after_an_early_fix() {
+    // «привіт» латиницей при порядке en, ru, uk: по началу «прив» включается русская раскладка
+    // (те же буквы, она первая по предпочтению), на разделителе слово перенабирается в
+    // украинскую. «наверное» исправляется по началу один раз.
+    let c = classifier();
+    let set = &["en", "ru", "uk"][..];
+    let twice = |lang: &str, word: &str| {
+        let r = run(&c, &[word.to_string()], lang, set, "en", Start::Force("en"));
+        let w = r.sum(|k, _, _| k == Kind::Wrong);
+        (w.early, w.early_twice, w.ok)
+    };
+    assert_eq!(twice("uk", "привіт"), (1, 1, 1));
+    assert_eq!(twice("ru", "наверное"), (1, 0, 1));
+}

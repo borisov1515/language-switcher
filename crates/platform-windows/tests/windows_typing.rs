@@ -17,7 +17,7 @@ use ls_platform_windows::keyboards;
 use ls_platform_windows::service::TypingService;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
@@ -232,14 +232,60 @@ fn field_ready(service: &TypingService) {
     WARM.store(true, Ordering::SeqCst);
 }
 
+/// Журнал диагностики запущенной службы: по нему тест узнаёт, что программа уже знает о смене
+/// окна (другого способа спросить её об этом нет).
+static JOURNAL: OnceLock<std::path::PathBuf> = OnceLock::new();
+
+const FOCUS_NOTE: &str = "\"ev\":\"focus\",\"reason\":\"window\"";
+
+fn journal() -> String {
+    JOURNAL
+        .get()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default()
+}
+
+fn focus_notes() -> usize {
+    journal().matches(FOCUS_NOTE).count()
+}
+
+/// Щелчок по окну; если фокус при этом переходит из другого окна, ждём, пока программа узнает
+/// о переходе и прочитает новое поле. Windows сообщает о смене окна не мгновенно: на машине CI
+/// сообщение однажды пришло через секунду после щелчка, тест за это время успел сменить
+/// раскладку и вернуть фокус, и программа приняла смену раскладки за ручной выбор человека
+/// (ADR-009).
+fn click_seen(raw: isize) {
+    let moves = unsafe { GetForegroundWindow() } != hwnd(raw);
+    let before = focus_notes();
+    click(raw);
+    if !moves || JOURNAL.get().is_none() {
+        return;
+    }
+    wait_up_to(
+        "программа узнала о смене окна и прочитала поле",
+        Duration::from_secs(30),
+        || {
+            let j = journal();
+            let Some(last) = j.rfind(FOCUS_NOTE) else {
+                return false;
+            };
+            j.matches(FOCUS_NOTE).count() > before
+                && ["plain", "password"].iter().any(|kind| {
+                    j[last..].contains(&format!("\"ev\":\"probe\",\"reason\":\"{kind}\""))
+                })
+        },
+    );
+}
+
 /// Очистить поле и начать в нём с заданной раскладкой. Раскладка меняется, пока фокус в соседнем
 /// окне: смену раскладки в самом поле программа приняла бы за ручной выбор человека и перестала
-/// бы исправлять в нём (ADR-009).
+/// бы исправлять в нём (ADR-009). Поэтому перед сменой раскладки ждём, пока программа узнает,
+/// что фокус ушёл в соседнее окно.
 fn fresh(service: &TypingService, target: isize, other: isize, hkl: u32) {
-    click(other);
+    click_seen(other);
     set_layout(target, hkl);
     unsafe { SetWindowTextW(hwnd(target), w!("")).expect("очистка поля") };
-    click(target);
+    click_seen(target);
     field_ready(service);
 }
 
@@ -310,6 +356,9 @@ fn typing_is_fixed_undone_and_guarded_on_real_windows() {
         Some(log.clone()),
     )
     .expect("служба исправления");
+    JOURNAL.set(log.clone()).expect("журнал задаётся один раз");
+    // Окно, которое уже в фокусе при запуске, служба узнаёт без записи о смене окна: первая
+    // такая запись в журнале появится от щелчка ниже.
     fresh(&service, plain, secret, EN);
 
     // FR-01, FR-02: слово в неверной раскладке исправлено по пробелу, раскладка переключена.
