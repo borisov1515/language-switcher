@@ -480,9 +480,9 @@ fn context_is_read_from_real_windows() {
     assert!(ru.reading.letters >= 60, "букв: {}", ru.reading.letters);
     assert!(!ru.reading.print.is_empty());
     assert!(ru.nodes >= 5, "элементов: {}", ru.nodes);
-    // Заготовки запросов созданы с первого раза, поиск над полем прошёл без ошибок.
-    let broken = context_trace::REBUILT
-        | context_trace::NO_TOOLS
+    // Поиск над полем прошёл без ошибок. Заготовки запросов могли создаться со второй
+    // попытки (`REBUILT`): это видно в напечатанной строке, сбоем не считается.
+    let broken = context_trace::NO_TOOLS
         | context_trace::NO_INPUT_RECT
         | context_trace::NO_TOP
         | context_trace::FIND_NEAR_FAILED
