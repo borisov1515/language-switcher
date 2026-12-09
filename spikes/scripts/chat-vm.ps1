@@ -61,7 +61,7 @@ param([string[]]$Parts = @('chats'), [string[]]$Browsers = @('edge','chrome'), [
   [string[]]$ImmVariants = @('0/0','0/30','0/60','0/120','250/60','300/60'), [string[]]$WinSet = @('nru','ven','buk'),
   [string]$Hotkey = 'auto', [int]$EditorPauseMs = 800, [int]$LoadClicks = 30, [int]$Seed = 20261209,
   [string]$ExtraAgentArgs = '', [string]$AgentCommit = '', [string]$CopyAgent = '',
-  [switch]$Restore, [switch]$Finish, [string]$Snapshot = 'm3-pre')
+  [switch]$Restore, [switch]$Finish, [string]$Snapshot = 'm3-pre', [switch]$CloseVscToast)
 $ErrorActionPreference = 'Stop'
 
 # --- снимок ВМ перед прогоном (по желанию): как в прежних прогонах, tools\vm\checkpoint.ps1 -Restore m3-pre
@@ -139,6 +139,7 @@ $WinDef = @{
 # --- запись результата: одна строка JSON на попытку
 function Rec([string]$part, $o) {
   $o['run'] = $RunId; $o['commit'] = $Commit; $o['agent_sha256'] = $AgentSha; $o['agent_args'] = $AgentArgs
+  if ($script:VscToast -and $part -in 'windows', 'editor') { $o['vsc_toast'] = $script:VscToast }
   $o['layout_mode'] = $script:LayoutMode; $o['input'] = $InputSrc; $o['confirmed'] = $Confirmed; $o['at'] = (Get-Date).ToString('s')
   [IO.File]::AppendAllText((Join-Path $ResChat "$Tag-$part.jsonl"), (($o | ConvertTo-Json -Compress -Depth 6) + "`n"), $Utf8)
 }
@@ -453,6 +454,42 @@ function Open-VsCode([string]$file) {
       [IO.File]::WriteAllText('C:\ls\vsc-ud\User\settings.json', '{"telemetry.telemetryLevel":"off","workbench.startupEditor":"none","update.mode":"none","extensions.autoUpdate":false,"extensions.autoCheckUpdates":false,"workbench.enableExperiments":false,"security.workspace.trust.enabled":false,"files.encoding":"utf8","editor.accessibilitySupport":"off"}', (New-Object Text.UTF8Encoding($false))) }
   & "$VmDir\guest-ui.ps1" -Exe 'C:\ls\apps\vscode\Code.exe' -Arguments "--user-data-dir=C:\ls\vsc-ud --extensions-dir=C:\ls\vsc-ext --disable-extensions --skip-welcome $file"
   Start-Sleep 14
+  # VS Code, запущенный с --disable-extensions, держит в правом нижнем углу окна уведомление на английском
+  # («All installed extensions are temporarily disabled.»). Оно попадает в область, которую агент распознаёт с экрана
+  # (правые 70 % окна, от 12 до 90 % высоты), и добавляет к тексту документа около 44 латинских букв.
+  # С -CloseVscToast уведомление закрывается щелчком мыши Hyper-V по его кнопке «Clear Notification».
+  $script:VscToast = 'shown'
+  if ($CloseVscToast) { $script:VscToast = Close-VscToast (Split-Path $file -Leaf) }
+}
+$VscToastSrc = @"
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+`$A = [System.Windows.Automation.AutomationElement]
+`$null = `$A::FocusedElement; Start-Sleep 3
+`$w = `$null
+foreach (`$x in `$A::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) { if (`$x.Current.Name -like '*Visual Studio Code*') { `$w = `$x } }
+if (-not `$w) { 'nowindow'; exit }
+`$hit = 'none'
+foreach (`$e in `$w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+  if (`$e.Current.Name -like 'Clear Notification*') { `$b = `$e.Current.BoundingRectangle; if (-not `$b.IsEmpty) { `$hit = "`$([int](`$b.X + `$b.Width / 2)),`$([int](`$b.Y + `$b.Height / 2))" } }
+}
+`$hit
+"@
+# Закрыть уведомления в окне VS Code. Возвращает 'closed' (были и закрыты) или 'absent' (не было). Кнопку ищет сторонний
+# клиент UI Automation в госте (только имена и прямоугольники элементов интерфейса, текст документа он не читает).
+function Close-VscToast([string]$win) {
+  G { param($src) New-Item -ItemType Directory -Force C:\ls\f2 | Out-Null; [IO.File]::WriteAllText('C:\ls\f2\vsc-toast.ps1', $src, (New-Object Text.UTF8Encoding($true))) } @($VscToastSrc)
+  $was = $false
+  foreach ($n in 1..5) {
+    $null = Activate $win 800
+    $r = ([string](& "$VmDir\guest-ui.ps1" -Exe powershell.exe -Arguments '-NoProfile -ExecutionPolicy Bypass -File C:\ls\f2\vsc-toast.ps1' -Wait -TimeoutSec 90)).Trim()
+    if ($r -eq 'none') {
+      Mouse-Click 600 420; Start-Sleep -Milliseconds 500   # фокус обратно в текст документа
+      return $(if ($was) { 'closed' } else { 'absent' })
+    }
+    if ($r -notmatch '^\d+,\d+$') { throw "стенд: поиск уведомления VS Code вернул «$r»" }
+    $was = $true; $xy = $r -split ','; Mouse-Click ([int]$xy[0]) ([int]$xy[1]); Start-Sleep -Milliseconds 1200
+  }
+  throw 'стенд: уведомление VS Code не закрылось за 5 попыток'
 }
 # Открыть окна набора и поставить каретку в конец документов. Возвращает описания окон по порядку.
 function Open-Windows([string[]]$names) {
