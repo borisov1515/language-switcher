@@ -61,7 +61,7 @@ param([string[]]$Parts = @('chats'), [string[]]$Browsers = @('edge','chrome'), [
   [string[]]$ImmVariants = @('0/0','0/30','0/60','0/120','250/60','300/60'), [string[]]$WinSet = @('nru','ven','buk'),
   [string]$Hotkey = 'auto', [int]$EditorPauseMs = 800, [int]$LoadClicks = 30, [int]$Seed = 20261209,
   [string]$ExtraAgentArgs = '', [string]$AgentCommit = '', [string]$CopyAgent = '',
-  [switch]$Restore, [switch]$Finish, [string]$Snapshot = 'm3-pre', [switch]$CloseVscToast)
+  [switch]$Restore, [switch]$Finish, [string]$Snapshot = 'm3-pre', [switch]$CloseVscToast, [switch]$VscExplorer)
 $ErrorActionPreference = 'Stop'
 
 # --- снимок ВМ перед прогоном (по желанию): как в прежних прогонах, tools\vm\checkpoint.ps1 -Restore m3-pre
@@ -139,7 +139,7 @@ $WinDef = @{
 # --- запись результата: одна строка JSON на попытку
 function Rec([string]$part, $o) {
   $o['run'] = $RunId; $o['commit'] = $Commit; $o['agent_sha256'] = $AgentSha; $o['agent_args'] = $AgentArgs
-  if ($script:VscToast -and $part -in 'windows', 'editor') { $o['vsc_toast'] = $script:VscToast }
+  if ($script:VscToast -and $part -in 'windows', 'editor') { $o['vsc_toast'] = $script:VscToast; $o['vsc_explorer'] = $script:VscExplorerState }
   $o['layout_mode'] = $script:LayoutMode; $o['input'] = $InputSrc; $o['confirmed'] = $Confirmed; $o['at'] = (Get-Date).ToString('s')
   [IO.File]::AppendAllText((Join-Path $ResChat "$Tag-$part.jsonl"), (($o | ConvertTo-Json -Compress -Depth 6) + "`n"), $Utf8)
 }
@@ -460,6 +460,22 @@ function Open-VsCode([string]$file) {
   # С -CloseVscToast уведомление закрывается щелчком мыши Hyper-V по его кнопке «Clear Notification».
   $script:VscToast = 'shown'
   if ($CloseVscToast) { $script:VscToast = Close-VscToast (Split-Path $file -Leaf) }
+  # С -VscExplorer слева открывается панель файлов (Explorer): Ctrl+Shift+E, затем Ctrl+1 возвращает фокус в текст.
+  # Папка не открыта, поэтому в панели надпись и кнопка «Open Folder»; по этой кнопке стенд проверяет, что панель видна.
+  $script:VscExplorerState = 'closed'
+  if ($VscExplorer) {
+    $null = Activate (Split-Path $file -Leaf) 800
+    Send-Scan ([byte[]](0x1D,0x2A,0x12,0x92,0xAA,0x9D)); Start-Sleep -Milliseconds 1500
+    Send-Scan ([byte[]](0x1D,0x02,0x82,0x9D)); Start-Sleep -Milliseconds 800
+    $r = Find-VscElement 'Open Folder*'
+    if ($r -notmatch '^\d+,\d+$') { throw "стенд: панель файлов VS Code не открылась (поиск кнопки Open Folder вернул «$r»)" }
+    $script:VscExplorerState = "open (кнопка Open Folder в точке $r)"
+  }
+}
+# Середина элемента интерфейса VS Code с именем по маске или 'none'. Сторонний клиент UI Automation в госте.
+function Find-VscElement([string]$mask) {
+  G { param($src) New-Item -ItemType Directory -Force C:\ls\f2 | Out-Null; [IO.File]::WriteAllText('C:\ls\f2\vsc-find.ps1', $src, (New-Object Text.UTF8Encoding($true))) } @($VscToastSrc.Replace('Clear Notification*', $mask))
+  ([string](& "$VmDir\guest-ui.ps1" -Exe powershell.exe -Arguments '-NoProfile -ExecutionPolicy Bypass -File C:\ls\f2\vsc-find.ps1' -Wait -TimeoutSec 90)).Trim()
 }
 $VscToastSrc = @"
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
