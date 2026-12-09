@@ -447,10 +447,6 @@ fn typing_is_fixed_undone_and_guarded_on_real_windows() {
     assert_eq!(text(plain), "привет");
     type_keys(&[SPACE]);
     settled(plain, "привет ");
-    // FR-12: Backspace сразу после слова возвращает его целиком, как набрал человек.
-    type_keys(&[BACKSPACE]);
-    settled(plain, "ghbdtn ");
-    assert_eq!(layout_of(plain), EN, "раскладка после отмены");
 
     // Обычный набор двух слов подряд: первое исправлено по началу, второе не тронуто.
     fresh(&service, plain, secret, EN);
@@ -481,6 +477,17 @@ fn typing_is_fixed_undone_and_guarded_on_real_windows() {
         "пакетный набор с исправлением по началу слова испорчен: {got:?}"
     );
     println!("пакетный набор без пауз, исправление по началу слова: {got:?}");
+
+    // FR-12: Backspace сразу после слова возвращает его целиком, как набрал человек. Идёт
+    // последним: отменённое слово запоминается как «не трогать» в этой программе, и
+    // сценарии выше после него перестали бы исправляться.
+    fresh(&service, plain, secret, EN);
+    type_keys(&PRIVET);
+    type_keys(&[SPACE]);
+    settled(plain, "привет ");
+    type_keys(&[BACKSPACE]);
+    settled(plain, "ghbdtn ");
+    assert_eq!(layout_of(plain), EN, "раскладка после отмены");
 
     let stats = service.stats();
     println!(
