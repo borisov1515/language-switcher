@@ -1,14 +1,20 @@
 {
   "schema": "typoglot-campaign-posts/1",
   "campaign": "2026-12-trial-posts",
-  "updated": "2026-12-06",
-  "rules": "AI_BRIEF.md and brand-facts.json. Publish nothing until the owner says go. After each publication add a row to 12_Campaigns/Typoglot-content-log.",
+  "updated": "2026-12-08",
+  "rules": "AI_BRIEF.md and brand-facts.json. The owner approved these three posts on 2026-12-08: publish them as written. Any change to a text or a media file needs a new approval. After each publication add a row to 12_Campaigns/Typoglot-content-log.",
+  "approval": {
+    "by": "owner",
+    "date": "2026-12-08",
+    "scope": "reel-fix, short-match, x-noai (main text, picture and the reply under it). variant_b of x-noai is a spare and is not approved.",
+    "published_by": "the owner's posting bot"
+  },
   "posts": [
     {
       "id": "reel-fix",
       "platform": "Instagram Reels",
       "account": "https://www.instagram.com/typoglot/",
-      "status": "draft, waiting for the owner's go",
+      "status": "approved by the owner 2026-12-08, not published yet",
       "language": "en",
       "video": "09_Video/typoglot-reel-fix-1080x1920.mp4",
       "cover": "09_Video/typoglot-reel-fix-cover-1080x1920.png",
@@ -28,7 +34,7 @@
       "id": "short-match",
       "platform": "YouTube Shorts",
       "account": "https://www.youtube.com/@typoglot",
-      "status": "draft, waiting for the owner's go",
+      "status": "approved by the owner 2026-12-08, not published yet",
       "language": "en",
       "video": "09_Video/typoglot-short-match-1080x1920.mp4",
       "cover": "09_Video/typoglot-short-match-cover-1080x1920.png",
@@ -56,7 +62,7 @@
       "id": "x-noai",
       "platform": "X",
       "account": "https://x.com/typoglot",
-      "status": "draft, waiting for the owner's go",
+      "status": "approved by the owner 2026-12-08, not published yet",
       "language": "en",
       "image": "04_Social/posts/typoglot-post-noai-1600x900.png",
       "image_alternative": "09_Video/typoglot-x-fix-1600x900.mp4",

@@ -50,10 +50,11 @@ fn main() {
     let wrong = own.sum(|k, _, _| k == Kind::Wrong);
     if wrong.early > 0 {
         println!(
-            "  слов, которые в этой раскладке выходят не так: {}, исправлено по началу {}, из них в поле не то {}",
+            "  слов, которые в этой раскладке выходят не так: {}, исправлено по началу {}, из них в поле не то {}, перенабрано ещё раз на разделителе {}",
             wrong.total,
             wrong.early,
-            wrong.early - wrong.early_ok
+            wrong.early - wrong.early_ok,
+            wrong.early_twice
         );
         for ((want, got), n) in &own.early_bad {
             println!("  {want} -> {got} ({n})");
@@ -64,8 +65,8 @@ fn main() {
         let long = other.sum(|k, l, _| k == Kind::Wrong && l >= 4);
         let wrong = other.sum(|k, _, _| k == Kind::Wrong);
         println!(
-            "{} в раскладке {} ({}): слов от 4 букв {}, до разделителя {:.1} %, исправлено {:.1} %; всех слов {}, исправлено {:.1} %, испорчено {:.2} %, исправлено по началу и в поле не то {}",
-            a[1], a[4], a[2], long.total, long.pct(long.early), long.pct(long.ok), wrong.total, wrong.pct(wrong.ok), wrong.pct(wrong.spoiled), wrong.early - wrong.early_ok
+            "{} в раскладке {} ({}): слов от 4 букв {}, до разделителя {:.1} %, исправлено {:.1} %; всех слов {}, исправлено {:.1} %, испорчено {:.2} %, исправлено по началу и в поле не то {}; исправлено по началу {}, из них перенабрано ещё раз на разделителе {}",
+            a[1], a[4], a[2], long.total, long.pct(long.early), long.pct(long.ok), wrong.total, wrong.pct(wrong.ok), wrong.pct(wrong.spoiled), wrong.early - wrong.early_ok, wrong.early, wrong.early_twice
         );
         for ((want, got), n) in &other.early_bad {
             println!("  {want} -> {got} ({n})");
