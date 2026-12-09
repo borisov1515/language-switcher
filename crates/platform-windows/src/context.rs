@@ -24,7 +24,7 @@ use crate::nearby::{self, Node, Place, Rect, Seen};
 use crate::ocr;
 use ls_core::chat::{Print, Reading, Source};
 use ls_core::classifier::Classifier;
-use ls_core::langdetect::{detect, Detection};
+use ls_core::langdetect::{detect, detect_screen, Detection};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
@@ -435,8 +435,9 @@ impl Uia {
         // Текст в самом поле.
         let field = field_text(&el).unwrap_or_default();
         let field_lines: Vec<&str> = nearby::lines_of(&field).collect();
+        // Детектору строки нужны от ближайшей к курсору: в черновике это конец текста.
         let mut found = detect(
-            field_lines.iter().copied(),
+            field_lines.iter().rev().copied(),
             langs,
             classifier,
             FIELD_LETTERS,
@@ -519,7 +520,9 @@ impl Uia {
                         if shot.bottom_first {
                             lines.reverse();
                         }
-                        found = detect(
+                        // Строгий режим: распознаватель без нужного языка выдаёт похожий на
+                        // слова мусор, и язык называется, только если словарь знает слова.
+                        found = detect_screen(
                             lines.iter().map(String::as_str),
                             langs,
                             classifier,
