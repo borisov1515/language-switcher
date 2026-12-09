@@ -431,6 +431,41 @@ impl Uia {
         out
     }
 
+    /// Панель, в которой лежит поле без собственного прямоугольника (`nearby::holder`).
+    fn holder(
+        &self,
+        el: &IUIAutomationElement,
+        top: HWND,
+        window: &Rect,
+        nodes: &mut u32,
+        clock: Instant,
+    ) -> Option<Rect> {
+        let (walker, cache) = (self.walker.as_ref()?, self.up.as_ref()?);
+        let mut rects = Vec::new();
+        let mut cur = el.clone();
+        for _ in 0..MAX_DEPTH {
+            if clock.elapsed() >= WALK_BUDGET {
+                self.mark(trace::OUT_OF_TIME);
+                break;
+            }
+            let Some(parent) = self.keep(unsafe { walker.GetParentElementBuildCache(&cur, cache) })
+            else {
+                break;
+            };
+            *nodes += 1;
+            rects.extend(unsafe { rect_of(parent.CachedBoundingRectangle()) });
+            if unsafe { parent.CachedNativeWindowHandle() }.is_ok_and(|h| h == top) {
+                break;
+            }
+            cur = parent;
+        }
+        let found = nearby::holder(rects, window);
+        if found.is_some() {
+            self.mark(trace::HOLDER);
+        }
+        found
+    }
+
     /// Видимые элементы области одним запросом: текстовые (с текстом) и элементы управления,
     /// подписи внутри которых к переписке не относятся. `None` — запрос не удался.
     fn visible_nodes(&self, scope: &IUIAutomationElement, nodes: &mut u32) -> Option<Vec<Node>> {
@@ -609,12 +644,18 @@ impl Uia {
         let mut shot_lines: Vec<String> = Vec::new();
         let mut document = false;
         if req.screen {
+            // Поле без прямоугольника (VS Code): ищем панель, в которой оно лежит.
+            let holder = match (place, input, window.as_ref()) {
+                (Place::Text, None, Some(window)) => self.holder(&el, top, window, nodes, clock),
+                _ => None,
+            };
             let seen = Seen {
                 place,
                 input,
                 window,
                 field_has_text: !field.trim().is_empty(),
                 window_texts,
+                holder,
             };
             if let Some(shot) = nearby::screen_shot(&seen, scale_of(top)) {
                 // Без подходящего распознавателя шаг пропускается (`nearby::pick_recognizer`).

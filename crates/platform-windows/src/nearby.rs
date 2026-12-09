@@ -308,6 +308,8 @@ pub struct Seen {
     pub field_has_text: bool,
     /// Сколько текстовых элементов отдало окно; `None` — окно не просматривалось.
     pub window_texts: Option<u32>,
+    /// Панель, в которой лежит поле без собственного прямоугольника (`holder`).
+    pub holder: Option<Rect>,
 }
 
 /// Область экрана для распознавания.
@@ -329,6 +331,9 @@ const SHOT_HEIGHT: i32 = 400;
 const NARROW_INPUT: i32 = 240;
 /// Ширина области над узким полем при масштабе 100 %.
 const SHOT_WIDTH: i32 = 640;
+
+/// Панель меньше этой доли окна (в процентах площади) документом не считается.
+const HOLDER_MIN_PCT: i64 = 15;
 
 fn usable(rect: Rect) -> Option<Rect> {
     (rect.width() >= MIN_SHOT && rect.height() >= MIN_SHOT).then_some(rect)
@@ -365,13 +370,28 @@ fn region_of_window(window: &Rect) -> Option<Rect> {
     ))
 }
 
+/// Панель, в которой лежит поле без собственного прямоугольника: ближайший предок, который
+/// занимает заметную часть окна, но не всё окно. `ancestors` — прямоугольники предков от
+/// ближайшего к дальнему. Так находится панель редактора VS Code: она начинается там, где
+/// начинается текст, открыта панель файлов или нет.
+pub fn holder(ancestors: impl IntoIterator<Item = Rect>, window: &Rect) -> Option<Rect> {
+    let whole = window.area();
+    ancestors
+        .into_iter()
+        .filter_map(|r| r.intersect(window))
+        .filter_map(usable)
+        .find(|r| r.area() * 100 >= whole * HOLDER_MIN_PCT)
+        .filter(|r| r.area() * 10 < whole * 9)
+}
+
 /// Нужно ли распознавать текст с экрана и где (ADR-011). Распознавание — запасной путь на
 /// случай, когда программа текст не отдаёт:
 ///
 /// * поле-документ во всё окно, из которого не прочитано ни знака (редактор без поддержки
 ///   доступности): распознаётся само поле;
 /// * текстовое поле без прямоугольника (VS Code: набор идёт в невидимый элемент, а сам текст
-///   редактора программа не отдаёт): распознаётся середина окна;
+///   редактора программа не отдаёт): распознаётся панель, в которой лежит поле (`holder`), а
+///   если она не нашлась — середина окна;
 /// * окно не отдало ни одного текстового элемента, или элемент с фокусом ни о чём не говорит
 ///   (программа с собственной отрисовкой): распознаётся область над полем, а если у поля нет
 ///   пригодного прямоугольника — область окна.
@@ -395,7 +415,10 @@ pub fn screen_shot(seen: &Seen, scale_pct: u32) -> Option<Shot> {
         return input.and_then(|rect| own(rect, true));
     }
     if text && seen.input.is_none() {
-        return region_of_window(&window).and_then(|rect| own(rect, true));
+        return seen
+            .holder
+            .or_else(|| region_of_window(&window))
+            .and_then(|rect| own(rect, true));
     }
     let blind = seen.window_texts == Some(0) || seen.place == Place::Generic;
     if !blind {
@@ -665,6 +688,7 @@ mod tests {
             window: Some(WINDOW),
             field_has_text: has_text,
             window_texts: texts,
+            holder: None,
         }
     }
 
@@ -731,9 +755,31 @@ mod tests {
         let shot = screen_shot(&seen(Place::Text, None, true, None), 100).unwrap();
         assert_eq!(shot.rect, Rect::new(300, 84, 1000, 630));
         assert!(shot.document && !shot.bottom_first);
+        // Панель редактора известна: распознаётся она, с начала строк.
+        let pane = Rect::new(53, 90, 1000, 687);
+        let known = Seen {
+            holder: holder([Rect::new(60, 100, 61, 101), pane, WINDOW], &WINDOW),
+            ..seen(Place::Text, None, true, None)
+        };
+        let shot = screen_shot(&known, 100).unwrap();
+        assert_eq!(shot.rect, pane);
+        assert!(shot.document);
         // Переписка над полем документом не считается.
         let chat = screen_shot(&seen(Place::Text, Some(INPUT), false, Some(0)), 100).unwrap();
         assert!(!chat.document && chat.bottom_first);
+    }
+
+    #[test]
+    fn holder_is_the_nearest_ancestor_that_is_a_part_of_the_window() {
+        let line = Rect::new(60, 100, 900, 120);
+        let pane = Rect::new(53, 90, 1000, 687);
+        assert_eq!(holder([line, pane, WINDOW], &WINDOW), Some(pane));
+        // Ближайший крупный предок и есть всё окно: панели нет.
+        assert_eq!(holder([line, WINDOW], &WINDOW), None);
+        assert_eq!(holder([], &WINDOW), None);
+        // Предок выходит за окно: берётся видимая часть.
+        let wide = Rect::new(53, 90, 1400, 687);
+        assert_eq!(holder([wide], &WINDOW), Some(pane));
     }
 
     #[test]

@@ -109,6 +109,8 @@ pub mod trace {
     pub const WAS_NO_UP: u32 = 1 << 18;
     pub const WAS_NO_FIND: u32 = 1 << 19;
     pub const WAS_NO_VISIBLE: u32 = 1 << 20;
+    /// У поля нет прямоугольника, найдена панель, в которой оно лежит.
+    pub const HOLDER: u32 = 1 << 21;
 }
 
 /// Настройки функции 2.
