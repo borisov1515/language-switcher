@@ -218,10 +218,10 @@ if ($load.Count) {
 $fails = @($tested | ? { $_.valid -and -not $_.ok })
 $rep += "## Сбои ($($fails.Count))"; $rep += ''
 if ($fails.Count) {
-  $rep += '| Часть | Попытка | Программа | Начало | Ждали | Стало (fg) | Знак или текст | Журнал (причина/источник/язык/wait_ms) |'; $rep += '|---|---|---|---|---|---|---|---|'
+  $rep += '| Часть | Попытка | Программа | Начало | Ждали | Стало (fg) | Знак или текст | Журнал (причина/источник/язык/wait_ms/kind/trace/err) |'; $rep += '|---|---|---|---|---|---|---|---|'
   foreach ($x in ($fails | Select-Object -First 60)) {
     $seen = if ($null -ne $x.observed_text) { "$($x.observed_text) ($($x.word_kind))" } else { [string]$x.observed_char }
-    $rep += "| $($x.part) | $($x.id) | $($x.app) | $(LayoutName $x.start_layout) | $(LayoutName $x.expected_layout) | $(LayoutName $x.observed_layout) | ``$seen`` | $((@($x.context) | ? { $_ } | % { "$($_.cause)/$($_.why)/$($_.src)/$($_.lang)/$($_.wait_ms)" }) -join ' ') |"
+    $rep += "| $($x.part) | $($x.id) | $($x.app) | $(LayoutName $x.start_layout) | $(LayoutName $x.expected_layout) | $(LayoutName $x.observed_layout) | ``$seen`` | $((@($x.context) | ? { $_ } | % { "$($_.cause)/$($_.why)/$($_.src)/$($_.lang)/$($_.wait_ms)/k$($_.kind)/t$($_.trace)/e$($_.err)" }) -join ' ') |"
   }
   if ($fails.Count -gt 60) { $rep += ''; $rep += "Показаны первые 60 из $($fails.Count); остальные — в файлах записей." }
 } else { $rep += 'Сбоев нет.' }

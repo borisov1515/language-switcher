@@ -179,7 +179,9 @@ function Diag-Take {
   }
   [pscustomobject]@{ ctx = @($ctx); other = @($other) }
 }
-function Ctx-Sum($ctx) { (@($ctx) | % { "$($_.cause)/$($_.why)/$($_.src)/$($_.lang)/$($_.wait_ms)ms" }) -join ' ' }
+# Со сборки 3ba24e9 в строке ev=context есть kind (тип элемента с фокусом), trace (биты хода чтения) и err (HRESULT):
+# в короткую запись они попадают как /k…/t…/e… (e — только если не 0).
+function Ctx-Sum($ctx) { (@($ctx) | % { $line = "$($_.cause)/$($_.why)/$($_.src)/$($_.lang)/$($_.wait_ms)ms"; if ($_.PSObject.Properties['trace']) { $line += "/k$($_.kind)/t$($_.trace)"; if ([long]$_.err -ne 0) { $line += "/e$($_.err)" } }; $line }) -join ' ' }
 function Has-Why($ctx, [string]$why) { @(@($ctx) | ? { $_.why -eq $why }).Count -gt 0 }
 # Агент с функцией 2. Журнал — отдельный файл на часть; -Keep не стирает его (перезапуск внутри части).
 function Start-ChatAgent([string]$name, [string]$extra = '', [switch]$Keep) {
@@ -241,12 +243,26 @@ function Force-Layout([string]$win, [string]$wrongKlid) {
   Activate $win 900
 }
 # Агент жив и собран с функцией 2: после входа в окно в журнале должна появиться хотя бы одна запись ev=context.
+# Заодно проверка на неисправный экземпляр агента (прогон 9 декабря, run1-aborted-chats.jsonl): такой экземпляр во всех
+# окнах читает только само поле (src=field, nodes=1), исправный читает Проводник как src=near (nodes больше 100).
+# Неисправный экземпляр не скрывается: его строки журнала пишутся в <Tag>-faulty-agent.jsonl, агент перезапускается
+# (журнал части сохраняется), и так до трёх запусков.
 function Assert-ChatAlive([string]$win) {
-  $null = Diag-Take
-  $null = Ui @("activate $OutsideWin", 'sleep 700', "activate $win", 'sleep 1500')
-  $dg = Diag-Take
-  if (-not $dg.ctx.Count) { throw "стенд: после входа в окно $win в журнале агента нет записей ev=context. В ВМ старая сборка ls-agent.exe без --chat? (журнал: $($dg.other -join ' '))" }
-  "функция 2 отвечает: $(Ctx-Sum $dg.ctx)"
+  $dg = $null
+  foreach ($try in 1..3) {
+    $null = Diag-Take
+    $null = Ui @("activate $OutsideWin", 'sleep 700', "activate $win", 'sleep 1500')
+    $dg = Diag-Take
+    if (-not $dg.ctx.Count) { throw "стенд: после входа в окно $win в журнале агента нет записей ev=context. В ВМ старая сборка ls-agent.exe без --chat? (журнал: $($dg.other -join ' '))" }
+    $faulty = @($dg.ctx | ? { $_.app -eq 'explorer' -and $_.src -eq 'field' -and [int]$_.nodes -le 1 })
+    if (-not $faulty.Count) { return "функция 2 отвечает: $(Ctx-Sum $dg.ctx)" }
+    $o = [ordered]@{ part = $script:DiagName; start = $try; note = 'экземпляр агента читает Проводник как src=field, nodes=1'; window = $win; context = @($dg.ctx); diag = @($dg.other)
+      run = $RunId; commit = $Commit; agent_sha256 = $AgentSha; agent_args = $AgentArgs; at = (Get-Date).ToString('s') }
+    [IO.File]::AppendAllText((Join-Path $ResChat "$Tag-faulty-agent.jsonl"), (($o | ConvertTo-Json -Compress -Depth 6) + "`n"), $Utf8)
+    Write-Host "  НЕИСПРАВНЫЙ ЭКЗЕМПЛЯР агента (запуск $try, часть $($script:DiagName)): $(Ctx-Sum $dg.ctx)"
+    if ($try -lt 3) { Write-Host "  агент перезапускается: $(Start-ChatAgent $script:DiagName $script:AgentExtra -Keep)" }
+  }
+  "функция 2 отвечает, но экземпляр агента неисправен и после трёх запусков: $(Ctx-Sum $dg.ctx)"
 }
 # Горячая клавиша смены раскладки в ВМ: определяется в Проводнике (ручная смена там проверке не мешает)
 function Detect-Hotkey {
