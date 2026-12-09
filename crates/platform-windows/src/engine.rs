@@ -19,6 +19,7 @@ use std::sync::Arc;
 mod chat;
 #[cfg(test)]
 mod chat_tests;
+pub use chat::trace as context_trace;
 pub use chat::{ChatConfig, ContextAnswer, ContextRequest, ContextStatus};
 
 /// Окно и поле, куда сейчас идёт ввод.

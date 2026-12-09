@@ -17,7 +17,9 @@
 use ls_core::chat::{Reading, Source};
 use ls_core::langdetect::Outcome;
 use ls_platform_windows::context::ContextReader;
-use ls_platform_windows::engine::{ContextAnswer, ContextRequest, ContextStatus, Focus};
+use ls_platform_windows::engine::{
+    context_trace, ContextAnswer, ContextRequest, ContextStatus, Focus,
+};
 use ls_platform_windows::{dpi, ocr};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
@@ -425,7 +427,7 @@ impl Asker {
                 Ok(answer) if answer.token == self.token => {
                     println!(
                         "{what}: status={} lang={} source={} outcome={} letters={} print={} \
-                         nodes={} ms={} screen_ms={} wall_ms={}",
+                         nodes={} kind={} trace={:#x} err={:#x} ms={} screen_ms={} wall_ms={}",
                         answer.status.code(),
                         answer.reading.lang.as_deref().unwrap_or("-"),
                         answer.reading.source.map_or("-", Source::code),
@@ -433,6 +435,9 @@ impl Asker {
                         answer.reading.letters,
                         answer.reading.print.len(),
                         answer.nodes,
+                        answer.kind,
+                        answer.trace,
+                        answer.err,
                         answer.ms,
                         answer.screen_ms,
                         started.elapsed().as_millis(),
@@ -475,6 +480,14 @@ fn context_is_read_from_real_windows() {
     assert!(ru.reading.letters >= 60, "букв: {}", ru.reading.letters);
     assert!(!ru.reading.print.is_empty());
     assert!(ru.nodes >= 5, "элементов: {}", ru.nodes);
+    // Заготовки запросов созданы с первого раза, поиск над полем прошёл без ошибок.
+    let broken = context_trace::REBUILT
+        | context_trace::NO_TOOLS
+        | context_trace::NO_INPUT_RECT
+        | context_trace::NO_TOP
+        | context_trace::FIND_NEAR_FAILED
+        | context_trace::FIND_WINDOW_FAILED;
+    assert_eq!(ru.trace & broken, 0, "ход чтения: {:#x}", ru.trace);
     assert_eq!(ru.screen_ms, 0);
 
     // Повторное чтение того же окна: обычный предел времени и тот же чат по отпечатку.

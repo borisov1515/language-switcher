@@ -19,12 +19,13 @@
 //! на время одного запроса. Наружу уходит `ContextAnswer`: код языка, числа и отпечаток чата.
 //! В журналы и на диск текст не попадает (NFR-06).
 
-use crate::engine::{ContextAnswer, ContextRequest, ContextStatus, Focus};
+use crate::engine::{context_trace as trace, ContextAnswer, ContextRequest, ContextStatus, Focus};
 use crate::nearby::{self, Node, Place, Rect, Seen};
 use crate::ocr;
 use ls_core::chat::{Print, Reading, Source};
 use ls_core::classifier::Classifier;
 use ls_core::langdetect::{detect, detect_screen, Detection};
+use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
@@ -271,39 +272,90 @@ struct Uia {
     find: Option<IUIAutomationCacheRequest>,
     /// Условие поиска: элемент виден на экране.
     visible: Option<IUIAutomationCondition>,
+    /// Как идёт текущее чтение: биты `trace`, тип элемента с фокусом и код последней ошибки.
+    /// Только числа, для журнала диагностики.
+    trace: Cell<u32>,
+    kind: Cell<u32>,
+    err: Cell<u32>,
 }
 
 impl Uia {
     fn new() -> Option<Uia> {
+        let uia: IUIAutomation =
+            unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()? };
+        let mut out = Uia {
+            uia,
+            walker: None,
+            up: None,
+            find: None,
+            visible: None,
+            trace: Cell::new(0),
+            kind: Cell::new(0),
+            err: Cell::new(0),
+        };
+        out.build_tools();
+        Some(out)
+    }
+
+    /// Создать заготовки запросов, которых ещё нет. В ВМ 9 декабря один запуск программы из
+    /// пяти читал только само поле до конца своей работы: поиск над полем не начинался ни в
+    /// одном окне. Заготовки создавались один раз при запуске потока, и неудача тогда
+    /// оставалась навсегда. Теперь недостающее создаётся заново перед каждым чтением.
+    fn build_tools(&mut self) {
         unsafe {
-            let uia: IUIAutomation =
-                CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
-            let walker = uia.ControlViewWalker().ok();
-            let up = uia.CreateCacheRequest().ok().filter(|cache| {
-                cache.AddProperty(UIA_BoundingRectanglePropertyId).is_ok()
-                    && cache.AddProperty(UIA_NativeWindowHandlePropertyId).is_ok()
-            });
-            // Элементы окна нужны только как набор прочитанных свойств: связь с программой
-            // для каждого из них не держится.
-            let find = uia.CreateCacheRequest().ok().filter(|cache| {
-                cache.AddProperty(UIA_ControlTypePropertyId).is_ok()
-                    && cache.AddProperty(UIA_BoundingRectanglePropertyId).is_ok()
-                    && cache.AddProperty(UIA_NamePropertyId).is_ok()
-                    && cache
-                        .SetAutomationElementMode(AutomationElementMode_None)
-                        .is_ok()
-            });
-            let visible = uia
-                .CreatePropertyCondition(UIA_IsOffscreenPropertyId, &variant_false())
-                .or_else(|_| uia.CreateTrueCondition())
-                .ok();
-            Some(Uia {
-                uia,
-                walker,
-                up,
-                find,
-                visible,
-            })
+            if self.walker.is_none() {
+                self.walker = self.keep(self.uia.ControlViewWalker());
+            }
+            if self.up.is_none() {
+                self.up = self.keep(self.uia.CreateCacheRequest()).filter(|cache| {
+                    self.keep(cache.AddProperty(UIA_BoundingRectanglePropertyId))
+                        .is_some()
+                        && self
+                            .keep(cache.AddProperty(UIA_NativeWindowHandlePropertyId))
+                            .is_some()
+                });
+            }
+            if self.find.is_none() {
+                // Элементы окна нужны только как набор прочитанных свойств: связь с
+                // программой для каждого из них не держится.
+                self.find = self.keep(self.uia.CreateCacheRequest()).filter(|cache| {
+                    self.keep(cache.AddProperty(UIA_ControlTypePropertyId))
+                        .is_some()
+                        && self
+                            .keep(cache.AddProperty(UIA_BoundingRectanglePropertyId))
+                            .is_some()
+                        && self.keep(cache.AddProperty(UIA_NamePropertyId)).is_some()
+                        && self
+                            .keep(cache.SetAutomationElementMode(AutomationElementMode_None))
+                            .is_some()
+                });
+            }
+            if self.visible.is_none() {
+                self.visible = self
+                    .uia
+                    .CreatePropertyCondition(UIA_IsOffscreenPropertyId, &variant_false())
+                    .or_else(|_| self.uia.CreateTrueCondition())
+                    .ok();
+            }
+        }
+    }
+
+    fn tools_ready(&self) -> bool {
+        self.walker.is_some() && self.up.is_some() && self.find.is_some() && self.visible.is_some()
+    }
+
+    fn mark(&self, bit: u32) {
+        self.trace.set(self.trace.get() | bit);
+    }
+
+    /// Результат обращения к UI Automation; код ошибки запоминается для журнала.
+    fn keep<T>(&self, result: windows::core::Result<T>) -> Option<T> {
+        match result {
+            Ok(value) => Some(value),
+            Err(e) => {
+                self.err.set(e.code().0 as u32);
+                None
+            }
         }
     }
 
@@ -319,6 +371,7 @@ impl Uia {
     ) -> Vec<Scope> {
         let mut out = Vec::new();
         if top.0.is_null() {
+            self.mark(trace::NO_TOP);
             return out;
         }
         let mut first: Option<IUIAutomationElement> = None;
@@ -326,13 +379,21 @@ impl Uia {
         let mut first_is_root = false;
         unsafe {
             let own = el.CurrentNativeWindowHandle().unwrap_or_default();
+            if own == top {
+                self.mark(trace::FOCUS_IS_TOP);
+            }
             if let (Some(walker), Some(cache), false) = (&self.walker, &self.up, own == top) {
                 let mut cur = el.clone();
-                for _ in 0..MAX_DEPTH {
+                for step in 0..MAX_DEPTH {
                     if clock.elapsed() >= WALK_BUDGET {
+                        self.mark(trace::OUT_OF_TIME);
                         break;
                     }
-                    let Ok(parent) = walker.GetParentElementBuildCache(&cur, cache) else {
+                    let Some(parent) = self.keep(walker.GetParentElementBuildCache(&cur, cache))
+                    else {
+                        if step == 0 {
+                            self.mark(trace::NO_PARENT);
+                        }
                         break;
                     };
                     *nodes += 1;
@@ -354,7 +415,11 @@ impl Uia {
                 // До окна по предкам не дошли: найденный предок может оказаться выше окна
                 // (рабочий стол), искать в нём нельзя.
                 first = None;
-                root = self.uia.ElementFromHandle(top).ok();
+                self.mark(trace::ROOT_BY_HANDLE);
+                root = self.keep(self.uia.ElementFromHandle(top));
+                if root.is_none() {
+                    self.mark(trace::NO_ROOT);
+                }
             }
         }
         if let Some(el) = first.filter(|_| !first_is_root) {
@@ -371,10 +436,8 @@ impl Uia {
     fn visible_nodes(&self, scope: &IUIAutomationElement, nodes: &mut u32) -> Option<Vec<Node>> {
         let (cache, visible) = (self.find.as_ref()?, self.visible.as_ref()?);
         unsafe {
-            let all = scope
-                .FindAllBuildCache(TreeScope_Descendants, visible, cache)
-                .ok()?;
-            let count = all.Length().ok()?;
+            let all = self.keep(scope.FindAllBuildCache(TreeScope_Descendants, visible, cache))?;
+            let count = self.keep(all.Length())?;
             *nodes = nodes.saturating_add(count.max(0) as u32);
             let mut out = Vec::new();
             for i in (count - MAX_NODES).max(0)..count {
@@ -402,7 +465,7 @@ impl Uia {
 
     /// Одно чтение. Текст живёт только в переменных этой функции.
     fn read(
-        &self,
+        &mut self,
         classifier: &Classifier,
         focus: &Focus,
         req: &ContextRequest,
@@ -410,7 +473,18 @@ impl Uia {
         screen_ms: &mut u32,
     ) -> (ContextStatus, Reading) {
         let failed = (ContextStatus::Failed, Reading::empty());
-        let Some(el) = focused(&self.uia) else {
+        self.trace.set(0);
+        self.kind.set(0);
+        self.err.set(0);
+        if !self.tools_ready() {
+            self.build_tools();
+            self.mark(if self.tools_ready() {
+                trace::REBUILT
+            } else {
+                trace::NO_TOOLS
+            });
+        }
+        let Some(el) = self.keep(unsafe { self.uia.GetFocusedElement() }) else {
             return failed;
         };
         *nodes += 1;
@@ -421,19 +495,29 @@ impl Uia {
             // Не удалось узнать, пароль ли это: тоже ничего не читаем.
             None => return failed,
         }
-        let place = nearby::place(control_type(&el), || editable_value(&el));
+        self.kind.set(control_type(&el));
+        let place = nearby::place(self.kind.get(), || editable_value(&el));
         if place == Place::NotText {
             return (ContextStatus::NotText, Reading::empty());
         }
         let top = HWND(focus.top as usize as *mut core::ffi::c_void);
         let window = window_rect(top);
         let input = unsafe { rect_of(el.CurrentBoundingRectangle()) };
+        if window.is_none() {
+            self.mark(trace::NO_WINDOW_RECT);
+        }
+        if input.is_none() {
+            self.mark(trace::NO_INPUT_RECT);
+        }
         let langs = req.langs.as_slice();
         // Долгое первое обращение к UI Automation в предел не засчитывается.
         let clock = Instant::now();
 
         // Текст в самом поле.
-        let field = field_text(&el).unwrap_or_default();
+        let field = field_text(&el).unwrap_or_else(|| {
+            self.mark(trace::NO_FIELD_TEXT);
+            String::new()
+        });
         let field_lines: Vec<&str> = nearby::lines_of(&field).collect();
         // Детектору строки нужны от ближайшей к курсору: в черновике это конец текста.
         let mut found = detect(
@@ -445,6 +529,9 @@ impl Uia {
         let mut source = Source::Field;
         // Над документом во всё окно переписки нет.
         let tall = input.is_some_and(|r| nearby::is_tall(&r, window.as_ref()));
+        if tall {
+            self.mark(trace::TALL);
+        }
         if found.lang.is_some() {
             // Документ: текст у курсора в другом месте того же документа другой, и по нему
             // нельзя судить, что «чат сменился». Отпечаток пустой, ручной выбор раскладки
@@ -470,9 +557,15 @@ impl Uia {
                     WINDOW_SEARCH_BEFORE
                 };
                 if clock.elapsed() >= limit {
+                    self.mark(trace::OUT_OF_TIME);
                     break;
                 }
                 let Some(seen) = self.visible_nodes(&scope.el, nodes) else {
+                    self.mark(if scope.window {
+                        trace::FIND_WINDOW_FAILED
+                    } else {
+                        trace::FIND_NEAR_FAILED
+                    });
                     continue;
                 };
                 let got = nearby::conversation(&seen, &input);
@@ -513,9 +606,17 @@ impl Uia {
                 // Без подходящего распознавателя шаг пропускается (`nearby::pick_recognizer`).
                 // Во время входит и первое создание распознавателя.
                 let started = Instant::now();
-                if let Some(engine) = ocr::engine(langs) {
+                let engine = ocr::engine(langs);
+                if engine.is_none() {
+                    self.mark(trace::NO_RECOGNIZER);
+                }
+                if let Some(engine) = engine {
+                    self.mark(trace::SCREEN);
                     let lines = ocr::read(&engine, shot.rect);
                     *screen_ms = millis(started).max(1);
+                    if lines.is_none() {
+                        self.mark(trace::SCREEN_FAILED);
+                    }
                     if let Some(mut lines) = lines {
                         if shot.bottom_first {
                             lines.reverse();
@@ -549,15 +650,20 @@ impl Uia {
 }
 
 fn read_one(
-    uia: Option<&Uia>,
+    uia: Option<&mut Uia>,
     classifier: &Classifier,
     focus: &Focus,
     req: &ContextRequest,
 ) -> ContextAnswer {
     let started = Instant::now();
     let (mut nodes, mut screen_ms) = (0u32, 0u32);
+    let (mut kind, mut bits, mut err) = (0, trace::NO_TOOLS, 0);
     let (status, reading) = match uia {
-        Some(uia) => uia.read(classifier, focus, req, &mut nodes, &mut screen_ms),
+        Some(uia) => {
+            let out = uia.read(classifier, focus, req, &mut nodes, &mut screen_ms);
+            (kind, bits, err) = (uia.kind.get(), uia.trace.get(), uia.err.get());
+            out
+        }
         None => (ContextStatus::Failed, Reading::empty()),
     };
     ContextAnswer {
@@ -567,6 +673,9 @@ fn read_one(
         ms: millis(started),
         screen_ms,
         nodes,
+        kind,
+        trace: bits,
+        err,
     }
 }
 
@@ -579,7 +688,7 @@ fn worker(
     epoch: Instant,
     warm: Arc<AtomicBool>,
 ) {
-    let uia = unsafe {
+    let mut uia = unsafe {
         // Прямоугольники элементов и снимок экрана должны быть в одних и тех же точках, каким
         // бы ни был масштаб и что бы ни объявил о себе процесс.
         if SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
@@ -608,7 +717,11 @@ fn worker(
             break;
         }
         busy_since.store(now(), Ordering::SeqCst);
-        let answer = read_one(uia.as_ref(), &classifier, &job.focus, &job.req);
+        if uia.is_none() {
+            // UI Automation при запуске потока не создалась: пробуем снова.
+            uia = Uia::new();
+        }
+        let answer = read_one(uia.as_mut(), &classifier, &job.focus, &job.req);
         on_answer(answer);
         busy_since.store(0, Ordering::SeqCst);
         warm.store(true, Ordering::SeqCst);

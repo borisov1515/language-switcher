@@ -314,6 +314,9 @@ impl Rig {
             ms: 40,
             screen_ms: 0,
             nodes: 120,
+            kind: 0,
+            trace: 0,
+            err: 0,
         });
     }
 
@@ -611,6 +614,9 @@ fn answer_for_a_window_already_left_is_dropped() {
         ms: 40,
         screen_ms: 0,
         nodes: 1,
+        kind: 0,
+        trace: 0,
+        err: 0,
     });
     assert_eq!(r.layout(), "en");
 }

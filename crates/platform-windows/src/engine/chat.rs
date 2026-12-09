@@ -57,6 +57,51 @@ pub struct ContextAnswer {
     pub screen_ms: u32,
     /// Сколько элементов окна просмотрено.
     pub nodes: u32,
+    /// Тип элемента с фокусом (код UI Automation, 0 — неизвестен).
+    pub kind: u32,
+    /// Как шло чтение: биты `trace`. Только для журнала диагностики.
+    pub trace: u32,
+    /// Код ошибки последнего неудавшегося обращения к UI Automation (0 — ошибок не было).
+    pub err: u32,
+}
+
+/// Биты `ContextAnswer::trace`: что случилось при чтении. По ним в журнале видно, почему
+/// текст над полем не прочитан.
+pub mod trace {
+    /// У элемента с фокусом нет прямоугольника.
+    pub const NO_INPUT_RECT: u32 = 1;
+    /// Поле высокое (документ): текст над ним не ищется.
+    pub const TALL: u32 = 1 << 1;
+    /// Окно верхнего уровня неизвестно.
+    pub const NO_TOP: u32 = 1 << 2;
+    /// Не удалось узнать рабочую область окна.
+    pub const NO_WINDOW_RECT: u32 = 1 << 3;
+    /// Заготовки запросов к UI Automation пришлось создавать заново.
+    pub const REBUILT: u32 = 1 << 4;
+    /// Заготовок запросов нет и создать их не удалось.
+    pub const NO_TOOLS: u32 = 1 << 5;
+    /// Элемент с фокусом — само окно верхнего уровня.
+    pub const FOCUS_IS_TOP: u32 = 1 << 6;
+    /// Родитель элемента с фокусом не прочитан.
+    pub const NO_PARENT: u32 = 1 << 7;
+    /// По предкам до окна не дошли: окно взято по его номеру.
+    pub const ROOT_BY_HANDLE: u32 = 1 << 8;
+    /// Окно по номеру тоже не получено.
+    pub const NO_ROOT: u32 = 1 << 9;
+    /// Поиск в ближайшем предке не удался.
+    pub const FIND_NEAR_FAILED: u32 = 1 << 10;
+    /// Поиск во всём окне не удался.
+    pub const FIND_WINDOW_FAILED: u32 = 1 << 11;
+    /// Поиск не начат: вышло время.
+    pub const OUT_OF_TIME: u32 = 1 << 12;
+    /// Текст самого поля прочитать не удалось.
+    pub const NO_FIELD_TEXT: u32 = 1 << 13;
+    /// Экран распознавался.
+    pub const SCREEN: u32 = 1 << 14;
+    /// Нужного распознавателя нет.
+    pub const NO_RECOGNIZER: u32 = 1 << 15;
+    /// Снимок или распознавание не удались.
+    pub const SCREEN_FAILED: u32 = 1 << 16;
 }
 
 /// Настройки функции 2.
@@ -296,8 +341,9 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             ),
             None => ("", "", 0, 0, 0, 0),
         };
+        let (kind, trace, err) = answer.map_or((0, 0, 0), |a| (a.kind, a.trace, a.err));
         let line = format!(
-            "{{\"t\":{},\"ev\":\"context\",\"why\":\"{why}\",\"cause\":\"{}\",\"status\":\"{status}\",\"src\":\"{src}\",\"lang\":\"{}\",\"outcome\":\"{outcome}\",\"letters\":{letters},\"ms\":{ms},\"screen_ms\":{screen_ms},\"nodes\":{nodes},\"wait_ms\":{wait_ms},\"app\":\"{}\",\"ok\":{ok}}}",
+            "{{\"t\":{},\"ev\":\"context\",\"why\":\"{why}\",\"cause\":\"{}\",\"status\":\"{status}\",\"src\":\"{src}\",\"lang\":\"{}\",\"outcome\":\"{outcome}\",\"letters\":{letters},\"ms\":{ms},\"screen_ms\":{screen_ms},\"nodes\":{nodes},\"kind\":{kind},\"trace\":{trace},\"err\":{err},\"wait_ms\":{wait_ms},\"app\":\"{}\",\"ok\":{ok}}}",
             self.os.now(),
             cause.code(),
             safe(lang),
