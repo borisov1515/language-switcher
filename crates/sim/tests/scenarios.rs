@@ -20,6 +20,13 @@ fn sim_late(start: &str) -> Sim {
     s
 }
 
+/// Отмена по Backspace (ADR-010) включена в настройках. По умолчанию она выключена, и
+/// отменяет только горячая клавиша.
+fn bs_undo(mut s: Sim) -> Sim {
+    s.ctl.config.undo_with_backspace = true;
+    s
+}
+
 #[test]
 fn fr01_ru_word_typed_in_en() {
     let mut s = sim("en");
@@ -116,7 +123,7 @@ fn fr10_ime_composition_is_not_touched() {
 
 #[test]
 fn fr12_backspace_right_after_correction_undoes_it() {
-    let mut s = sim("en");
+    let mut s = bs_undo(sim("en"));
     s.type_as("привет ", "ru");
     s.backspace();
     assert_eq!(s.doc, "ghbdtn ");
@@ -126,7 +133,7 @@ fn fr12_backspace_right_after_correction_undoes_it() {
 
 #[test]
 fn fr12_word_is_remembered_after_undo() {
-    let mut s = sim("en");
+    let mut s = bs_undo(sim("en"));
     s.type_as("привет ", "ru");
     s.backspace();
     // тот же текст ещё раз в том же приложении
@@ -136,7 +143,7 @@ fn fr12_word_is_remembered_after_undo() {
 
 #[test]
 fn fr13_undo_unavailable_after_click() {
-    let mut s = sim("en");
+    let mut s = bs_undo(sim("en"));
     s.type_as("привет ", "ru");
     s.click();
     s.backspace();
@@ -147,7 +154,7 @@ fn fr13_undo_unavailable_after_click() {
 
 #[test]
 fn fr13_undo_unavailable_after_other_key() {
-    let mut s = sim("en");
+    let mut s = bs_undo(sim("en"));
     s.type_as("привет ", "ru");
     s.type_as("а", "ru");
     s.backspace();
@@ -156,7 +163,7 @@ fn fr13_undo_unavailable_after_other_key() {
 
 #[test]
 fn fr13_undo_unavailable_after_focus_change() {
-    let mut s = sim("en");
+    let mut s = bs_undo(sim("en"));
     s.type_as("привет ", "ru");
     s.change_field("chrome");
     s.doc = "xy".into();
@@ -166,7 +173,7 @@ fn fr13_undo_unavailable_after_focus_change() {
 
 #[test]
 fn undo_expires_after_ttl() {
-    let mut s = sim("en");
+    let mut s = bs_undo(sim("en"));
     s.type_as("привет ", "ru");
     s.wait(11_000);
     s.backspace();
@@ -275,7 +282,7 @@ fn backspace_edits_the_word_before_correction() {
 
 #[test]
 fn enter_is_a_separator_but_has_no_undo() {
-    let mut s = sim("en");
+    let mut s = bs_undo(sim("en"));
     s.type_as("привет\n", "ru");
     assert_eq!(s.doc, "привет\n");
     s.backspace();
@@ -308,7 +315,7 @@ fn paused_and_disabled_do_nothing() {
 
 #[test]
 fn stale_context_answer_is_rejected() {
-    let mut s = sim("en");
+    let mut s = bs_undo(sim("en"));
     let g = s.ctl.generation();
     s.type_as("a", "en");
     assert!(!s.ctl.accepts_context_answer(g));
@@ -431,7 +438,7 @@ fn retype_action_carries_original_keys_and_target_layout() {
 
 #[test]
 fn retype_undo_carries_original_keys_and_layout() {
-    let mut s = sim("en");
+    let mut s = bs_undo(sim("en"));
     s.type_as("привет ", "ru");
     s.backspace();
     let Some(Action::Undo {
@@ -467,7 +474,7 @@ fn retype_no_second_action_before_retype_done() {
 
 #[test]
 fn retype_no_undo_before_retype_done() {
-    let mut s = sim_late("en");
+    let mut s = bs_undo(sim_late("en"));
     s.hold_retype = true;
     s.type_as("привет ", "ru");
     s.now += 60;
@@ -508,7 +515,7 @@ fn retype_guard_expires_if_done_never_comes() {
 
 #[test]
 fn retype_failed_drops_undo() {
-    let mut s = sim_late("en");
+    let mut s = bs_undo(sim_late("en"));
     s.hold_retype = true;
     s.type_as("привет ", "ru");
     assert_eq!(s.ctl.window_languages(s.field.as_ref()), ["ru"]);
@@ -554,6 +561,16 @@ fn fr13_hotkey_undo_is_unavailable_after_another_key() {
     s.type_as("а", "ru");
     s.hotkey_undo();
     assert_eq!(s.doc, "привет а");
+}
+
+#[test]
+fn fr12_by_default_backspace_after_a_fix_is_a_plain_key() {
+    // Решение владельца от 10 декабря: Backspace нажимают постоянно, отменять им нельзя.
+    let mut s = sim("en");
+    s.type_as("привет ", "ru");
+    s.backspace();
+    assert_eq!(s.doc, "привет");
+    assert_eq!(s.layout.0, "ru");
 }
 
 #[test]
@@ -659,7 +676,7 @@ fn real_english_short_word_before_a_fixed_word_is_left_alone() {
 
 #[test]
 fn short_word_is_not_fixed_with_the_next_one_after_click_or_backspace() {
-    let mut s = sim("en");
+    let mut s = bs_undo(sim("en"));
     s.type_as("я ", "ru");
     s.click();
     s.type_as("дома ", "ru");
@@ -684,7 +701,7 @@ fn short_word_is_not_fixed_with_the_next_one_after_click_or_backspace() {
 
 #[test]
 fn undo_of_a_fix_with_the_previous_word_restores_both() {
-    let mut s = sim("en");
+    let mut s = bs_undo(sim("en"));
     s.type_as("я дома ", "ru");
     assert_eq!(s.doc, "я дома ");
     s.backspace();

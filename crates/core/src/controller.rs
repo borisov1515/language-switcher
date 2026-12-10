@@ -30,8 +30,8 @@ pub struct Config {
     pub fix_obvious_when_locked: bool,
     /// Исправлять ли, если сведения о поле получить не удалось (ADR-013).
     pub allow_unknown_field: bool,
-    /// Backspace сразу после исправления отменяет его (ADR-010). Если выключено, отмена остаётся
-    /// только по горячей клавише (`Controller::undo_now`).
+    /// Backspace сразу после исправления отменяет его (ADR-010). По умолчанию выключено: отмена
+    /// остаётся только по горячей клавише (`Controller::undo_now`).
     pub undo_with_backspace: bool,
     /// Исправлять начало слова, не дожидаясь разделителя, когда раскладка ясна наверняка
     /// (ADR-038).
@@ -53,7 +53,7 @@ impl Config {
             strict_apps: Vec::new(),
             fix_obvious_when_locked: false,
             allow_unknown_field: false,
-            undo_with_backspace: true,
+            undo_with_backspace: false,
             fix_early: true,
             undo_ttl_ms: 10_000,
             retype_timeout_ms: 1_000,
@@ -201,6 +201,8 @@ const PENDING_KEYS: usize = 4;
 /// Начало слова длиннее стольких клавиш по началу уже не проверяется (ADR-038): если раскладка
 /// не стала ясной к этому месту, решит разделитель.
 const EARLY_MAX_KEYS: usize = 8;
+/// Сколько последних знаков перед местом ввода ядро помнит (только «знак слова или пробел»).
+const TRAIL_MAX: usize = 1024;
 
 /// Набранное начало слова без следующей клавиши: для решения по началу слова (ADR-038).
 struct EarlyCtx {
@@ -223,6 +225,15 @@ pub struct Controller<C: LayoutCatalog> {
     buf: Vec<TypedKey>,
     /// В слове была клавиша без символа (мёртвая) — слово не трогаем.
     poisoned: bool,
+    /// Слово продолжает прежний текст: человек стёр Backspace-ом пробел после слова или его
+    /// буквы, и место ввода стоит сразу за знаком, который он сам набрал (см. `trail`).
+    /// Набранное дальше — хвост прежнего слова («чтоб», пробел, Backspace, «ы»), и по нему
+    /// одному язык не определить. До следующего разделителя исправлений нет.
+    glued: bool,
+    /// Что стоит перед местом ввода, насколько ядро это видело: по одному признаку на знак,
+    /// набранный подряд без клика, стрелок и смены поля (`true` — знак слова, `false` —
+    /// пробел). Только признаки, не текст (NFR-06).
+    trail: Vec<bool>,
     /// Человек сам выбрал раскладку в этом поле: ответ о языке переписки (функция 2) её не
     /// меняет до смены поля (FR-17).
     manual_lock: bool,
@@ -269,6 +280,8 @@ impl<C: LayoutCatalog> Controller<C> {
             evident: Vec::new(),
             buf: Vec::new(),
             poisoned: false,
+            glued: false,
+            trail: Vec::new(),
             manual_lock: false,
             manual_word: false,
             pending: Vec::new(),
@@ -444,9 +457,24 @@ impl<C: LayoutCatalog> Controller<C> {
     fn reset_word(&mut self) {
         self.buf.clear();
         self.poisoned = false;
+        self.glued = false;
         self.early = None;
         self.word_off = false;
         self.early_off = false;
+    }
+
+    /// Место ввода могло сместиться, или текст перед ним изменился без нас: что стоит перед ним,
+    /// больше не известно.
+    fn lose_place(&mut self) {
+        self.trail.clear();
+    }
+
+    /// Человек набрал знак: `word` — знак слова, иначе пробел.
+    fn note_typed(&mut self, word: bool) {
+        if self.trail.len() >= TRAIL_MAX {
+            self.trail.drain(..TRAIL_MAX / 2);
+        }
+        self.trail.push(word);
     }
 
     /// Любое действие человека: новое поколение, отмена гаснет.
@@ -473,6 +501,7 @@ impl<C: LayoutCatalog> Controller<C> {
                 self.retype = None;
                 let from = self.retype_from.take();
                 if !completed {
+                    self.lose_place();
                     // Перенабора не было или раскладка не сменилась: в программе прежняя.
                     if let Some(from) = from {
                         self.set_layout(from);
@@ -506,6 +535,7 @@ impl<C: LayoutCatalog> Controller<C> {
                 None
             }
             InputEvent::Mouse { .. } => {
+                self.lose_place();
                 self.reset_word();
                 self.human_action();
                 self.manual_word = false;
@@ -513,6 +543,7 @@ impl<C: LayoutCatalog> Controller<C> {
                 None
             }
             InputEvent::FocusChanged { .. } => {
+                self.lose_place();
                 self.reset_word();
                 self.human_action();
                 self.manual_lock = false;
@@ -521,6 +552,7 @@ impl<C: LayoutCatalog> Controller<C> {
                 None
             }
             InputEvent::FieldEntered { .. } => {
+                self.lose_place();
                 self.manual_lock = false;
                 self.manual_word = false;
                 self.forget_pending();
@@ -557,6 +589,7 @@ impl<C: LayoutCatalog> Controller<C> {
         }
         // Пароль: ничего не копим (ADR-013).
         if field.is_some_and(|f| f.is_password) {
+            self.lose_place();
             self.reset_word();
             self.human_action();
             self.forget_pending();
@@ -564,6 +597,7 @@ impl<C: LayoutCatalog> Controller<C> {
         }
         let chord = mods.ctrl || mods.alt || mods.win;
         if chord {
+            self.lose_place();
             self.reset_word();
             self.human_action();
             self.forget_pending();
@@ -572,6 +606,7 @@ impl<C: LayoutCatalog> Controller<C> {
         let ext_nav = pos.extended; // стрелки, Home/End, Delete и т. п.
         if ext_nav {
             // Enter на цифровом блоке — тоже extended; разделителем не считаем.
+            self.lose_place();
             self.reset_word();
             self.human_action();
             self.forget_pending();
@@ -594,9 +629,14 @@ impl<C: LayoutCatalog> Controller<C> {
                     return Some(action);
                 }
                 self.generation = self.generation.next();
+                self.trail.pop();
                 self.buf.pop();
                 if self.buf.is_empty() {
                     self.reset_word();
+                    // Слова в буфере нет, а перед местом ввода стоит знак слова, набранный
+                    // человеком: дальше идёт продолжение этого слова. Если что там стоит,
+                    // неизвестно (стёрто всё набранное или больше), слово считается новым.
+                    self.glued = self.trail.last() == Some(&true);
                 }
                 None
             }
@@ -621,6 +661,12 @@ impl<C: LayoutCatalog> Controller<C> {
                         });
                 let out = self.try_correct(key, true, at, field);
                 self.reset_word();
+                if pos.scan == scan::SPACE {
+                    self.note_typed(false);
+                } else {
+                    // Enter отправляет сообщение, Tab уводит в другое поле.
+                    self.lose_place();
+                }
                 if had_word {
                     // Слово, в котором человек сам переключил раскладку, закончилось.
                     self.manual_word = false;
@@ -658,6 +704,7 @@ impl<C: LayoutCatalog> Controller<C> {
                 if let Some(action) = self.try_early(key, at, field) {
                     // Слово продолжается: в поле стоят те же клавиши в новой раскладке.
                     self.buf.push(key);
+                    self.note_typed(true);
                     return Some(action);
                 }
                 let typed = self
@@ -679,9 +726,16 @@ impl<C: LayoutCatalog> Controller<C> {
                 }
                 // Слово продолжается: после исправления в поле стоят те же клавиши в новой раскладке.
                 self.buf.push(key);
+                if typed.is_some() {
+                    self.note_typed(true);
+                } else {
+                    // Клавиша без знака (мёртвая): сколько знаков в поле, неизвестно.
+                    self.lose_place();
+                }
                 out
             }
             _ => {
+                self.lose_place();
                 self.reset_word();
                 self.human_action();
                 self.forget_pending();
@@ -1350,7 +1404,11 @@ impl<C: LayoutCatalog> Controller<C> {
     /// Слово оставлено как есть: если оно — слово языка текущей раскладки, это тоже свидетельство
     /// о языке окна. В пароле и при отключённой автоматике ничего не запоминаем.
     fn note_kept_word(&mut self, field: Option<&FieldInfo>, key: &WindowKey) {
-        if !self.config.enabled || self.poisoned || field.is_none_or(|f| f.is_password) {
+        if !self.config.enabled
+            || self.poisoned
+            || self.glued
+            || field.is_none_or(|f| f.is_password)
+        {
             return;
         }
         let Some(layout) = self.layout.clone() else {
@@ -1456,6 +1514,9 @@ impl<C: LayoutCatalog> Controller<C> {
         };
         if self.poisoned {
             return Err(Reason::DeadKey);
+        }
+        if self.glued {
+            return Err(Reason::ContinuedWord);
         }
         if self.manual_word && !self.config.fix_obvious_when_locked {
             return Err(Reason::ManualLayout);

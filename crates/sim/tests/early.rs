@@ -18,6 +18,13 @@ fn en_ru(start: &str) -> Sim {
     s
 }
 
+/// Отмена по Backspace (ADR-010) включена в настройках. По умолчанию она выключена, и
+/// отменяет только горячая клавиша.
+fn bs_undo(mut s: Sim) -> Sim {
+    s.ctl.config.undo_with_backspace = true;
+    s
+}
+
 fn layouts(s: &mut Sim, order: &[&str]) {
     s.ctl.config.layouts = order.iter().map(|l| LayoutId(l.to_string())).collect();
 }
@@ -99,7 +106,7 @@ fn three_letter_start_waits() {
 
 #[test]
 fn backspace_after_early_fix_deletes_one_letter() {
-    let mut s = en_ru("en");
+    let mut s = bs_undo(en_ru("en"));
     s.type_as("прив", "ru");
     s.backspace();
     assert_eq!(s.doc, "при");
@@ -136,7 +143,7 @@ fn hotkey_after_more_letters_restores_the_whole_start() {
 
 #[test]
 fn backspace_after_separator_undoes_the_whole_word() {
-    let mut s = en_ru("en");
+    let mut s = bs_undo(en_ru("en"));
     s.type_as("привет ", "ru");
     s.backspace();
     assert_eq!(s.doc, "ghbdtn ");
@@ -167,7 +174,7 @@ fn undo_of_early_fix_expires_with_the_next_word() {
 #[test]
 fn ukrainian_word_is_fixed_again_on_the_separator() {
     // Начало «прив» подходит и русской, и украинской; первой по порядку идёт русская.
-    let mut s = Sim::new(classifier(), "en");
+    let mut s = bs_undo(Sim::new(classifier(), "en"));
     layouts(&mut s, &["en", "ru", "uk"]);
     s.type_as("прив", "uk");
     assert_eq!(s.doc, "прив");
@@ -194,7 +201,7 @@ fn priority_chooses_ukrainian_for_a_shared_start() {
 
 #[test]
 fn short_word_before_is_fixed_together_with_the_start() {
-    let mut s = en_ru("en");
+    let mut s = bs_undo(en_ru("en"));
     s.type_as("я прив", "ru");
     assert_eq!(s.doc, "я прив");
     s.type_as("ет ", "ru");
@@ -290,7 +297,7 @@ fn early_fix_is_logged_without_text() {
 fn short_word_before_follows_the_second_fix() {
     // Начало «вече» отдано украинской (она первая по порядку), а «к» по-украински не слово и
     // вместе с началом не исправляется. Слово оказалось русским: на пробеле исправляются оба.
-    let mut s = Sim::new(classifier(), "en");
+    let mut s = bs_undo(Sim::new(classifier(), "en"));
     layouts(&mut s, &["en", "uk", "ru"]);
     s.type_as("к вечеру ", "ru");
     assert_eq!(s.doc, "к вечеру ");
@@ -321,7 +328,7 @@ fn early_fixed_word_of_one_language_sets_the_window_language() {
 
 #[test]
 fn undo_of_early_fixed_word_forgets_its_language() {
-    let mut s = en_ru("en");
+    let mut s = bs_undo(en_ru("en"));
     s.type_as("привет ", "ru");
     s.backspace();
     assert_eq!(s.doc, "ghbdtn ");
