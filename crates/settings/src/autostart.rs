@@ -23,21 +23,63 @@ pub trait Autostart: Send + Sync {
 /// Параметр, с которым программа стартует при входе: без окна, только фон.
 pub const BACKGROUND_ARG: &str = "--background";
 
-/// Команда для записи автозапуска. Путь к программе только латиницей: кириллица в пути ломала
-/// ярлыки и записи в прошлой версии (ADR-019).
+/// Команда для записи автозапуска. Свои имена (папка, файл, запись реестра) программа держит
+/// латиницей (ADR-019), но путь к профилю человека бывает любым: учётная запись с кириллицей в
+/// имени даёт `C:\Users\Андрей\AppData\Local\Typoglot`. Реестр хранит строку в UTF-16, поэтому
+/// такой путь записывается как есть (ADR-042, проверено установкой в папку с кириллицей).
 pub fn run_command(exe: &Path) -> Result<String, String> {
     let text = exe
         .to_str()
         .ok_or_else(|| "путь к программе не читается как текст".to_string())?;
-    if !text.is_ascii() {
-        return Err(format!(
-            "путь к программе содержит не латинские символы: {text}. Установите её в папку с латинским путём"
-        ));
-    }
     if text.contains('"') {
         return Err("в пути к программе есть кавычка".into());
     }
     Ok(format!("\"{text}\" {BACKGROUND_ARG}"))
+}
+
+/// Параметр, которым установщик спрашивает и задаёт автозапуск: `--autostart on|off|query`
+/// (ADR-042). Программа выполняет команду и сразу выходит, окна и трей не создаются.
+pub const SETUP_ARG: &str = "--autostart";
+
+/// Команда установщика.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetupCommand {
+    /// Узнать, что человек выбрал раньше.
+    Query,
+    /// Включить или выключить и запомнить выбор.
+    Set(bool),
+}
+
+/// Коды выхода для установщика. Ответы на `query` начинаются с 10, чтобы их нельзя было спутать
+/// с аварийным завершением или с успехом другой команды.
+pub mod exit_code {
+    pub const OK: i32 = 0;
+    pub const FAILED: i32 = 1;
+    pub const BAD_ARGUMENT: i32 = 2;
+    /// Автозапуск включён.
+    pub const WANTED: i32 = 10;
+    /// Автозапуск выключен человеком (в программе, при прошлой установке или в диспетчере задач).
+    pub const NOT_WANTED: i32 = 11;
+    /// Выбора ещё не было: первая установка.
+    pub const NEVER_SET: i32 = 12;
+}
+
+/// Найти команду установщика среди параметров запуска. `None` — обычный запуск программы.
+pub fn setup_command<I>(args: I) -> Option<Result<SetupCommand, String>>
+where
+    I: IntoIterator<Item = String>,
+{
+    let mut args = args.into_iter().skip_while(|a| a != SETUP_ARG);
+    args.next()?;
+    Some(match args.next().as_deref() {
+        Some("on") => Ok(SetupCommand::Set(true)),
+        Some("off") => Ok(SetupCommand::Set(false)),
+        Some("query") => Ok(SetupCommand::Query),
+        other => Err(format!(
+            "после {SETUP_ARG} нужно on, off или query, получено: {}",
+            other.unwrap_or("ничего")
+        )),
+    })
 }
 
 /// Разобрать значение StartupApproved\Run: первый байт нечётный (например, 3) — выключено
@@ -64,9 +106,44 @@ mod tests {
     }
 
     #[test]
-    fn non_latin_path_is_refused() {
-        let err = run_command(&PathBuf::from(r"C:\Users\Андрей\ls.exe")).unwrap_err();
-        assert!(err.contains("латинск"), "{err}");
+    fn profile_path_with_cyrillic_is_written_as_is() {
+        let cmd = run_command(&PathBuf::from(
+            r"C:\Users\Андрей\AppData\Local\Typoglot\typoglot.exe",
+        ))
+        .unwrap();
+        assert_eq!(
+            cmd,
+            r#""C:\Users\Андрей\AppData\Local\Typoglot\typoglot.exe" --background"#
+        );
+    }
+
+    #[test]
+    fn quote_in_path_is_refused() {
+        let err = run_command(&PathBuf::from("C:\\a\"b\\typoglot.exe")).unwrap_err();
+        assert!(err.contains("кавычка"), "{err}");
+    }
+
+    #[test]
+    fn setup_command_is_found_among_arguments() {
+        let args = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(setup_command(args(&[])), None);
+        assert_eq!(setup_command(args(&["--background"])), None);
+        assert_eq!(
+            setup_command(args(&["--autostart", "on"])),
+            Some(Ok(SetupCommand::Set(true)))
+        );
+        assert_eq!(
+            setup_command(args(&["--autostart", "off"])),
+            Some(Ok(SetupCommand::Set(false)))
+        );
+        assert_eq!(
+            setup_command(args(&["--diag-log", "x", "--autostart", "query"])),
+            Some(Ok(SetupCommand::Query))
+        );
+        assert!(setup_command(args(&["--autostart"])).unwrap().is_err());
+        assert!(setup_command(args(&["--autostart", "maybe"]))
+            .unwrap()
+            .is_err());
     }
 
     #[test]

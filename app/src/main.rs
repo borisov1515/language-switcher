@@ -22,6 +22,15 @@ fn main() {
         Arc::new(|lang| ls_langdata::LANGS.contains(&lang)),
         platform::autostart(),
     ));
+    // Установщик спрашивает и задаёт автозапуск через саму программу (ADR-042): формат записи
+    // в реестре и файл настроек остаются в одном месте. Окна и трей при этом не создаются.
+    if let Some(command) = ls_settings::autostart::setup_command(std::env::args().skip(1)) {
+        let code = match command {
+            Ok(command) => model.run_setup_command(command),
+            Err(_) => ls_settings::autostart::exit_code::BAD_ARGUMENT,
+        };
+        std::process::exit(code);
+    }
     model.repair_autostart();
     let background = std::env::args().any(|a| a == ls_settings::autostart::BACKGROUND_ARG);
 

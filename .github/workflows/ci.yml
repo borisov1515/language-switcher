@@ -27,6 +27,14 @@ jobs:
       - run: cargo build --workspace
       # Сквозная проверка набора двигает фокус и мышь: тестовые файлы идут по одному.
       - run: cargo test --workspace -- --nocapture
+  # Выпускная сборка и установщик идут отдельным заданием, параллельно с тестами: так итог
+  # проверки установщика виден быстрее. Брать артефакты стоит только при зелёных обоих заданиях.
+  installer:
+    name: Установщик (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --release -p typoglot
       - run: cargo build --release -p ls-platform-windows --example ls-agent
       - uses: actions/upload-artifact@v4
@@ -35,4 +43,29 @@ jobs:
           path: |
             target/release/typoglot.exe
             target/release/examples/ls-agent.exe
+          if-no-files-found: error
+      # Установщик (ADR-042): штатный сборщик Tauri упаковывает уже собранный typoglot.exe.
+      # Вторая сборка отличается только номером версии и нужна проверке обновления.
+      # Подпись кода (ADR-019) добавляется сюда же: ещё один --config с bundle.windows.signCommand.
+      - name: Установщик
+        working-directory: app
+        run: |
+          npx --yes @tauri-apps/cli@2.13.0 bundle --bundles nsis
+          npx --yes @tauri-apps/cli@2.13.0 bundle --bundles nsis --config ../tools/installer/upgrade-test.conf.json
+      - name: "Цикл установщика: установка, обновление, удаление"
+        run: ./tools/installer/test-cycle.ps1 -BundleDir target/release/bundle/nsis -Report $env:GITHUB_STEP_SUMMARY
+      - name: Мастер установки по страницам
+        run: ./tools/installer/test-wizard.ps1 -BundleDir target/release/bundle/nsis -Shots wizard-shots -Report $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installer-wizard-screenshots
+          path: wizard-shots
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: typoglot-windows-x64-setup
+          path: |
+            target/release/bundle/nsis/Typoglot_*_x64-setup.exe
+            !target/release/bundle/nsis/Typoglot_999.*
           if-no-files-found: error
