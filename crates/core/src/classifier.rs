@@ -167,7 +167,9 @@ impl LangModel {
         }
         const TAILS: &[&str] = &["s", "t", "m", "d", "ll", "re", "ve"];
         let (head, tail) = word.rsplit_once('\'')?;
-        if TAILS.contains(&tail) && head.is_ascii() {
+        // Хвост `'t` бывает только после `n` (`don't`, `isn't`). На клавише апострофа в
+        // кириллице стоят «э» и «є», и без этого опечатка «даэе» читалась как `lf't` (ADR-044).
+        if TAILS.contains(&tail) && head.is_ascii() && (tail != "t" || head.ends_with('n')) {
             return self.freq(head);
         }
         None
@@ -208,6 +210,87 @@ impl LangModel {
             }
         }
         sum as f64 / self.total
+    }
+
+    /// Частота самого частого слова словаря на расстоянии одной опечатки от `word` (строчными
+    /// буквами): пропущена буква, набрана лишняя, одна буква заменена другой или две соседние
+    /// переставлены. Само слово соседом себе не считается. Словарь обходится по дереву, поэтому
+    /// перебираются только те замены и вставки, с которых в нём что-то начинается.
+    pub fn nearest(&self, word: &str) -> Option<f64> {
+        use fst::raw::CompiledAddr;
+        type State = (CompiledAddr, u64);
+        let fst = self.words.as_fst();
+        let chars: Vec<char> = word.chars().collect();
+        let step = |(mut addr, mut out): State, c: char| -> Option<State> {
+            let mut buf = [0u8; 4];
+            for b in c.encode_utf8(&mut buf).bytes() {
+                let node = fst.node(addr);
+                let t = node.transition(node.find_input(b)?);
+                addr = t.addr;
+                out += t.out.value();
+            }
+            Some((addr, out))
+        };
+        // Счёт слова, которое получится, если дальше идти ровно по `rest`.
+        let finish = |mut st: State, rest: &[char]| -> Option<u64> {
+            for &c in rest {
+                st = step(st, c)?;
+            }
+            let node = fst.node(st.0);
+            node.is_final().then(|| st.1 + node.final_output().value())
+        };
+        // Все буквы, которыми в словаре можно продолжить из состояния (ключи — UTF-8).
+        let letters = |from: State| -> Vec<(char, State)> {
+            let mut out = Vec::new();
+            let mut stack: Vec<(State, [u8; 4], usize)> = vec![(from, [0; 4], 0)];
+            while let Some((st, bytes, n)) = stack.pop() {
+                for t in fst.node(st.0).transitions() {
+                    let mut bytes = bytes;
+                    bytes[n] = t.inp;
+                    let next = (t.addr, st.1 + t.out.value());
+                    let width = match bytes[0] {
+                        0x00..=0x7F => 1,
+                        0xC0..=0xDF => 2,
+                        0xE0..=0xEF => 3,
+                        _ => 4,
+                    };
+                    if n + 1 < width {
+                        stack.push((next, bytes, n + 1));
+                    } else if let Some(c) = std::str::from_utf8(&bytes[..width])
+                        .ok()
+                        .and_then(|s| s.chars().next())
+                    {
+                        out.push((c, next));
+                    }
+                }
+            }
+            out
+        };
+        let mut best: Option<u64> = None;
+        let mut take = |count: Option<u64>| best = best.max(count);
+        let mut at = Some((fst.root().addr(), 0u64));
+        for i in 0..=chars.len() {
+            let Some(st) = at else { break };
+            if i < chars.len() {
+                // Лишняя буква: без неё.
+                take(finish(st, &chars[i + 1..]));
+                // Две соседние переставлены.
+                if i + 1 < chars.len() && chars[i] != chars[i + 1] {
+                    let swapped = step(st, chars[i + 1]).and_then(|s| step(s, chars[i]));
+                    take(swapped.and_then(|s| finish(s, &chars[i + 2..])));
+                }
+            }
+            for (c, next) in letters(st) {
+                // Пропущена буква `c`.
+                take(finish(next, &chars[i..]));
+                // На месте буквы набрана другая.
+                if i < chars.len() && c != chars[i] {
+                    take(finish(next, &chars[i + 1..]));
+                }
+            }
+            at = chars.get(i).and_then(|c| step(st, *c));
+        }
+        best.map(|count| count as f64 / self.total)
     }
 
     pub fn len(&self) -> usize {
@@ -308,6 +391,22 @@ pub struct Thresholds {
     /// частота там не ниже этой: редкие строки словаря («игп», «зва») — мусор, и из-за них
     /// латинское слово, набранное кириллицей, оставалось бы неисправленным.
     pub twin_min_freq: f64,
+    /// Слово с опечаткой (ADR-044). Строки в поле нет в словаре, но в одной опечатке от неё есть
+    /// слово языка раскладки («куср» и «курс»). Правило действует для строк не короче
+    /// `typo_min_len` букв: у коротких строк соседей слишком много («зва» и «два»).
+    pub typo_min_len: usize,
+    /// Словарный кандидат другой письменности принимается, только если его частота не меньше
+    /// частоты соседнего слова, умноженной на это число. «куср» остаётся («курс» в 700 раз чаще,
+    /// чем `rech`), а `bltt` становится «идее» (`butt` чаще всего вдвое).
+    pub typo_ratio: f64,
+    /// То же для кандидата той же письменности (русская и украинская раскладки). Слова этих
+    /// языков часто отличаются одной буквой («дыло» рядом с «дело» и «было», а набрано «діло»),
+    /// поэтому сосед перевешивает, только когда он чаще кандидата в тысячи раз («быол» рядом с
+    /// «было» не становится «біол»).
+    pub typo_ratio_sibling: f64,
+    /// Кандидат, которого нет в словаре (исправление по сочетаниям букв), не принимается, если
+    /// соседнее слово не реже этой частоты.
+    pub typo_ngram_min_freq: f64,
 }
 
 impl Default for Thresholds {
@@ -349,6 +448,10 @@ impl Default for Thresholds {
             context_words: 2,
             steady_min_freq: 0.0,
             twin_min_freq: 1e-6,
+            typo_min_len: 4,
+            typo_ratio: 0.01,
+            typo_ratio_sibling: 0.001,
+            typo_ngram_min_freq: 1e-6,
         }
     }
 }
@@ -476,6 +579,9 @@ pub struct Features {
     pub context_unknown: bool,
     /// Соседние слова считаются только в пределах сообщения (до Enter или Tab).
     pub context_per_message: bool,
+    /// Строка в одной опечатке от слова языка раскладки не превращается в редкое слово другой
+    /// (ADR-044).
+    pub typos: bool,
 }
 
 impl Default for Features {
@@ -486,6 +592,7 @@ impl Default for Features {
             roman: true,
             context_unknown: true,
             context_per_message: true,
+            typos: true,
         }
     }
 }
@@ -1003,6 +1110,29 @@ impl Classifier {
             .then(|| here_freq(&whole.to_lowercase()))
             .flatten();
 
+        // Строки в поле нет в словаре, но в одной опечатке от неё есть слово языка раскладки или
+        // соседнего с теми же буквами (ADR-044): частота самого частого такого слова. Считается
+        // один раз и только когда до неё дошло дело.
+        let near_cell = std::cell::OnceCell::new();
+        let near = || -> Option<f64> {
+            *near_cell.get_or_init(|| {
+                if !self.features.typos
+                    || !natural
+                    || abbreviation
+                    || whole_len < th.typo_min_len
+                    || whole_freq.is_some()
+                {
+                    return None;
+                }
+                let low = whole.to_lowercase();
+                cur_model
+                    .into_iter()
+                    .chain(twins.iter().map(|(_, m)| *m))
+                    .filter_map(|m| m.nearest(&low))
+                    .reduce(f64::max)
+            })
+        };
+
         struct Info {
             idx: usize,
             len: usize,
@@ -1161,6 +1291,7 @@ impl Classifier {
 
         // Путь 1: кандидат — слово словаря.
         let mut eligible: Vec<(&Info, f64)> = Vec::new();
+        let mut typo = false;
         for i in &infos {
             let Some(f) = i.freq else { continue };
             if i.len < 2
@@ -1228,6 +1359,16 @@ impl Classifier {
                     f >= th.gap_free_freq || i.cur_score.is_none_or(|s| i.score - s >= gap)
                 }
             };
+            // Опечатка в слове языка раскладки вероятнее, чем редкое слово другой (ADR-044).
+            let typo_ratio = if i.latin == i.cur_latin {
+                th.typo_ratio_sibling
+            } else {
+                th.typo_ratio
+            };
+            if ok && cur_freq.is_none() && near().is_some_and(|n| f < n * typo_ratio * k) {
+                typo = true;
+                continue;
+            }
             if ok {
                 eligible.push((i, f));
             }
@@ -1294,6 +1435,9 @@ impl Classifier {
             }
             return Verdict::Keep(Reason::Ambiguous);
         }
+        if typo {
+            return Verdict::Keep(Reason::LooksLikeTypo);
+        }
         if infos.iter().any(|i| i.cur_freq.is_some()) {
             return Verdict::Keep(Reason::CurrentIsWord);
         }
@@ -1318,6 +1462,11 @@ impl Classifier {
                 .any(|(l, m)| cur_known(Some(l), m, &whole_low, abbreviation).is_some())
         {
             return Verdict::Keep(Reason::CurrentIsWord);
+        }
+        // Кандидат похож на слово только по сочетаниям букв, а строка в поле в одной опечатке от
+        // настоящего слова своего языка: «пугкту» — это «пункту», а не `geurne` (ADR-044).
+        if near().is_some_and(|n| n >= th.typo_ngram_min_freq) {
+            return Verdict::Keep(Reason::LooksLikeTypo);
         }
         // Сосед той же письменности: в текущей строке есть сочетание букв, невозможное в её
         // языке («жынка», «обїект»), а у кандидата таких нет и он похож на слово (ADR-040).
@@ -1459,6 +1608,70 @@ pub(crate) mod tests {
         assert!(m.prefix_mass("стол", 0.05) >= 0.05);
         // В таблице только начала, под которыми много слов: «сто», «стол», «стол0».
         assert_eq!(m.heavy.len(), 3);
+    }
+
+    #[test]
+    fn apostrophe_t_makes_a_word_only_after_n() {
+        let rows: Vec<(String, u64)> = [("don", 50u64), ("lf", 30), ("bush", 20)]
+            .iter()
+            .map(|(w, c)| (w.to_string(), *c))
+            .collect();
+        let m = LangModel::from_counts(&rows);
+        assert!(m.lookup("don't").is_some());
+        assert!(m.lookup("bush's").is_some());
+        // «даэе» на латинских клавишах — `lf't`: после `lf` хвоста `'t` не бывает.
+        assert!(m.lookup("lf't").is_none());
+        assert!(m.lookup("bush't").is_none());
+    }
+
+    #[test]
+    fn nearest_finds_a_word_one_typo_away() {
+        let rows: Vec<(String, u64)> = [
+            ("было", 600u64),
+            ("курс", 300),
+            ("буду", 70),
+            ("мир", 20),
+            ("куст", 10),
+        ]
+        .iter()
+        .map(|(w, c)| (w.to_string(), *c))
+        .collect();
+        let m = LangModel::from_counts(&rows);
+        let f = |w: &str| m.nearest(w).map(|x| (x * 1000.0).round() as u32);
+        // Перестановка соседних букв, пропуск, лишняя буква (в середине и в конце), замена.
+        assert_eq!(f("быол"), Some(600));
+        assert_eq!(f("куср"), Some(300));
+        assert_eq!(f("крс"), Some(300));
+        assert_eq!(f("кур"), Some(300));
+        assert_eq!(f("куурс"), Some(300));
+        assert_eq!(f("курсы"), Some(300));
+        assert_eq!(f("ккурс"), Some(300));
+        assert_eq!(f("кукс"), Some(300));
+        assert_eq!(f("бууд"), Some(70));
+        // Из двух слов на расстоянии одной опечатки берётся частое: «кусс» — это «курс» и «куст».
+        assert_eq!(f("кусс"), Some(300));
+        // Само слово соседом себе не считается; две опечатки — уже не сосед.
+        assert_eq!(f("мир"), None);
+        assert_eq!(f("рукс"), None);
+        assert_eq!(f("кс"), None);
+        assert_eq!(f("привет"), None);
+        assert_eq!(f(""), None);
+    }
+
+    #[test]
+    fn nearest_works_with_latin_and_mixed_width_letters() {
+        let rows: Vec<(String, u64)> = [("hello", 50u64), ("the", 40), ("п'ять", 10)]
+            .iter()
+            .map(|(w, c)| (w.to_string(), *c))
+            .collect();
+        let m = LangModel::from_counts(&rows);
+        let f = |w: &str| m.nearest(w).map(|x| (x * 100.0).round() as u32);
+        assert_eq!(f("helo"), Some(50));
+        assert_eq!(f("hlelo"), Some(50));
+        assert_eq!(f("thе"), Some(40)); // кириллическая «е» на месте латинской: замена
+        assert_eq!(f("пять"), Some(10));
+        assert_eq!(f("п'ятть"), Some(10));
+        assert_eq!(f("world"), None);
     }
 
     #[test]

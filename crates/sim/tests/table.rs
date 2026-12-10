@@ -346,3 +346,26 @@ scenarios! {
     russian_word_on_the_comma_key_is_still_fixed: "en", [T("буду ", "ru")] => "буду ", "ru";
     russian_word_on_the_semicolon_key_is_still_fixed: "en", [T("жена ", "ru")] => "жена ", "ru";
 }
+
+// Слово с одной опечаткой, набранное в своей раскладке (ADR-044). Строки нет в словаре, но она в
+// одной опечатке от слова языка раскладки, а кандидат другой раскладки реже этого слова в сто раз
+// и больше: «куср» — это «курс», а не `rech`. Слово в чужой раскладке, у которого рядом нет
+// частого слова, и слово, которое не настолько реже соседа, исправляются как раньше.
+scenarios! {
+    typo_next_to_a_frequent_word_is_not_a_rare_foreign_word_ru: "ru", [Setup(only_en_ru), T("куср ", "ru")] => "куср ", "ru";
+    typo_with_a_letter_on_a_sign_key_is_left_alone_ru: "ru", [Setup(only_en_ru), T("тоэе ", "ru")] => "тоэе ", "ru";
+    typo_on_the_apostrophe_key_is_not_a_contraction_ru: "ru", [Setup(only_en_ru), T("даэе ", "ru")] => "даэе ", "ru";
+    short_typo_on_the_apostrophe_key_is_not_a_contraction_ru: "ru", [Setup(only_en_ru), T("уэе ", "ru")] => "уэе ", "ru";
+    typo_on_the_apostrophe_key_is_not_a_contraction_uk: "uk", [T("каєе ", "uk")] => "каєе ", "uk";
+    typo_is_not_a_rare_word_of_the_sibling_layout: "ru", [T("быол ", "ru")] => "быол ", "ru";
+    typo_next_to_a_frequent_word_is_left_alone_uk: "uk", [T("лтше ", "uk")] => "лтше ", "uk";
+    typo_on_a_neighbour_key_is_left_alone_uk: "uk", [T("ьуде ", "uk")] => "ьуде ", "uk";
+    typo_is_not_fixed_by_letter_combinations_uk: "uk", [T("пугкту ", "uk")] => "пугкту ", "uk";
+    typo_in_an_english_word_is_left_alone: "en", [T("recnt ", "en")] => "recnt ", "en";
+    swapped_letters_in_an_english_word_are_left_alone: "en", [T("usre ", "en")] => "usre ", "en";
+    word_next_to_a_word_of_similar_frequency_is_still_fixed: "en", [T("идее ", "ru")] => "идее ", "ru";
+    ukrainian_word_next_to_a_frequent_russian_one_is_still_fixed: "ru", [T("діло ", "uk")] => "діло ", "uk";
+    word_in_a_foreign_layout_far_from_any_word_is_still_fixed: "en", [T("привет ", "ru")] => "привет ", "ru";
+    frequent_word_next_to_a_rarer_one_is_still_fixed: "en", [T("игры ", "ru")] => "игры ", "ru";
+    typo_in_a_foreign_layout_is_still_fixed: "en", [T("привте ", "ru")] => "привте ", "ru";
+}
