@@ -1039,7 +1039,7 @@ impl Classifier {
             };
             let core: String = chars[from..=to].iter().collect();
             // Латинское слово не начинают с запятой или точки с запятой, а в кириллице на этих
-            // клавишах буквы «б» и «ж»: «бууд» — опечатка в «буду», а не `,eel` (ADR-042).
+            // клавишах буквы «б» и «ж»: «бууд» — опечатка в «буду», а не `,eel` (ADR-043).
             if is_latin(&core)
                 && chars.len() == cur_chars.len()
                 && (0..from).any(|i| matches!(chars[i], ',' | ';') && cur_chars[i].is_alphabetic())

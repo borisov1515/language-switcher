@@ -13,6 +13,28 @@ fn main() {
     } else {
         ls_sim::measured_classifier()
     });
+    // control_dump <язык> <файл> — то же для токенов текста (вторая часть `metrics`).
+    let a: Vec<String> = std::env::args().collect();
+    if let [_, lang, file] = a.as_slice() {
+        let text = std::fs::read_to_string(file).expect("файл с текстом");
+        for t in ls_sim::eval::tokens(&text) {
+            if !ls_sim::eval::typeable(t, lang) {
+                continue;
+            }
+            let (outcome, reason) = type_token(&c, t, lang, lang, Ctx::None);
+            if outcome != Outcome::Exact {
+                let mut s = Sim::new(c.clone(), lang);
+                s.type_as(t, lang);
+                s.type_as(" ", lang);
+                println!(
+                    "{lang} {t} -> {} [{}] {outcome:?} {reason:?}",
+                    s.doc.trim_end(),
+                    s.layout.0
+                );
+            }
+        }
+        return;
+    }
     for lang in ls_langdata::LANGS {
         let m = ls_langdata::model(lang).unwrap();
         for (w, _) in m.entries() {

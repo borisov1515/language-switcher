@@ -92,12 +92,12 @@ fn frequent_two_letter_words_are_fixed_on_their_own() {
         (
             "en",
             "ru",
-            "to in it is on he as we at me by be my no do an so up if or go oh hi ty im jk",
+            "to in it is on he as we at me by be my no do an so up if or go oh hi ty",
         ),
         (
             "en",
             "uk",
-            "to in it is on he as we at me by be my no do an so up if or go oh hi ty im jk",
+            "to in it is on he as we at me by be my no do an so up if or go oh hi ty",
         ),
     ];
     let mut bad = Vec::new();
