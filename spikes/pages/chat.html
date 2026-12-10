@@ -15,14 +15,20 @@ const T={en:['Hi! Are we still meeting tomorrow at the office?','Yes, I will bri
 ru:['Привет! Завтра встречаемся в офисе, как договаривались?','Да, я принесу документы и ноутбук, обсудим всё подробно.','Отлично, тогда увидимся около десяти.'],
 uk:['Привіт! Завтра зустрічаємося в офісі, як домовлялися?','Так, я принесу документи й ноутбук, обговоримо все докладніше.','Чудово, тоді побачимося близько десятої.']};
 // Режим стенда функции 2 (spikes/scripts/chat-vm.ps1): chat.html?stand=<метки через дефис>. Метки: 1 — только режим;
-// en|ru|uk — сразу открыть чат; pw — под полем сообщения появляется поле пароля, и фокус при открытии чата идёт в него.
+// en|ru|uk — сразу открыть чат; pw — под полем сообщения появляется поле пароля, и фокус при открытии чата идёт в него;
+// cv — сообщения рисуются на холсте и прижаты к полю ввода (как в Telegram Desktop: программа их текст не отдаёт, виден он только на экране).
 // Без параметра stand страница ведёт себя как раньше (ею пользуются опыты S4, B5, B6), заголовок тот же: LS-Spike Chat|inp=<json>.
 // В режиме стенда в заголовок добавляются: chat=<открытый чат> (стенд видит, что щелчок попал в нужную кнопку),
 // pw=<json> (значение поля пароля, тестовое) и, только после щелчка в области сообщений и до открытия чата, geo=… —
 // координаты этого щелчка и центров кнопок в единицах страницы (по двум таким щелчкам стенд пересчитывает их в точки мыши Hyper-V).
-const S=(new URLSearchParams(location.search).get('stand')||'').split('-').filter(Boolean),stand=S.length>0,pwMode=S.includes('pw');
+const S=(new URLSearchParams(location.search).get('stand')||'').split('-').filter(Boolean),stand=S.length>0,pwMode=S.includes('pw'),cvMode=S.includes('cv');
 let cur='',geo='',clicks=0,pwEl=null;
-function openChat(l){hdr.textContent={en:'Alice Johnson',ru:'Борис',uk:'Оксана'}[l];msgs.innerHTML='';for(const t of T[l]){const d=document.createElement('div');d.className='m';d.textContent=t;msgs.appendChild(d);}inp.value='';cur=l;geo='';(pwEl||inp).focus();upd();}
+function openChat(l){hdr.textContent={en:'Alice Johnson',ru:'Борис',uk:'Оксана'}[l];msgs.innerHTML='';if(cvMode)draw(T[l]);else for(const t of T[l]){const d=document.createElement('div');d.className='m';d.textContent=t;msgs.appendChild(d);}inp.value='';cur=l;geo='';(pwEl||inp).focus();upd();}
+function draw(lines){msgs.style.display='flex';msgs.style.flexDirection='column';msgs.style.justifyContent='flex-end';
+const c=document.createElement('canvas'),r=window.devicePixelRatio||1,w=Math.max(300,msgs.clientWidth-20),h=lines.length*44+10;
+c.width=Math.round(w*r);c.height=Math.round(h*r);c.style.width=w+'px';c.style.height=h+'px';c.style.flex='none';msgs.appendChild(c);
+const g=c.getContext('2d');g.scale(r,r);g.font='15px sans-serif';g.textBaseline='middle';
+lines.forEach((t,i)=>{g.fillStyle='#eef';g.fillRect(0,6+i*44,Math.min(w,g.measureText(t).width+20),32);g.fillStyle='#000';g.fillText(t,10,22+i*44);});}
 function upd(){let t='LS-Spike Chat|inp='+JSON.stringify(inp.value);if(stand){t+='|chat='+cur;if(pwEl)t+='|pw='+JSON.stringify(pwEl.value);if(geo)t+='|geo='+geo;}document.title=t;} inp.addEventListener('input',upd);
 if(stand){
 if(pwMode){pwEl=document.createElement('input');pwEl.type='password';pwEl.id='pw';pwEl.placeholder='Passcode';pwEl.style.cssText='margin:0 10px 10px;font:16px sans-serif;padding:8px';inp.parentNode.appendChild(pwEl);pwEl.addEventListener('input',upd);}

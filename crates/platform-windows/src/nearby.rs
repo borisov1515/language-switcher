@@ -310,6 +310,12 @@ pub struct Seen {
     pub window_texts: Option<u32>,
     /// Панель, в которой лежит поле без собственного прямоугольника (`holder`).
     pub holder: Option<Rect>,
+    /// Над полем программа дала меньше букв, чем нужно, чтобы назвать язык: поиск ничего не
+    /// нашёл (или нашёл одно имя собеседника), не удался или не успел начаться.
+    pub few_above: bool,
+    /// Страница, в которой лежит поле: самый дальний предок с типом «документ». У браузера
+    /// это область сайта без вкладок и адресной строки.
+    pub page: Option<Rect>,
 }
 
 /// Область экрана для распознавания.
@@ -331,6 +337,11 @@ const SHOT_HEIGHT: i32 = 400;
 const NARROW_INPUT: i32 = 240;
 /// Ширина области над узким полем при масштабе 100 %.
 const SHOT_WIDTH: i32 = 640;
+
+/// Ниже этого (при масштабе 100 %) область над полем не распознаётся, если окно текст
+/// отдаёт: над адресной строкой и над полем поиска вверху окна лежат только вкладки и
+/// заголовок, а они язык не определяют.
+const MIN_ABOVE: i32 = 160;
 
 /// Панель меньше этой доли окна (в процентах площади) документом не считается.
 const HOLDER_MIN_PCT: i64 = 15;
@@ -396,9 +407,15 @@ pub fn holder(ancestors: impl IntoIterator<Item = Rect>, window: &Rect) -> Optio
 ///   (программа с собственной отрисовкой): распознаётся область над полем, а если у поля нет
 ///   пригодного прямоугольника — область окна.
 ///
-/// Если окно текст отдаёт, но над полем его нет (адресная строка под вкладками, поле поиска
-/// вверху страницы, одинокое поле в диалоге), распознавания нет: заголовки вкладок и окна
-/// язык не определяют.
+/// * окно текст отдаёт (или его не успели просмотреть), но над текстовым полем букв от
+///   программы слишком мало для языка (Telegram Desktop 10 декабря: тысячи элементов,
+///   переписки среди них нет): распознаётся область над полем в пределах страницы
+///   (`Seen::page`), если она не ниже `MIN_ABOVE`.
+///
+/// Над адресной строкой под вкладками и над полем поиска у верхнего края окна области такой
+/// высоты нет, и распознавания там нет: заголовки вкладок и окна язык не определяют. Нет его
+/// и тогда, когда программа дала над полем достаточно букв: ей видно лучше, даже если язык
+/// по ним не назван (смесь языков).
 pub fn screen_shot(seen: &Seen, scale_pct: u32) -> Option<Shot> {
     let window = seen.window.filter(|w| !w.is_empty())?;
     let input = seen.input.and_then(|r| r.intersect(&window));
@@ -422,7 +439,23 @@ pub fn screen_shot(seen: &Seen, scale_pct: u32) -> Option<Shot> {
     }
     let blind = seen.window_texts == Some(0) || seen.place == Place::Generic;
     if !blind {
-        return None;
+        // Окно текст отдаёт, но над полем его нет.
+        if !(text && seen.few_above) || tall {
+            return None;
+        }
+        let bounds = seen
+            .page
+            .and_then(|page| page.intersect(&window))
+            .unwrap_or(window);
+        let full = seen.input?;
+        input?;
+        return region_above(&full, &bounds, scale_pct)
+            .filter(|rect| rect.height() >= scaled(MIN_ABOVE, scale_pct))
+            .map(|rect| Shot {
+                rect,
+                bottom_first: true,
+                document: false,
+            });
     }
     match (seen.input, input) {
         (Some(full), Some(_)) if !tall => {
@@ -689,25 +722,82 @@ mod tests {
             field_has_text: has_text,
             window_texts: texts,
             holder: None,
+            few_above: false,
+            page: None,
+        }
+    }
+
+    /// То же, но над полем программа дала слишком мало букв или ничего.
+    fn silent(place: Place, input: Option<Rect>, has_text: bool, texts: Option<u32>) -> Seen {
+        Seen {
+            few_above: true,
+            ..seen(place, input, has_text, texts)
         }
     }
 
     #[test]
-    fn window_that_gives_text_is_never_recognized_from_screen() {
-        // Адресная строка, поле поиска, одинокое поле в диалоге: текст в окне есть, над полем
-        // его нет.
-        let address_bar = Rect::new(200, 50, 800, 80);
-        assert_eq!(
-            screen_shot(&seen(Place::Text, Some(address_bar), true, Some(40)), 100),
-            None
-        );
+    fn window_that_gives_enough_text_above_the_input_is_never_recognized_from_screen() {
+        // Программа дала над полем достаточно букв (пусть язык по ним и не назван): ей видно
+        // лучше.
         assert_eq!(
             screen_shot(&seen(Place::Text, Some(INPUT), false, Some(3)), 100),
             None
         );
-        // Окно не просматривалось (не хватило времени): слепым оно не считается.
         assert_eq!(
             screen_shot(&seen(Place::Text, Some(INPUT), false, None), 100),
+            None
+        );
+    }
+
+    #[test]
+    fn tabs_and_title_above_a_field_at_the_top_are_not_recognized() {
+        // Адресная строка под вкладками: текст в окне есть, над полем только вкладки.
+        let address_bar = Rect::new(200, 50, 800, 80);
+        assert_eq!(
+            screen_shot(&silent(Place::Text, Some(address_bar), true, Some(40)), 100),
+            None
+        );
+        // Поле поиска вверху страницы: от верха страницы до поля меньше 160 точек.
+        let search = Rect::new(300, 200, 800, 240);
+        let page = Seen {
+            page: Some(Rect::new(0, 90, 1000, 700)),
+            ..silent(Place::Text, Some(search), false, Some(40))
+        };
+        assert_eq!(screen_shot(&page, 100), None);
+        // При масштабе 150 % мерка больше: 240 точек.
+        let lower = Rect::new(300, 220, 800, 260);
+        assert!(screen_shot(&silent(Place::Text, Some(lower), false, Some(40)), 100).is_some());
+        assert_eq!(
+            screen_shot(&silent(Place::Text, Some(lower), false, Some(40)), 150),
+            None
+        );
+    }
+
+    #[test]
+    fn window_that_gives_text_but_none_above_the_input_is_recognized_above_it() {
+        // Telegram Desktop у владельца 10 декабря: окно отдало тысячи элементов, над полем
+        // сообщения среди них нет ни буквы. Раньше на этом чтение кончалось.
+        let shot = screen_shot(&silent(Place::Text, Some(INPUT), false, Some(3)), 100).unwrap();
+        assert_eq!(shot.rect, Rect::new(320, 240, 900, 640));
+        assert!(shot.bottom_first && !shot.document);
+        // Окно не успели просмотреть: то же.
+        let shot = screen_shot(&silent(Place::Text, Some(INPUT), false, None), 100).unwrap();
+        assert_eq!(shot.rect, Rect::new(320, 240, 900, 640));
+        // Поле на странице браузера: область не выходит за страницу.
+        let page = Seen {
+            page: Some(Rect::new(0, 300, 1000, 700)),
+            ..silent(Place::Text, Some(INPUT), false, Some(3))
+        };
+        assert_eq!(
+            screen_shot(&page, 100).unwrap().rect,
+            Rect::new(320, 300, 900, 640)
+        );
+        // В черновике уже есть текст: это не мешает.
+        assert!(screen_shot(&silent(Place::Text, Some(INPUT), true, Some(3)), 100).is_some());
+        // Высокое поле с текстом (документ): над ним переписки нет.
+        let editor = Rect::new(300, 40, 1000, 660);
+        assert_eq!(
+            screen_shot(&silent(Place::Text, Some(editor), true, Some(3)), 100),
             None
         );
     }

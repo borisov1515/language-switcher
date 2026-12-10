@@ -39,8 +39,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetForegroundWindow, GetGUIThreadInfo,
     GetMessageW, GetWindowRect, GetWindowThreadProcessId, RegisterClassExW, SetCursorPos,
-    SetWindowTextW, TranslateMessage, GUITHREADINFO, MSG, WINDOW_EX_STYLE, WINDOW_STYLE, WM_PAINT,
-    WNDCLASSEXW, WS_BORDER, WS_CHILD, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    SetWindowTextW, ShowWindow, TranslateMessage, GUITHREADINFO, MSG, SW_SHOWNA, WINDOW_EX_STYLE,
+    WINDOW_STYLE, WM_PAINT, WNDCLASSEXW, WS_BORDER, WS_CHILD, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 
 const ES_PASSWORD: u32 = 0x20;
@@ -121,6 +121,8 @@ struct Windows {
     few: Chat,
     secret: Chat,
     painted: Chat,
+    /// Подпись под полем окна с нарисованным текстом; сначала скрыта.
+    painted_label: isize,
 }
 
 type WindowProc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
@@ -286,7 +288,7 @@ fn spawn_windows() -> Windows {
             20,
             400,
             620,
-            190,
+            300,
             None,
             None,
             None,
@@ -298,8 +300,24 @@ fn spawn_windows() -> Windows {
             w!("EDIT"),
             "",
             WS_BORDER.0 | ES_AUTOHSCROLL,
-            [10, 146, 596, 30],
+            [10, 226, 596, 30],
         );
+        // Скрытая подпись под полем: пока она скрыта, окно не отдаёт ни одного текста.
+        let painted_label = CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("STATIC"),
+            w!("Chats and folders"),
+            WS_CHILD,
+            10,
+            264,
+            596,
+            22,
+            Some(painted_top),
+            None,
+            None,
+            None,
+        )
+        .expect("подпись");
         let _ = UpdateWindow(painted_top);
         let painted = Chat {
             top: painted_top.0 as isize,
@@ -312,6 +330,7 @@ fn spawn_windows() -> Windows {
             few,
             secret,
             painted,
+            painted_label: painted_label.0 as isize,
         })
         .unwrap();
         let mut msg = MSG::default();
@@ -609,5 +628,45 @@ fn context_is_read_from_real_windows() {
         assert_ne!(shot.reading.source, Some(Source::Screen));
         assert_eq!(shot.screen_ms, 0);
     }
+
+    // Окно текст отдаёт (подпись под полем), но над полем программа не даёт ни строки: так
+    // выглядит Telegram Desktop. Область над полем распознаётся с экрана.
+    unsafe {
+        let _ = ShowWindow(hwnd(windows.painted_label), SW_SHOWNA);
+    }
+    click(windows.painted.top, windows.painted.edit);
+    let silent = asker.ask(
+        "painted_with_label_screen",
+        &painted_focus,
+        &["en"],
+        true,
+        LIMIT,
+    );
+    assert_eq!(silent.status, ContextStatus::Read);
+    assert!(silent.nodes >= 2, "элементов: {}", silent.nodes);
+    if latin.is_some() {
+        assert_eq!(silent.reading.source, Some(Source::Screen));
+        assert!(silent.screen_ms > 0);
+        assert_eq!(silent.reading.lang.as_deref(), Some("en"));
+        assert_ne!(
+            silent.trace & context_trace::ABOVE_SILENT,
+            0,
+            "ход чтения: {:#x}",
+            silent.trace
+        );
+    } else {
+        assert_eq!(silent.reading.lang, None);
+        assert_eq!(silent.screen_ms, 0);
+    }
+    // Без разрешения на распознавание то же окно языка не даёт.
+    let quiet = asker.ask(
+        "painted_with_label_no_screen",
+        &painted_focus,
+        &["en"],
+        false,
+        LIMIT,
+    );
+    assert_eq!(quiet.reading.lang, None);
+    assert_eq!(quiet.screen_ms, 0);
     assert_eq!(asker.reader.respawns, 0);
 }

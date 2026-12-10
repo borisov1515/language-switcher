@@ -409,12 +409,14 @@ function Chat-Trial([string]$br, [string]$to, [int]$pause, [string]$id, [bool]$c
   $now = Title-Chat $r.fg.title; $script:CurChat = $now
   $bad = if ($now -ne $to) { 'щелчок не открыл нужный чат' } elseif ($f0.layout -eq $Klid[$to]) { 'начальная раскладка совпала с ожидаемой' } else { '' }
   $ok = (-not $bad) -and ($r.fg.layout -eq $Klid[$to]) -and ($r.text -ceq $Probe[$to])
-  Rec 'chats' ([ordered]@{ part='chats'; id=$id; app=$AppName[$br]; exe=$r.fg.exe; version=$AppVer[$br]; field='textarea #inp (chat.html, режим стенда, интерфейс английский)'
+  $cp = if ($script:ChatPart) { $script:ChatPart } else { 'chats' }
+  $fieldNote = if ($cp -eq 'canvas') { 'textarea #inp (chat.html?stand=1-cv: сообщения нарисованы на холсте, интерфейс английский)' } else { 'textarea #inp (chat.html, режим стенда, интерфейс английский)' }
+  Rec $cp ([ordered]@{ part=$cp; id=$id; app=$AppName[$br]; exe=$r.fg.exe; version=$AppVer[$br]; field=$fieldNote
     action='щелчок мышью по кнопке чата, пауза, клавиша 0x1F'; from_chat=$prev; to_chat=$to; cold=$cold; pause_ms=$pause; pause_real_ms=$real; idle_ms=$idle
     start_layout=$f0.layout; start_fixed=$st.fixed; expected_lang=$to; expected_layout=$Klid[$to]; observed_layout=$r.fg.layout; expected_char=$Probe[$to]; observed_char=$r.text
     chat_after=$now; valid=(-not $bad); invalid_why=$bad; ok=$ok; context=@($dg.ctx); diag=@($dg.other)
     verified_by='раскладка — ls-spike fg; знак и открытый чат — заголовок окна страницы (inp=…, chat=…)' })
-  "{0} chats {1}: ok={2}{3} {4}->{5} пауза {6} начало {7} стало {8} знак [{9}] | {10}" -f $br, $id, $ok, $(if ($bad) { " НЕДЕЙСТВИТЕЛЬНА ($bad)" } else { '' }), $prev, $to, $real, $LangOf[[string]$f0.layout], $LangOf[[string]$r.fg.layout], $r.text, (Ctx-Sum $dg.ctx)
+  "{0} $cp {1}: ok={2}{3} {4}->{5} пауза {6} начало {7} стало {8} знак [{9}] | {10}" -f $br, $id, $ok, $(if ($bad) { " НЕДЕЙСТВИТЕЛЬНА ($bad)" } else { '' }), $prev, $to, $real, $LangOf[[string]$f0.layout], $LangOf[[string]$r.fg.layout], $r.text, (Ctx-Sum $dg.ctx)
   if ($now -ne $to) { $null = Calibrate-Geo; $null = Open-Chat $to }
 }
 # Разбор слова части immediate: single — всё слово в одной раскладке; mixed — знаки из разных; damaged — потеря или лишнее
@@ -587,14 +589,17 @@ function Cpu-Of([string[]]$names) {
 function Browser-Proc([string]$br) { if ($br -eq 'edge') { 'msedge' } else { 'chrome' } }
 
 # --- части
-function Run-Chats([string]$br) {
+# Часть canvas — та же, но страница открыта с ?stand=1-cv: сообщения нарисованы на холсте, программа их текст не отдаёт
+# (как Telegram Desktop у владельца 10 декабря), и язык виден только на экране. Записи идут с part=canvas.
+function Run-Chats([string]$br, [string]$part = 'chats', [string]$mode = '1') {
+  $script:ChatPart = $part
   $rnd = New-Object Random ($Seed + 1000 * ([array]::IndexOf(@('edge','chrome'), $br) + 1))
-  Setup-Browser $br '1' "chats-$br"
+  Setup-Browser $br $mode "$part-$br"
   # Холодные запуски: браузер запускается заново при работающем агенте; первая же попытка — щелчок по чату.
   # Координаты кнопок — из калибровки первого запуска (окно развёрнуто, страница та же); промах виден по chat=.
   for ($c = 0; $c -lt $ColdStarts; $c++) {
     $to = $Cycle[$c % $Cycle.Count]; $w = @('en','ru','uk' | ? { $_ -ne $to })[$c % 2]
-    Start-Browser $br ($BrowserArgs + @($ChatUrl + '?stand=1'))
+    Start-Browser $br ($BrowserArgs + @($ChatUrl + '?stand=' + $mode))
     $null = Set-OutsideLayout $Klid[$w]
     $f = Activate $BrowserWin 1500
     if ($f.title -notlike '*LS-Spike Chat*') { throw "стенд: после перезапуска страница чата не на переднем плане ($($f.exe) [$($f.title)])" }
@@ -879,6 +884,7 @@ foreach ($part in $Parts) {
   $tp = Get-Date
   switch ($part) {
     'chats'     { foreach ($b in $Browsers) { Run-Chats $b } }
+    'canvas'    { foreach ($b in $Browsers) { Run-Chats $b 'canvas' '1-cv' } }
     'immediate' { foreach ($b in $Browsers) { Run-Immediate $b } }
     'windows'   { Run-Windows }
     'manual'    { foreach ($b in $Browsers) { Run-Manual $b } }
@@ -886,7 +892,7 @@ foreach ($part in $Parts) {
     'editor'    { Run-Editor }
     'load'      { foreach ($b in $Browsers) { Run-Load $b } }
     'word'      { Run-Word }
-    default     { throw "стенд: неизвестная часть '$part' (есть: chats, immediate, windows, manual, password, editor, load, word)" }
+    default     { throw "стенд: неизвестная часть '$part' (есть: chats, canvas, immediate, windows, manual, password, editor, load, word)" }
   }
   "часть {0}: готово за {1:n1} мин" -f $part, ((Get-Date) - $tp).TotalMinutes
 }
