@@ -18,7 +18,7 @@ Typoglot is built to stay out of the way and out of your business:
 
 - **No AI models, no cloud.** Words are checked on your computer, not on a server. What you type is never sent anywhere.
 - **Stores nothing.** What you type and what's on your screen are never written to disk or logged.
-- **You're in charge.** Backspace right after a fix undoes it. A layout picked by hand always wins.
+- **You're in charge.** One key right after a fix undoes it. A layout picked by hand always wins.
 - **Explains itself.** The Why panel shows the reason for every fix and every skip.
 
 Typoglot 1.0 supports English, Russian and Ukrainian, with more languages on the way. It runs on Windows 10 (22H2) and Windows 11, and needs no administrator rights. A macOS version is next.

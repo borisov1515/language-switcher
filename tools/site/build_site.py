@@ -379,7 +379,7 @@ class Page:
     <div>
       <h2 class="h2">{t('undo_h')}</h2>
       <div class="demo undo" role="img" aria-label="{html.escape(t('undo_aria'), quote=True)}">
-        <span>привет</span><span class="key key--wide">{icon('delete')}Backspace</span><span class="nowrap"><span class="arrow">→</span><span>ghbdtn</span></span>
+        <span>привет</span><span class="key key--wide">{icon('pause')}Pause</span><span class="nowrap"><span class="arrow">→</span><span>ghbdtn</span></span>
       </div>
       <ul class="list">
         <li>{t('undo_l1')}</li>

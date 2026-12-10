@@ -26,7 +26,7 @@ Words are checked on your computer, not on a server. Nothing you type is saved, 
 
 **5. You're in charge** · picture `post-undo`
 Meant to type ghbdtn? Fair enough.
-Press Backspace right after a fix and the word comes back exactly as you typed it. Typoglot leaves it alone after that.
+Press the Pause key right after a fix and the word comes back exactly as you typed it. Typoglot leaves it alone after that.
 
 **6. Developers** · picture `post-fix` (or a new one with `ыуддусе → select`)
 Code in English, chat in Ukrainian. No Alt+Shift in between.
