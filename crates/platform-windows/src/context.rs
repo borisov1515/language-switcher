@@ -61,6 +61,11 @@ const WARMUP_LIMIT: Duration = Duration::from_secs(20);
 const UIA_BUDGET: Duration = Duration::from_millis(400);
 /// Просмотр всего окна после просмотра ближайшего предка начинается, только если прошло меньше.
 const WINDOW_SEARCH_BEFORE: Duration = Duration::from_millis(200);
+/// Просмотр всего окна, занявший столько и больше, в этом окне больше не повторяется: один
+/// запрос прервать нельзя (Telegram Desktop 10 декабря: 7 тысяч элементов, больше секунды).
+const SLOW_WINDOW: Duration = Duration::from_millis(300);
+/// Сколько окон с долгим просмотром помнится.
+const SLOW_WINDOWS: usize = 32;
 /// Подъём по предкам поля прекращается, если занял больше.
 const WALK_BUDGET: Duration = Duration::from_millis(150);
 /// Сколько предков поля просматривается самое большее.
@@ -273,6 +278,8 @@ struct Uia {
     /// Условие поиска: элемент виден на экране.
     visible: Option<IUIAutomationCondition>,
     /// Как идёт текущее чтение: биты `trace`, тип элемента с фокусом и код последней ошибки.
+    /// Окна, просмотр которых целиком оказался долгим (`SLOW_WINDOW`).
+    slow: Vec<isize>,
     /// Только числа, для журнала диагностики.
     trace: Cell<u32>,
     kind: Cell<u32>,
@@ -289,6 +296,7 @@ impl Uia {
             up: None,
             find: None,
             visible: None,
+            slow: Vec::new(),
             trace: Cell::new(0),
             kind: Cell::new(0),
             err: Cell::new(0),
@@ -312,6 +320,9 @@ impl Uia {
                         .is_some()
                         && self
                             .keep(cache.AddProperty(UIA_NativeWindowHandlePropertyId))
+                            .is_some()
+                        && self
+                            .keep(cache.AddProperty(UIA_ControlTypePropertyId))
                             .is_some()
                 });
             }
@@ -360,7 +371,8 @@ impl Uia {
     }
 
     /// Где искать текст над полем: ближайший предок поля, который заметно выше него, и всё
-    /// окно. Поиск в предке дешевле: дерево большой страницы целиком не обходится.
+    /// окно. Поиск в предке дешевле: дерево большой страницы целиком не обходится. Заодно
+    /// находится страница, в которой лежит поле (`Seen::page`).
     fn scopes(
         &self,
         el: &IUIAutomationElement,
@@ -368,11 +380,12 @@ impl Uia {
         top: HWND,
         nodes: &mut u32,
         clock: Instant,
-    ) -> Vec<Scope> {
+    ) -> (Vec<Scope>, Option<Rect>) {
         let mut out = Vec::new();
+        let mut page: Option<Rect> = None;
         if top.0.is_null() {
             self.mark(trace::NO_TOP);
-            return out;
+            return (out, page);
         }
         let mut first: Option<IUIAutomationElement> = None;
         let mut root: Option<IUIAutomationElement> = None;
@@ -397,9 +410,15 @@ impl Uia {
                         break;
                     };
                     *nodes += 1;
-                    let above = rect_of(parent.CachedBoundingRectangle())
-                        .is_some_and(|r| nearby::reaches_above(&r, input));
+                    let rect = rect_of(parent.CachedBoundingRectangle());
+                    let above = rect.is_some_and(|r| nearby::reaches_above(&r, input));
                     let is_top = parent.CachedNativeWindowHandle().is_ok_and(|h| h == top);
+                    if parent
+                        .CachedControlType()
+                        .is_ok_and(|t| t.0 as u32 == nearby::kind::DOCUMENT)
+                    {
+                        page = rect.or(page);
+                    }
                     if first.is_none() && above {
                         first = Some(parent.clone());
                         first_is_root = is_top;
@@ -428,7 +447,7 @@ impl Uia {
         if let Some(el) = root {
             out.push(Scope { el, window: true });
         }
-        out
+        (out, page)
     }
 
     /// Панель, в которой лежит поле без собственного прямоугольника (`nearby::holder`).
@@ -595,10 +614,19 @@ impl Uia {
         // Видимый текст над полем.
         let mut near: Vec<String> = Vec::new();
         let mut window_texts: Option<u32> = None;
+        // Сколько букв программа дала над полем самое большее.
+        let mut above_letters = 0u32;
+        let mut page: Option<Rect> = None;
         if let Some(input) = input.filter(|_| !tall) {
             let mut texts = 0u32;
-            let scopes = self.scopes(&el, &input, top, nodes, clock);
+            let (scopes, found_page) = self.scopes(&el, &input, top, nodes, clock);
+            page = found_page;
+            let top_id = top.0 as isize;
             for (i, scope) in scopes.iter().enumerate() {
+                if scope.window && self.slow.contains(&top_id) {
+                    self.mark(trace::SLOW_WINDOW);
+                    continue;
+                }
                 let limit = if i == 0 {
                     UIA_BUDGET
                 } else {
@@ -608,7 +636,15 @@ impl Uia {
                     self.mark(trace::OUT_OF_TIME);
                     break;
                 }
-                let Some(seen) = self.visible_nodes(&scope.el, nodes) else {
+                let began = Instant::now();
+                let seen = self.visible_nodes(&scope.el, nodes);
+                if scope.window && began.elapsed() >= SLOW_WINDOW {
+                    if self.slow.len() >= SLOW_WINDOWS {
+                        self.slow.clear();
+                    }
+                    self.slow.push(top_id);
+                }
+                let Some(seen) = seen else {
                     self.mark(if scope.window {
                         trace::FIND_WINDOW_FAILED
                     } else {
@@ -616,7 +652,7 @@ impl Uia {
                     });
                     continue;
                 };
-                let got = nearby::conversation(&seen, &input);
+                let got = nearby::conversation(&seen, &input, page.as_ref());
                 drop(seen);
                 texts = texts.max(got.texts);
                 if scope.window || texts > 0 {
@@ -628,6 +664,7 @@ impl Uia {
                     classifier,
                     NEAR_LETTERS,
                 );
+                above_letters = above_letters.max(here.letters);
                 if source == Source::Field || here.lang.is_some() || here.letters >= found.letters {
                     found = here;
                     near = got.lines;
@@ -651,13 +688,19 @@ impl Uia {
             };
             let seen = Seen {
                 place,
+                kind: self.kind.get(),
                 input,
                 window,
                 field_has_text: !field.trim().is_empty(),
                 window_texts,
                 holder,
+                few_above: above_letters < NEAR_LETTERS,
+                page,
             };
             if let Some(shot) = nearby::screen_shot(&seen, scale_of(top)) {
+                if place == Place::Text && window_texts != Some(0) && !shot.document {
+                    self.mark(trace::ABOVE_SILENT);
+                }
                 // Без подходящего распознавателя шаг пропускается (`nearby::pick_recognizer`).
                 // Во время входит и первое создание распознавателя.
                 let started = Instant::now();
