@@ -7,6 +7,7 @@
 pub mod eval;
 pub mod langeval;
 pub mod stream;
+pub mod typos;
 
 pub use ls_core;
 use ls_core::classifier::Classifier;

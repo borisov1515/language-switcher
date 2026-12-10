@@ -127,6 +127,9 @@ pub struct Report {
     pub early_bad: BTreeMap<(String, String), u32>,
     /// (задумано, получено, причина) → сколько раз.
     pub misses: BTreeMap<(String, String, String), u32>,
+    /// Из них испорченное: в поле не то, что задумано, и не то, что дали бы клавиши без
+    /// программы. (задумано, получено, причина) → сколько раз.
+    pub spoiled: BTreeMap<(String, String, String), u32>,
     /// Сообщения с ошибками: задумано и что оказалось в поле (не больше `BAD_MAX`).
     pub bad: Vec<(String, String)>,
 }
@@ -161,6 +164,9 @@ impl Report {
         }
         for (k, v) in &o.misses {
             *self.misses.entry(k.clone()).or_insert(0) += v;
+        }
+        for (k, v) in &o.spoiled {
+            *self.spoiled.entry(k.clone()).or_insert(0) += v;
         }
         self.bad.extend(
             o.bad
@@ -307,6 +313,9 @@ pub fn run_in(
                     cell.missed = 1;
                 } else {
                     cell.spoiled = 1;
+                    *rep.spoiled
+                        .entry((tok.to_string(), g.to_string(), why[i].clone()))
+                        .or_insert(0) += 1;
                 }
                 *rep.misses
                     .entry((tok.to_string(), g.to_string(), why[i].clone()))
