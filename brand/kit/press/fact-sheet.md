@@ -21,7 +21,7 @@
 - **Fix as you type.** Press space after a word typed in the wrong layout and Typoglot retypes it in the right one, then switches the layout. `ghbdtn → привет`, `руддщ → hello`, `lzre. → дякую`.
 - **Match the chat.** Open a chat in another language and the keyboard is already in that language, before the first letter.
 - **Leaves what you meant.** Links, emails, code and names stay as they are. When unsure, it does nothing.
-- **You're in charge.** Backspace right after a fix undoes it. A layout picked by hand wins. Pause for an hour or for one app.
+- **You're in charge.** One key right after a fix undoes it (the Pause key by default). A layout picked by hand wins. Pause for an hour or for one app.
 - **Explains itself.** The Why panel shows every fix and every skip with its reason.
 
 ## Assets

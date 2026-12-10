@@ -10,7 +10,7 @@ English is the master text. Status: pre-release, so every text below says "comin
 
 **50 words.** Typoglot is a Windows app for people who type in two or more alphabets. It fixes words typed in the wrong layout the moment you press space, and switches to the right language before you start typing by reading the conversation on screen. Nothing you type is stored or sent anywhere.
 
-**100 words.** Anyone who writes in two alphabets knows the routine: type a sentence, notice it came out as gibberish, delete, press Alt+Shift, type it again. Typoglot ends it. The app fixes words typed in the wrong layout as soon as you press space, keeping your punctuation and capitals where they belong. Open a chat in another language, and Typoglot switches the layout before your first letter. It works in any app, with no plug-ins, and nothing you type is ever written to disk or sent anywhere. Backspace undoes any fix. Typoglot is coming to Windows first, with macOS to follow.
+**100 words.** Anyone who writes in two alphabets knows the routine: type a sentence, notice it came out as gibberish, delete, press Alt+Shift, type it again. Typoglot ends it. The app fixes words typed in the wrong layout as soon as you press space, keeping your punctuation and capitals where they belong. Open a chat in another language, and Typoglot switches the layout before your first letter. It works in any app, with no plug-ins, and nothing you type is ever written to disk or sent anywhere. One key undoes any fix. Typoglot is coming to Windows first, with macOS to follow.
 
 ## Meta / search snippet (≤ 160 characters)
 
@@ -32,7 +32,7 @@ Match the chat. Your family chat, your work chat: Typoglot knows which is which.
 
 Leaves what you meant. Links, emails, code and names stay as they are. When Typoglot isn't sure, it does nothing.
 
-You're in charge. Press Backspace right after a fix to get your word back. Pick a layout by hand and Typoglot respects it. Pause for an hour, or for one app, from the tray.
+You're in charge. Press the Pause key right after a fix to get your word back. Pick a layout by hand and Typoglot respects it. Pause for an hour, or for one app, from the tray.
 
 Private by design. Words are checked on your computer, not on a server. What you type and what's on your screen are never saved, logged or sent. In password fields it does nothing at all.
 
@@ -42,7 +42,7 @@ Languages at launch: English, Russian and Ukrainian, using the keyboard layouts 
 - Fixes words typed in the wrong keyboard layout when you press space
 - Switches to the chat's language before you type the first letter
 - Leaves links, emails, code and names alone
-- Backspace right after a fix undoes it
+- One key right after a fix undoes it
 - Pause for an hour or for one app
 - Why panel explains every fix and every skip
 - No AI models, no cloud: nothing you type is stored or sent

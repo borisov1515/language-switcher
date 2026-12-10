@@ -118,8 +118,8 @@ POSTS = {
                   chips=[('UA', 0), ('EN', 1), ('RU', 1)]),
     'private': dict(bg='paper', ov='Private by design', h='Nothing you type leaves your computer. Not even to us.',
                     t='Words are checked on your PC. What you type is never saved, logged or sent.'),
-    'undo': dict(bg='ink', ov="You're in charge", h='Backspace undoes it.<br>Your choice always wins.',
-                 t='Press Backspace right after a fix to get your word back exactly as you typed it.', demo=[('привет', 'ghbdtn')]),
+    'undo': dict(bg='ink', ov="You're in charge", h='One key undoes it.<br>Your choice always wins.',
+                 t='Press the Pause key right after a fix to get your word back exactly as you typed it.', demo=[('привет', 'ghbdtn')]),
 }
 
 

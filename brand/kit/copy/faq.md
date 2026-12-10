@@ -18,7 +18,7 @@ When you open a chat, Typoglot reads the messages visible in that window, right 
 Nothing. Typoglot doesn't fix or remember anything typed into a password field.
 
 **What if it fixes a word I typed on purpose?**
-Press Backspace right after the fix and the word comes back exactly as you typed it. Typoglot leaves that word alone for the rest of the session.
+Press the Pause key right after the fix and the word comes back exactly as you typed it. Typoglot leaves that word alone for the rest of the session. You can choose another key in settings.
 
 **How much does it cost?**
 19.99 once, or 4.99 a month (USD or EUR, depending on your country). Both give you the whole program. You can buy it when it comes out.

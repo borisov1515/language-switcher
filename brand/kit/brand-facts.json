@@ -1,6 +1,6 @@
 {
   "schema": "typoglot-brand-facts/1",
-  "updated": "2026-12-06",
+  "updated": "2026-12-10",
   "how_to_use": "Single source of facts for people and AI agents writing about Typoglot. If something is not here or in AI_BRIEF.md, do not invent it: ask the owner. Values marked status=planned or verified=false must not be presented as done.",
   "product": {
     "name": "Typoglot",
@@ -54,7 +54,7 @@
       },
       {
         "name": "Undo fix",
-        "what": "Backspace right after a fix restores the word exactly as typed; that word is left alone for the rest of the session."
+        "what": "The undo key right after a fix restores the word exactly as typed; that word is left alone for the rest of the session. The undo key is Pause by default and can be changed in settings. Backspace is an ordinary key: it never undoes a fix unless the user turns that on in settings."
       },
       {
         "name": "Pause",
@@ -219,7 +219,7 @@
       },
       {
         "name": "You're in charge",
-        "line": "Backspace undoes it. Your choice always wins."
+        "line": "One key undoes it. Your choice always wins."
       },
       {
         "name": "Explains itself",
@@ -355,7 +355,7 @@
       "Words are checked on your computer",
       "Nothing you type is stored or sent",
       "Works in any app",
-      "Backspace undoes any fix",
+      "One key undoes any fix",
       "For Windows 10 and 11",
       "English, Russian and Ukrainian at launch",
       "macOS is next"
