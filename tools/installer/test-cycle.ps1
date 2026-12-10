@@ -76,8 +76,9 @@ function LinkTarget([string]$link) {
     (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
 }
 function AutostartOf([string]$exe) { '"{0}" --background' -f $exe }
+# Сколько копий программы из этой папки работает.
 function Running([string]$exe) {
-    @(Get-Process -Name typoglot -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })
+    @(Get-Process -Name typoglot -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }).Count
 }
 function SavedAutostart([string]$file) {
     if (-not (Test-Path -LiteralPath $file)) { return $null }
@@ -115,11 +116,11 @@ Check 'программа отвечает установщику «выключ
 
 Stage "обновление до $UpgradeVersion поверх работающей программы"
 Start-Process -FilePath $exe -ArgumentList '--background'
-Check 'программа запущена' (WaitUntil { (Running $exe).Count -gt 0 } 20)
+Check 'программа запущена' (WaitUntil { (Running $exe) -gt 0 } 20)
 Start-Sleep -Seconds 3
 $code = Run $upgrade.FullName @('/S')
 Check 'установщик завершился без ошибки' ($code -eq 0) "код $code"
-Check 'работавшая программа закрыта' ((Running $exe).Count -eq 0)
+Check 'работавшая программа закрыта' ((Running $exe) -eq 0)
 Check 'версия обновилась' ((RegValue $uninstKey 'DisplayVersion') -eq $UpgradeVersion) (RegValue $uninstKey 'DisplayVersion')
 Check 'выключенный автозапуск остался выключенным' ($null -eq (RegValue $runKey $product) -and (SavedAutostart $settings) -eq $false)
 Check 'ярлык в меню «Пуск» на месте' ((Test-Path -LiteralPath $startLink) -and (LinkTarget $startLink) -eq $exe)
@@ -172,9 +173,9 @@ Check 'программа установлена в выбранную папк�
 Check 'ярлык в меню «Пуск» ведёт на программу' ((Test-Path -LiteralPath $startLink) -and (LinkTarget $startLink) -eq $cyrExe)
 Check 'автозапуск записан с этим путём' ((RegValue $runKey $product) -eq (AutostartOf $cyrExe)) (RegValue $runKey $product)
 Start-Process -FilePath $cyrExe -ArgumentList '--background'
-Check 'программа запускается из этой папки' (WaitUntil { (Running $cyrExe).Count -gt 0 } 20)
+Check 'программа запускается из этой папки' (WaitUntil { (Running $cyrExe) -gt 0 } 20)
 Start-Sleep -Seconds 3
-Check 'и продолжает работать' ((Running $cyrExe).Count -gt 0)
+Check 'и продолжает работать' ((Running $cyrExe) -gt 0)
 # Настройки в папке с кириллицей: программа берёт её из LOCALAPPDATA.
 $savedLocal = $env:LOCALAPPDATA
 try {
@@ -187,7 +188,7 @@ try {
 }
 # Удаление закрывает работающую программу само.
 Uninstall $cyrInstall @('/S', '/DELETEAPPDATA')
-Check 'работавшая программа закрыта' ((Running $cyrExe).Count -eq 0)
+Check 'работавшая программа закрыта' ((Running $cyrExe) -eq 0)
 Check 'папки программы нет' (WaitUntil { -not (Test-Path -LiteralPath $cyrInstall) } 20)
 Check 'записи автозапуска нет' ($null -eq (RegValue $runKey $product))
 Check 'папки настроек нет' (-not (Test-Path -LiteralPath $dataDir))

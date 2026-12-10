@@ -10,7 +10,8 @@
 ; Шаблон подключает этот файл раньше, чем объявляет свои переменные ($PassiveMode, $UpdateMode),
 ; поэтому функции собраны в макрос TG_FUNCTIONS и вставляются позже, из NSIS_HOOK_PREFINISHPAGE.
 
-; Автозапуск при первой установке: 1 — отмечен, 0 — снят (решение владельца, ADR-042).
+; Автозапуск при первой установке: 1 — отмечен, 0 — снят. Владелец выбрал «отмечен»
+; на карточке 10 декабря 2026 (ADR-042).
 !define TG_AUTOSTART_DEFAULT 1
 
 ; Коды выхода `typoglot.exe --autostart query` (crates/settings/src/autostart.rs, exit_code).
