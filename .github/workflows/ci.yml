@@ -55,7 +55,7 @@ jobs:
       - name: "Цикл установщика: установка, обновление, удаление"
         run: ./tools/installer/test-cycle.ps1 -BundleDir target/release/bundle/nsis -Report $env:GITHUB_STEP_SUMMARY
       - name: Мастер установки по страницам
-        run: ./tools/installer/test-wizard.ps1 -BundleDir target/release/bundle/nsis -Shots wizard-shots -Report $env:GITHUB_STEP_SUMMARY
+        run: ./tools/installer/test-wizard.ps1 -BundleDir target/release/bundle/nsis -Shots wizard-shots -Report $env:GITHUB_STEP_SUMMARY -LogShots
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -13,7 +13,9 @@ param(
     [string]$UpgradeVersion = '999.0.0',
     # Папка для снимков страниц.
     [Parameter(Mandatory)][string]$Shots,
-    [string]$Report
+    [string]$Report,
+    # Дополнительно вывести снимки в журнал (base64): для разбора там, где артефакт не скачать.
+    [switch]$LogShots
 )
 . (Join-Path $PSScriptRoot 'common.ps1')
 
@@ -93,12 +95,13 @@ $NEXT = 1; $BACK = 3   # номера кнопок мастера NSIS: «Дал
 $setup = "$product Setup"
 $unsetup = "$product Uninstall"
 
-New-Item -ItemType Directory -Path $Shots -Force | Out-Null
+$Shots = (New-Item -ItemType Directory -Path $Shots -Force).FullName
 $shotNumber = 0
 
 # Окна мастера и его сообщений: диалоги с заголовком мастера.
 function Dialogs([string]$title) {
-    @([TgWin]::Top() | Where-Object { [TgWin]::Class($_) -eq '#32770' -and [TgWin]::Text($_) -eq $title })
+    # На страницах с собственным заголовком мастер дописывает к названию пробел.
+    @([TgWin]::Top() | Where-Object { [TgWin]::Class($_) -eq '#32770' -and [TgWin]::Text($_).Trim() -eq $title })
 }
 function Controls([IntPtr]$dialog) {
     @(foreach ($hwnd in [TgWin]::Children($dialog)) {
@@ -109,9 +112,10 @@ function Controls([IntPtr]$dialog) {
 function Control([IntPtr]$dialog, [string]$pattern, [string]$class = 'Button') {
     Controls $dialog | Where-Object { $_.Class -eq $class -and $_.Text -match $pattern } | Select-Object -First 1
 }
-function Describe([string]$title) {
-    foreach ($dialog in Dialogs $title) {
-        Write-Host "  окно «$title»:"
+# Для разбора сбоя: все диалоги на экране с их текстами.
+function Describe {
+    foreach ($dialog in [TgWin]::Top() | Where-Object { [TgWin]::Class($_) -eq '#32770' }) {
+        Write-Host "  окно «$([TgWin]::Text($dialog))»:"
         foreach ($c in Controls $dialog) { if ($c.Text) { Write-Host "    [$($c.Class)] $($c.Text -replace '\s+', ' ')" } }
     }
 }
@@ -125,8 +129,7 @@ function WaitPage([string]$title, [string]$marker, [int]$seconds = 60) {
         Start-Sleep -Milliseconds 300
     }
     Write-Host "Не дождались текста «$marker». Что на экране:"
-    Describe $setup
-    Describe $unsetup
+    Describe
     throw "Страница с текстом «$marker» не появилась за $seconds с"
 }
 # Папка установки, показанная на странице выбора папки.
@@ -149,8 +152,16 @@ function Shot([IntPtr]$dialog, [string]$name) {
     [void][TgWin]::PrintWindow($dialog, $hdc, 2)   # 2: вместе с содержимым, которое рисует сама система
     $graphics.ReleaseHdc($hdc)
     $graphics.Dispose()
-    $bitmap.Save((Join-Path $Shots ('{0:d2}-{1}.png' -f $script:shotNumber, $name)), [System.Drawing.Imaging.ImageFormat]::Png)
+    $file = Join-Path $Shots ('{0:d2}-{1}.png' -f $script:shotNumber, $name)
+    $bitmap.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
     $bitmap.Dispose()
+    if ($LogShots) {
+        # Снимок в журнал задания, строками по 4000 знаков base64.
+        $text = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($file))
+        for ($i = 0; $i -lt $text.Length; $i += 4000) {
+            Write-Host ("SHOT {0} {1}" -f (Split-Path -Leaf $file), $text.Substring($i, [Math]::Min(4000, $text.Length - $i)))
+        }
+    }
 }
 # Мастер удаления дошёл до конца: заголовок «завершено» и кнопка «Закрыть» доступна.
 function WaitUninstalled {
