@@ -14,7 +14,44 @@
     }
   },
   "bundle": {
-    "active": false,
-    "icon": ["icons/icon.ico", "icons/icon.png"]
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "Andrii Borysov",
+    "copyright": "© 2026 Andrii Borysov",
+    "homepage": "https://typoglot.com",
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "resources": {
+      "../NOTICE.md": "NOTICE.md"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "installer/header.bmp",
+        "sidebarImage": "installer/sidebar.bmp",
+        "installerHooks": "installer/hooks.nsh",
+        "languages": [
+          "English",
+          "Russian",
+          "Ukrainian",
+          "Spanish",
+          "French",
+          "Italian",
+          "Portuguese",
+          "PortugueseBR",
+          "Turkish"
+        ],
+        "displayLanguageSelector": false
+      }
+    }
   }
 }

@@ -86,6 +86,14 @@ impl SettingsStore {
         lock(&self.subscribers).retain(|tx| tx.send(next.clone()).is_ok());
         Ok(next)
     }
+
+    /// Записать текущие настройки на диск, даже если они совпадают со значениями по умолчанию
+    /// и файла ещё нет. Так установщик отличает «человек выбрал» от «выбора не было» (ADR-042).
+    pub fn persist(&self) -> Result<(), String> {
+        let guard = lock(&self.current);
+        write_atomic(&self.path, &guard.to_json())
+            .map_err(|e| format!("не удалось сохранить настройки: {e}"))
+    }
 }
 
 /// Записать во временный файл рядом и переименовать: при сбое остаётся прежний файл целым.

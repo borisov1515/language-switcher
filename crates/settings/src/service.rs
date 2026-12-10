@@ -2,7 +2,7 @@
 //! передаёт вызовы сюда, поэтому логика проверяется тестами без окна и без Windows.
 
 use crate::apps;
-use crate::autostart::{Autostart, AutostartState};
+use crate::autostart::{exit_code, Autostart, AutostartState, SetupCommand};
 use crate::hotkey::Hotkey;
 use crate::layouts::{self, InstalledLayout, LayoutRow};
 use crate::model::HotkeyAction;
@@ -285,6 +285,33 @@ impl Model {
         Ok(self.state())
     }
 
+    /// Выполнить команду установщика (`--autostart on|off|query`) и вернуть код выхода
+    /// (`autostart::exit_code`). Ответ на `query`: что человек выбрал раньше. Выбор в диспетчере
+    /// задач («выключено») считается выбором «нет»; запись в реестре без файла настроек (копия,
+    /// которую запускали до установщика) — выбором «да».
+    pub fn run_setup_command(&self, command: SetupCommand) -> i32 {
+        match command {
+            SetupCommand::Set(enabled) => {
+                // Файл пишется всегда: выбор «нет» при первой установке совпадает со значением
+                // по умолчанию, и без файла следующая установка сочла бы, что выбора не было.
+                match self
+                    .set_autostart(enabled)
+                    .and_then(|_| self.store.persist())
+                {
+                    Ok(()) => exit_code::OK,
+                    Err(_) => exit_code::FAILED,
+                }
+            }
+            SetupCommand::Query => match self.autostart.state() {
+                AutostartState::BlockedBySystem(_) => exit_code::NOT_WANTED,
+                AutostartState::Enabled => exit_code::WANTED,
+                _ if self.store.get().autostart => exit_code::WANTED,
+                _ if self.store.path().exists() => exit_code::NOT_WANTED,
+                _ => exit_code::NEVER_SET,
+            },
+        }
+    }
+
     /// При старте: если автозапуск включён в настройках, а запись в системе потерялась или
     /// указывает на старое место (программу перенесли или обновили), записать заново.
     pub fn repair_autostart(&self) {
@@ -490,6 +517,43 @@ mod tests {
             m.store().get().autostart,
             "при отказе системы настройка не меняется"
         );
+    }
+
+    #[test]
+    fn installer_learns_the_earlier_choice_and_sets_a_new_one() {
+        let (m, auto) = model("setup");
+        // Первая установка: файла настроек нет, записи в системе нет.
+        assert_eq!(
+            m.run_setup_command(SetupCommand::Query),
+            exit_code::NEVER_SET
+        );
+        // «Нет» при первой установке запоминается, хотя совпадает со значением по умолчанию.
+        assert_eq!(m.run_setup_command(SetupCommand::Set(false)), exit_code::OK);
+        assert!(m.store().path().exists());
+        assert_eq!(
+            m.run_setup_command(SetupCommand::Query),
+            exit_code::NOT_WANTED
+        );
+        assert_eq!(m.run_setup_command(SetupCommand::Set(true)), exit_code::OK);
+        assert_eq!(auto.state(), AutostartState::Enabled);
+        assert_eq!(m.run_setup_command(SetupCommand::Query), exit_code::WANTED);
+        // Удаление перед установкой стирает запись в системе, а настройка остаётся: это «да».
+        auto.on.store(false, Ordering::SeqCst);
+        assert_eq!(m.run_setup_command(SetupCommand::Query), exit_code::WANTED);
+        // Система отказала: установщик получает ошибку, настройка не меняется.
+        auto.fail.store(true, Ordering::SeqCst);
+        assert_eq!(
+            m.run_setup_command(SetupCommand::Set(false)),
+            exit_code::FAILED
+        );
+        assert!(m.store().get().autostart);
+    }
+
+    #[test]
+    fn registry_entry_without_settings_file_counts_as_chosen() {
+        let (m, auto) = model("setup-legacy");
+        auto.on.store(true, Ordering::SeqCst);
+        assert_eq!(m.run_setup_command(SetupCommand::Query), exit_code::WANTED);
     }
 
     #[test]

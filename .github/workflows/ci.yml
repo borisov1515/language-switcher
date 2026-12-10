@@ -29,10 +29,27 @@ jobs:
       - run: cargo test --workspace -- --nocapture
       - run: cargo build --release -p typoglot
       - run: cargo build --release -p ls-platform-windows --example ls-agent
+      # Установщик (ADR-042): штатный сборщик Tauri упаковывает уже собранный typoglot.exe.
+      # Вторая сборка отличается только номером версии и нужна проверке обновления.
+      # Подпись кода (ADR-019) добавляется сюда же: ещё один --config с bundle.windows.signCommand.
+      - name: Установщик
+        working-directory: app
+        run: |
+          npx --yes @tauri-apps/cli@2.13.0 bundle --bundles nsis
+          npx --yes @tauri-apps/cli@2.13.0 bundle --bundles nsis --config ../tools/installer/upgrade-test.conf.json
+      - name: "Цикл установщика: установка, обновление, удаление"
+        run: ./tools/installer/test-cycle.ps1 -BundleDir target/release/bundle/nsis -Report $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         with:
           name: typoglot-windows-x64
           path: |
             target/release/typoglot.exe
             target/release/examples/ls-agent.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: typoglot-windows-x64-setup
+          path: |
+            target/release/bundle/nsis/Typoglot_*_x64-setup.exe
+            !target/release/bundle/nsis/Typoglot_999.*
           if-no-files-found: error
