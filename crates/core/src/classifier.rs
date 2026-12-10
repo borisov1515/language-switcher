@@ -5,6 +5,7 @@ use crate::diag::Reason;
 use crate::exceptions;
 use crate::ngram::NgramModel;
 use crate::shortwords;
+use crate::slang;
 use crate::spelling;
 use crate::types::LayoutId;
 use std::borrow::Cow;
@@ -356,6 +357,8 @@ impl Default for Thresholds {
 const SHORT_WORD_FLOOR: f64 = 1e-5;
 /// Частота слов переписки («ок», «ща»): в субтитрах и книгах их почти нет, в чатах — много.
 const CHAT_WORD_FLOOR: f64 = 1e-2;
+/// Частота слова из списка слов переписки (`slang`), если словарь даёт меньше или не знает его.
+const SLANG_FLOOR: f64 = 1e-4;
 
 /// Что известно об окне к моменту решения (ADR-024, ADR-034).
 #[derive(Debug, Clone, Copy, Default)]
@@ -393,7 +396,11 @@ fn weak(word: &str) -> bool {
 /// сокращений заглавными («РФ» есть в словаре и не должно стать `HA`).
 fn known(lang: Option<&str>, model: &LangModel, word: &str, by_dictionary: bool) -> Option<f64> {
     let Some(l) = lang.filter(|l| word.chars().count() <= 2 && shortwords::has_lists(l)) else {
-        return model.lookup(word);
+        let freq = model.lookup(word);
+        if lang.is_some_and(|l| slang::is_slang(l, word)) {
+            return Some(freq.unwrap_or(0.0).max(SLANG_FLOOR));
+        }
+        return freq;
     };
     if shortwords::is_short_word(l, word) {
         let floor = if shortwords::CHAT.contains(&word) {
@@ -1031,6 +1038,14 @@ impl Classifier {
                 continue;
             };
             let core: String = chars[from..=to].iter().collect();
+            // Латинское слово не начинают с запятой или точки с запятой, а в кириллице на этих
+            // клавишах буквы «б» и «ж»: «бууд» — опечатка в «буду», а не `,eel` (ADR-042).
+            if is_latin(&core)
+                && chars.len() == cur_chars.len()
+                && (0..from).any(|i| matches!(chars[i], ',' | ';') && cur_chars[i].is_alphabetic())
+            {
+                continue;
+            }
             // Клавиши слова кандидата в текущей раскладке: `;t` для «же», `let` для «дую.».
             let span: String = if chars.len() == cur_chars.len() {
                 cur_chars[from..=to].iter().collect()

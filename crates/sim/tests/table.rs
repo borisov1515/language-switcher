@@ -332,3 +332,17 @@ scenarios! {
     word_after_enter_and_backspace: "en", [T("ok\n", "en"), Bs, T("привет ", "ru")] => "okпривет ", "ru";
     tail_of_the_word_before_the_last: "en", [T("hello wa ", "en"), Bs, Bs, Bs, Bs, T("nt ", "en")] => "hellont ", "en";
 }
+
+// Кириллическое слово на «б» или «ж», которого нет в словаре (опечатка, имя), не читается как
+// запятая или точка с запятой и английское слово за ней: с этих знаков слово не начинают
+// (ADR-042). В обратную сторону и со знаком после слова всё по-прежнему.
+scenarios! {
+    typo_on_the_comma_key_is_not_a_comma_and_a_word_ru: "ru", [Setup(only_en_ru), T("бууд ", "ru")] => "бууд ", "ru";
+    typo_on_the_comma_key_is_not_a_comma_and_a_word_uk: "uk", [T("бууд ", "uk")] => "бууд ", "uk";
+    longer_typo_on_the_comma_key_is_left_alone: "ru", [T("буддут ", "ru")] => "буддут ", "ru";
+    unknown_word_on_the_semicolon_key_is_left_alone: "ru", [T("жеру ", "ru")] => "жеру ", "ru";
+    english_word_with_a_comma_after_it_is_still_fixed: "ru", [T("yes, ", "en")] => "yes, ", "en";
+    english_word_after_an_opening_quote_is_still_fixed: "ru", [T("\"yes\" ", "en")] => "\"yes\" ", "en";
+    russian_word_on_the_comma_key_is_still_fixed: "en", [T("буду ", "ru")] => "буду ", "ru";
+    russian_word_on_the_semicolon_key_is_still_fixed: "en", [T("жена ", "ru")] => "жена ", "ru";
+}
