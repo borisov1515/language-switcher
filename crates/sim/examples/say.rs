@@ -6,7 +6,7 @@ use ls_sim::Sim;
 use std::sync::Arc;
 fn main() {
     let a: Vec<String> = std::env::args().collect();
-    let c = Arc::new(ls_langdata::builtin_classifier());
+    let c = Arc::new(ls_sim::measured_classifier());
     let one = std::env::var("LS_ONE").is_ok();
     let new = || {
         let mut s = Sim::new(c.clone(), &a[2]);

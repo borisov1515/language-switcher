@@ -42,7 +42,7 @@ fn main() {
     let max: usize = a.get(5).and_then(|v| v.parse().ok()).unwrap_or(usize::MAX);
     let step: usize = a.get(6).and_then(|v| v.parse().ok()).unwrap_or(1).max(1);
     let text = std::fs::read_to_string(&a[1]).expect("файл с текстом");
-    let c = Arc::new(ls_langdata::builtin_classifier());
+    let c = Arc::new(ls_sim::measured_classifier());
     let mut s = Sim::new(c, start);
     s.ctl.config.layouts = a[4].split(',').map(|l| LayoutId(l.to_string())).collect();
     if let Some(app) = a.get(7) {

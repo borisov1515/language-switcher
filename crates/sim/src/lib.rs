@@ -375,3 +375,40 @@ impl Sim {
         self.tick(ms);
     }
 }
+
+/// Классификатор для замеров: встроенные словари, а правила ADR-040 и их пороги задаются
+/// переменными среды. `LS_OFF=context,spelling,roman` выключает правила по отдельности;
+/// `LS_TH=context_ratio=0.02,evident_ratio=10,context_words=1` меняет пороги.
+pub fn measured_classifier() -> ls_core::classifier::Classifier {
+    let mut c = ls_langdata::builtin_classifier();
+    if let Ok(off) = std::env::var("LS_OFF") {
+        for name in off.split(',') {
+            match name.trim() {
+                "context" => c.features.context = false,
+                "spelling" => c.features.spelling = false,
+                "roman" => c.features.roman = false,
+                "unknown" => c.features.context_unknown = false,
+                "permsg" => c.features.context_per_message = false,
+                "" => {}
+                other => panic!("LS_OFF: неизвестное правило {other}"),
+            }
+        }
+    }
+    if let Ok(th) = std::env::var("LS_TH") {
+        for pair in th.split(',').filter(|p| !p.trim().is_empty()) {
+            let (name, value) = pair.split_once('=').expect("LS_TH: имя=значение");
+            let v: f64 = value.trim().parse().expect("LS_TH: число");
+            let t = &mut c.thresholds;
+            match name.trim() {
+                "context_ratio" => t.context_ratio = v,
+                "context_words" => t.context_words = v as usize,
+                "evident_ratio" => t.evident_ratio = v,
+                "evident_min_freq" => t.evident_min_freq = v,
+                "steady_min_freq" => t.steady_min_freq = v,
+                "twin_min_freq" => t.twin_min_freq = v,
+                other => panic!("LS_TH: неизвестный порог {other}"),
+            }
+        }
+    }
+    c
+}
