@@ -32,7 +32,7 @@ fn main() {
             .collect();
     }
     let set: Vec<&str> = a[2].split(',').collect();
-    let c = Arc::new(ls_langdata::builtin_classifier());
+    let c = Arc::new(ls_sim::measured_classifier());
     let start = if a[3] == a[1] {
         Start::Carry
     } else {

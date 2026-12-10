@@ -5,7 +5,7 @@
 //! Конфиденциальность: буфер хранит позиции клавиш только пока слово набирается, в пароле — не
 //! хранит вовсе; на диск и в журнал ничего из этого не попадает (NFR-06).
 
-use crate::classifier::{core_of, Candidate, Classifier, Verdict, WindowCtx};
+use crate::classifier::{core_of, is_roman_range, Candidate, Classifier, Verdict, WindowCtx};
 use crate::diag::{DiagLog, Reason, Record};
 use crate::layouts::{is_modifier_scan, is_printable_scan, scan};
 use crate::ports::{FieldInfo, LayoutCatalog};
@@ -217,6 +217,9 @@ pub struct Controller<C: LayoutCatalog> {
     /// Память окон: языки последних слов, набранных в окне (новые — в конце). Только коды
     /// языков, без текста. Окна — по давности, последнее — в конце.
     windows: Vec<(WindowKey, VecDeque<String>)>,
+    /// То же, но только слова, язык которых ясен и среди раскладок одной письменности
+    /// (ADR-040): по ним выбирается русский или украинский для слов-пар.
+    evident: Vec<(WindowKey, VecDeque<String>)>,
     buf: Vec<TypedKey>,
     /// В слове была клавиша без символа (мёртвая) — слово не трогаем.
     poisoned: bool,
@@ -231,6 +234,13 @@ pub struct Controller<C: LayoutCatalog> {
     pending: Vec<Vec<TypedKey>>,
     /// Предыдущее слово — число, и после него только пробел («200 гр», «5 шт»).
     after_number: bool,
+    /// Предыдущим словом было римское число, исправленное из кириллицы: язык раскладки, которая
+    /// была до него (ADR-040). Живёт до конца следующего слова.
+    after_numeral: Option<String>,
+    /// `after_numeral` поставлено словом, которое только что закончилось.
+    numeral_fresh: bool,
+    /// Сколько слов с ясным языком записано в память окна с последней смены раскладки (ADR-040).
+    stint: usize,
     /// Начало текущего слова уже исправлено (ADR-038).
     early: Option<Early>,
     /// Раннее исправление этого слова человек отменил: до конца слова исправлений нет.
@@ -256,12 +266,16 @@ impl<C: LayoutCatalog> Controller<C> {
             config,
             layout: None,
             windows: Vec::new(),
+            evident: Vec::new(),
             buf: Vec::new(),
             poisoned: false,
             manual_lock: false,
             manual_word: false,
             pending: Vec::new(),
             after_number: false,
+            after_numeral: None,
+            numeral_fresh: false,
+            stint: 0,
             early: None,
             word_off: false,
             early_off: false,
@@ -315,12 +329,16 @@ impl<C: LayoutCatalog> Controller<C> {
     }
 
     fn set_layout(&mut self, layout: LayoutId) {
+        if self.layout.as_ref() != Some(&layout) {
+            self.stint = 0;
+        }
         self.layout = Some(layout);
     }
 
     /// Действие выдано исполнителю: раскладка считается сменённой на `to`; прежняя помнится
     /// до `RetypeDone` на случай, если перенабора не будет.
     fn begin_retype(&mut self, to: LayoutId, at: Millis) {
+        self.stint = 0;
         self.retype_from = self.layout.replace(to);
         self.retype = Some(at);
     }
@@ -329,26 +347,40 @@ impl<C: LayoutCatalog> Controller<C> {
         field.map_or((String::new(), 0), |f| (f.app.to_lowercase(), f.window))
     }
 
-    /// Записать язык только что набранного слова в память окна.
+    /// Записать язык только что набранного слова в память окна (ADR-024).
     fn note_language(&mut self, key: &WindowKey, lang: String) {
-        let pos = self.windows.iter().position(|(k, _)| k == key);
+        Self::push_language(&mut self.windows, key, lang);
+    }
+
+    /// Записать слово, язык которого ясен и среди раскладок той же письменности (ADR-040):
+    /// «там» при русской раскладке говорит, что пишут кириллицей, но не говорит, по-русски или
+    /// по-украински, и сюда не попадает.
+    fn note_evident(&mut self, key: &WindowKey, lang: String) {
+        Self::push_language(&mut self.evident, key, lang);
+        self.stint += 1;
+    }
+
+    fn push_language(map: &mut Vec<(WindowKey, VecDeque<String>)>, key: &WindowKey, lang: String) {
+        let pos = map.iter().position(|(k, _)| k == key);
         let mut entry = match pos {
-            Some(i) => self.windows.remove(i),
+            Some(i) => map.remove(i),
             None => (key.clone(), VecDeque::new()),
         };
         entry.1.push_back(lang);
         while entry.1.len() > WINDOW_WORDS {
             entry.1.pop_front();
         }
-        self.windows.push(entry);
-        if self.windows.len() > WINDOWS_MAX {
-            self.windows.remove(0);
+        map.push(entry);
+        if map.len() > WINDOWS_MAX {
+            map.remove(0);
         }
     }
 
     fn forget_last_language(&mut self, key: &WindowKey) {
-        if let Some((_, words)) = self.windows.iter_mut().find(|(k, _)| k == key) {
-            words.pop_back();
+        for map in [&mut self.windows, &mut self.evident] {
+            if let Some((_, words)) = map.iter_mut().find(|(k, _)| k == key) {
+                words.pop_back();
+            }
         }
     }
 
@@ -419,6 +451,8 @@ impl<C: LayoutCatalog> Controller<C> {
 
     /// Любое действие человека: новое поколение, отмена гаснет.
     fn human_action(&mut self) {
+        self.after_numeral = None;
+        self.numeral_fresh = false;
         self.generation = self.generation.next();
         self.undo = None;
     }
@@ -574,11 +608,31 @@ impl<C: LayoutCatalog> Controller<C> {
                 };
                 let had_word = !self.buf.is_empty();
                 let was_early = self.early.is_some();
+                // Между римским числом и словом после него бывают знаки и другие числа
+                // («XIII -- XIV вв.», «XIII, XV, XVI вв.»): они ожидание прежнего языка не снимают.
+                let between = self.after_numeral.is_some()
+                    && self
+                        .layout
+                        .as_ref()
+                        .and_then(|l| self.render(l))
+                        .is_some_and(|t| {
+                            let core = core_of(&t);
+                            core.is_empty() || is_roman_range(core)
+                        });
                 let out = self.try_correct(key, true, at, field);
                 self.reset_word();
                 if had_word {
                     // Слово, в котором человек сам переключил раскладку, закончилось.
                     self.manual_word = false;
+                    // Слово после римского числа тоже: прежний язык больше не ждём.
+                    if !std::mem::take(&mut self.numeral_fresh) && !between {
+                        self.after_numeral = None;
+                    }
+                }
+                if pos.scan != scan::SPACE && self.classifier.features.context_per_message {
+                    // Enter и Tab заканчивают сообщение или поле: следующее может быть на другом
+                    // языке, и слова этого о нём не говорят (ADR-040).
+                    self.stint = 0;
                 }
                 if out.is_none() {
                     if was_early && self.undo.is_some() {
@@ -586,7 +640,11 @@ impl<C: LayoutCatalog> Controller<C> {
                         // всего слова доступна, как после исправления на разделителе.
                         self.generation = self.generation.next();
                     } else {
+                        // Знак или число между римским числом и словом после него ожидание
+                        // прежнего языка не снимают: оно уже пересчитано выше.
+                        let numeral = (self.after_numeral.take(), self.numeral_fresh);
                         self.human_action();
+                        (self.after_numeral, self.numeral_fresh) = numeral;
                     }
                 }
                 out
@@ -911,6 +969,7 @@ impl<C: LayoutCatalog> Controller<C> {
         match (&target.lang, reason) {
             (Some(lang), Reason::CorrectedByDictionary | Reason::CorrectedByNgram) => {
                 self.note_language(window, lang.clone());
+                self.note_evident(window, lang.clone());
                 Some(window.clone())
             }
             _ => None,
@@ -1112,6 +1171,11 @@ impl<C: LayoutCatalog> Controller<C> {
             (None, s.to_string(), s.to_string())
         } else {
             let (old, new) = self.sign_texts(&from, &target.layout, key)?;
+            if reason == Reason::CorrectedNumeral && old != new {
+                // Знак после римского числа набран по-русски («ЧШЧ,»): в латинской раскладке
+                // эта клавиша дала бы другой знак (`XIX?`). Такое число не трогаем (ADR-040).
+                return None;
+            }
             (Some(new.clone()), old, new)
         };
         // Короткие слова прямо перед этим, оставленные как есть, исправляются вместе с ним.
@@ -1124,6 +1188,16 @@ impl<C: LayoutCatalog> Controller<C> {
         }
         self.log(at, reason, keys);
         let noted = self.note_fixed(&target, reason, &window);
+        // После римского числа текст продолжается на прежнем языке (ADR-040).
+        // Язык текста — тот, на котором написаны последние слова окна; если он не ясен, язык
+        // раскладки, которая была до числа.
+        self.after_numeral = (reason == Reason::CorrectedNumeral)
+            .then(|| {
+                self.recent(&window)
+                    .or_else(|| self.catalog.language(&from))
+            })
+            .flatten();
+        self.numeral_fresh = self.after_numeral.is_some();
         // Отмена доступна, только если после слова стоит печатный символ (не Enter).
         let word_keys: Vec<TypedKey> = pre_keys.iter().chain(&self.buf).copied().collect();
         let new_text = format!("{pre_new}{}", target.text);
@@ -1226,12 +1300,15 @@ impl<C: LayoutCatalog> Controller<C> {
             }
             Some(s)
         };
-        let mut take = 0;
+        // `seen` — сколько слов подряд годится, `take` — до самого дальнего из них, которое
+        // при этом меняется: слова, одинаковые в обеих раскладках, перенабирать незачем.
+        let (mut seen, mut take) = (0, 0);
         for word in pending.iter().rev() {
             let letters = &word[..word.len() - 1];
             let (Some(old), Some(new)) = (render(from, letters), render(to, letters)) else {
                 break;
             };
+            let changes = old != new;
             let remembered = self
                 .remembered
                 .contains(&(app.to_string(), core_of(&old).to_lowercase()));
@@ -1248,7 +1325,10 @@ impl<C: LayoutCatalog> Controller<C> {
             if remembered || !self.classifier.retro_ok(&cur, &target) {
                 break;
             }
-            take += 1;
+            seen += 1;
+            if changes {
+                take = seen;
+            }
         }
         take
     }
@@ -1280,9 +1360,37 @@ impl<C: LayoutCatalog> Controller<C> {
         else {
             return;
         };
-        if self.classifier.is_word(&lang, &text) {
+        let cur = Candidate {
+            lang: Some(lang),
+            layout: layout.clone(),
+            text,
+        };
+        let cands = self.candidates(&layout, field, |l| self.render(l));
+        // Память окна для выбора между письменностями ведётся как раньше (ADR-024): слово языка
+        // текущей раскладки, пусть и общее с соседним («там», «не»). Память для спора русского
+        // и украинского — отдельно, в неё идут только слова с ясным языком (ADR-040).
+        if let Some(lang) = self.classifier.evident_language(&cur, &cands) {
+            self.note_evident(key, lang);
+        }
+        if let Some(lang) = cur.lang.filter(|l| self.classifier.is_word(l, &cur.text)) {
             self.note_language(key, lang);
         }
+    }
+
+    /// Язык, на котором написаны два последних слова окна с ясным языком (ADR-040). Считаются
+    /// только слова, набранные при нынешней раскладке: то, что было до её смены (нами или
+    /// человеком), о нынешнем тексте не говорит — иначе после перехода на другой язык память
+    /// тянула бы слова обратно. После того как человек сам переключил раскладку в этом поле,
+    /// не используется вовсе: он выбрал язык сам.
+    fn recent(&self, key: &WindowKey) -> Option<String> {
+        let need = self.classifier.thresholds.context_words;
+        if self.manual_lock || self.stint < need {
+            return None;
+        }
+        let (_, words) = self.evident.iter().find(|(k, _)| k == key)?;
+        let mut last = words.iter().rev().take(need);
+        let lang = last.next()?;
+        (words.len() >= need && last.all(|l| l == lang)).then(|| lang.clone())
     }
 
     /// Слово, раннее исправление которого человек отменил, закончено: запомнить его целиком
@@ -1410,10 +1518,13 @@ impl<C: LayoutCatalog> Controller<C> {
             return Err(Reason::RememberedByUser);
         }
         let leaning = self.leaning(&key, cur.lang.as_deref());
+        let recent = self.recent(&key);
         let ctx = WindowCtx {
             steady: self.steady(&key, cur.lang.as_deref()),
             leaning: leaning.as_deref(),
             after_number: self.after_number,
+            recent: recent.as_deref(),
+            expect: self.after_numeral.as_deref(),
         };
         match self.classifier.decide_in(&cur, &cands, strict, ctx) {
             Verdict::Keep(r) => Err(r),
