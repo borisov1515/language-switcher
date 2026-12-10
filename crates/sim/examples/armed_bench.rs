@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 fn main() {
     let a: Vec<String> = std::env::args().collect();
-    let c = Arc::new(ls_langdata::builtin_classifier());
+    let c = Arc::new(ls_sim::measured_classifier());
     let mut worst = (0u128, String::new());
     let (mut sum, mut n) = (0u128, 0u32);
     for word in &a[3..] {

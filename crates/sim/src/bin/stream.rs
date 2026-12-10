@@ -59,7 +59,7 @@ fn main() {
         .unwrap_or(25);
     let app = std::env::var("LS_APP").unwrap_or_else(|_| "notepad".into());
     let strict = std::env::var("LS_STRICT").is_ok_and(|v| v == "1");
-    let c = Arc::new(ls_langdata::builtin_classifier());
+    let c = Arc::new(ls_sim::measured_classifier());
     let dirs: Vec<String> = std::env::args().skip(1).collect();
     println!("| тексты | язык | раскладки (по приоритету) | начало | сообщений | слов в чужой раскладке | исправлено, % | осталось, % | испорчено, % | из них 1–3 буквы: исправлено, % | первое слово: исправлено, % | слов в своей раскладке | испорчено, % | сообщения без ошибок, % |");
     println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
