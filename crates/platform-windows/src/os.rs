@@ -45,6 +45,8 @@ pub struct WinOs {
     diag: Option<DiagFile>,
     mod_settles: u32,
     sync: SyncStats,
+    /// Самая долгая запись в журнал диагностики, мс.
+    log_max_ms: u64,
 }
 
 /// Ожидания окна при перенаборе (`Os::sync`): сколько их было, сколько заняли и сколько не
@@ -109,14 +111,22 @@ impl WinOs {
             diag,
             mod_settles: 0,
             sync: SyncStats::default(),
+            log_max_ms: 0,
         }
     }
 
     /// Служебная строка в журнал диагностики (готовый JSON без пользовательских данных).
     pub fn log_raw(&mut self, json: &str) {
         if let Some(d) = self.diag.as_mut() {
+            let started = Instant::now();
             d.raw(json);
+            self.log_max_ms = self.log_max_ms.max(started.elapsed().as_millis() as u64);
         }
+    }
+
+    /// Самая долгая запись в журнал диагностики с прошлого вызова, мс.
+    pub fn take_log_max_ms(&mut self) -> u64 {
+        std::mem::take(&mut self.log_max_ms)
     }
 
     pub fn inspector_respawns(&self) -> u32 {
@@ -233,6 +243,10 @@ impl Os for WinOs {
                 pid,
             })
         }
+    }
+
+    fn focus_moves(&self) -> u64 {
+        crate::watch::foreground_moves()
     }
 
     fn layout(&self, focus: &Focus) -> Option<LayoutId> {
@@ -382,7 +396,9 @@ impl Os for WinOs {
 
     fn log(&mut self, ev: &DiagEvent) {
         if let Some(d) = self.diag.as_mut() {
+            let started = Instant::now();
             d.write(unsafe { GetTickCount64() }, ev);
+            self.log_max_ms = self.log_max_ms.max(started.elapsed().as_millis() as u64);
         }
     }
 

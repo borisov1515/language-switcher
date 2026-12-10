@@ -53,6 +53,8 @@ struct World {
     key_on_switch: Option<u16>,
     /// Человек нажимает Alt+Shift, пока идёт смена раскладки.
     hotkey_on_switch: bool,
+    /// Сколько раз сменилось переднее окно (счётчик наблюдателя).
+    moves: u64,
     /// Что получила программа.
     typed: String,
 }
@@ -100,6 +102,9 @@ impl Os for FakeOs {
     }
     fn focus(&self) -> Option<Focus> {
         self.0.borrow().focus
+    }
+    fn focus_moves(&self) -> u64 {
+        self.0.borrow().moves
     }
     fn layout(&self, _: &Focus) -> Option<LayoutId> {
         Some(self.0.borrow().layout.clone())
@@ -196,6 +201,7 @@ impl Rig {
             switch_ok: true,
             key_on_switch: None,
             hotkey_on_switch: false,
+            moves: 0,
             typed: String::new(),
         }));
         let classifier = Arc::new(ls_langdata::builtin_classifier());
@@ -832,4 +838,77 @@ fn hotkey_pressed_while_the_program_switches_is_still_a_manual_choice() {
     r.enter(CHAT, "chat");
     r.answer(text("ru", RU_CHAT));
     assert_eq!((r.layout().as_str(), r.why().as_str()), ("en", "manual"));
+}
+
+#[test]
+fn after_a_long_silence_of_the_controller_the_window_is_read_again() {
+    // CI 10 декабря: контроллер молчал 4 секунды, человек за это время ушёл в другое окно и
+    // вернулся, раскладка стала другой. О переходах контроллер не узнал и считал чат прежним.
+    let mut r = Rig::new("en");
+    r.enter(CHAT, "chat");
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!(r.layout(), "ru");
+    r.w.borrow_mut().layout = LayoutId("en".into());
+    r.wait(4000);
+    r.e.on_stall(4000);
+    r.click();
+    r.wait(300);
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("ru", "switch"));
+    assert!(!r.e.controller().manual_lock());
+}
+
+#[test]
+fn silence_without_a_layout_change_reads_nothing() {
+    // Молчанием может оказаться долгий перенабор: раскладка та, что знает программа.
+    let mut r = Rig::new("en");
+    r.enter(CHAT, "chat");
+    r.answer(text("ru", RU_CHAT));
+    let asked = r.asked();
+    r.wait(4000);
+    r.e.on_stall(4000);
+    r.wait(1000);
+    assert_eq!(r.asked(), asked);
+    assert_eq!(r.layout(), "ru");
+}
+
+#[test]
+fn hotkey_pressed_during_the_silence_is_a_manual_choice() {
+    let mut r = Rig::new("en");
+    r.enter(CHAT, "chat");
+    r.answer(text("ru", RU_CHAT));
+    let asked = r.asked();
+    r.hotkey("en");
+    r.wait(4000);
+    r.e.on_stall(4000);
+    r.wait(1000);
+    assert_eq!(r.asked(), asked);
+    assert_eq!(r.layout(), "en");
+    assert!(r.e.controller().manual_lock());
+}
+
+#[test]
+fn leaving_and_returning_unseen_by_the_controller_is_still_an_entry() {
+    // CI 10 декабря: человек набрал слово сразу после входа (решения по окну не было), ушёл в
+    // другое окно и вернулся, а контроллер всё это время молчал и переходов не видел. Раньше
+    // щелчок по возвращении читался как «тот же чат», и раскладка оставалась чужой.
+    let mut r = Rig::new("en");
+    r.go(CHAT, "chat");
+    r.key(KEY_G);
+    r.wait(60);
+    assert_eq!(r.pending(), 0, "набор отменил чтение");
+    r.wait(1200);
+    // Два перехода, которых контроллер не видел: фокус там же, где был.
+    r.w.borrow_mut().moves += 2;
+    r.click();
+    r.e.on_focus_hint();
+    r.wait(60);
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("ru", "switch"));
+    // Один переход без смены окна (окно стало передним повторно) входом не считается.
+    let asked = r.asked();
+    r.w.borrow_mut().moves += 1;
+    r.e.on_focus_hint();
+    r.wait(1000);
+    assert_eq!(r.asked(), asked);
 }

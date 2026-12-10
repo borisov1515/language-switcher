@@ -150,6 +150,10 @@ pub trait Os {
     /// Монотонные часы, мс. Та же шкала, что у часов перехвата (младшие 32 бита).
     fn now(&self) -> Millis;
     fn focus(&self) -> Option<Focus>;
+    /// Сколько раз переднее окно сменилось на другое (счётчик наблюдателя фокуса).
+    fn focus_moves(&self) -> u64 {
+        0
+    }
     /// Раскладка потока, в котором фокус ввода.
     fn layout(&self, focus: &Focus) -> Option<LayoutId>;
     fn app(&self, focus: &Focus) -> AppInfo;
@@ -318,6 +322,8 @@ pub struct Engine<O: Os, C: LayoutCatalog> {
     /// Язык до первой буквы (функция 2).
     /// Значение `Gate::switch_gestures`, уже учтённое при сверке раскладки.
     gestures: u32,
+    /// Показание счётчика смен переднего окна при последнем входе в окно.
+    moves: u64,
     chat: chat::ChatState,
 }
 
@@ -352,6 +358,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             last_reinstall: 0,
             reinstalls: 0,
             gestures: 0,
+            moves: 0,
             chat: chat::ChatState::default(),
         };
         let (now, focus) = (e.os.now(), e.os.focus());
@@ -436,6 +443,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         self.probe_sent = None;
         // Сочетания, нажатые до входа в окно (Alt+Shift+Tab), к его раскладке не относятся.
         self.gestures = self.gate.switch_gestures();
+        self.moves = self.os.focus_moves();
         if let Some(f) = focus {
             self.app = self.os.app(&f);
             self.request_probe(&f, at);
@@ -454,10 +462,10 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
 
     /// Сверить раскладку окна с тем, что знает ядро. `ours`: смена не считается ручной (сменился
     /// фокус или мы сами её запросили); иначе человек переключил раскладку сам (ADR-009).
-    fn sync_layout(&mut self, at: Millis, ours: bool) {
-        let Some(f) = self.focus else {
-            return;
-        };
+    ///
+    /// Возвращает `None`, если раскладка та же, что знает ядро, иначе `Some(ручная ли смена)`.
+    fn sync_layout(&mut self, at: Millis, ours: bool) -> Option<bool> {
+        let f = self.focus?;
         match self.os.layout(&f) {
             Some(actual) => {
                 self.layout_ok = true;
@@ -478,21 +486,53 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
                         by_us: !manual,
                         at,
                     });
+                    return Some(manual);
                 }
             }
             None => self.layout_ok = false,
         }
+        None
+    }
+
+    /// Контроллер молчал `ms` (система не давала ему работать). Человек за это время мог уйти в
+    /// другое окно и вернуться, а контроллер этого не видел. Признак: раскладка окна стала
+    /// другой, хотя ни программа, ни человек сочетанием клавиш её не меняли. Тогда текст у места
+    /// ввода читается заново, как при входе в окно. Если раскладка прежняя, ничего не делается:
+    /// молчанием может оказаться и долгий перенабор в медленной программе.
+    pub fn on_stall(&mut self, ms: Millis) {
+        let at = self.os.now();
+        let cur = self.os.focus();
+        let reread = if cur != self.focus {
+            self.focus_changed(cur, at);
+            true
+        } else {
+            let carried = self.sync_layout(at, false) == Some(false);
+            if carried {
+                self.chat_entered(at);
+            }
+            carried
+        };
+        self.note("stall", "silent", 0, ms, reread);
     }
 
     /// Окно или поле с фокусом могло смениться (сигнал наблюдателя).
     pub fn on_focus_hint(&mut self) {
         let at = self.os.now();
         let cur = self.os.focus();
-        if cur != self.focus {
+        // Переднее окно сменилось не меньше двух раз, а фокус там же, где был: человек ушёл и
+        // вернулся, пока контроллер был занят. Это такой же вход в окно, как замеченный.
+        let revisit = cur.is_some()
+            && cur == self.focus
+            && self.os.focus_moves().saturating_sub(self.moves) >= 2;
+        if cur != self.focus || revisit {
             self.focus_changed(cur, at);
             self.note(
                 "focus",
-                if cur.is_some() { "window" } else { "none" },
+                match (cur.is_some(), revisit) {
+                    (false, _) => "none",
+                    (true, false) => "window",
+                    (true, true) => "revisit",
+                },
                 0,
                 0,
                 true,
