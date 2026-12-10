@@ -64,7 +64,7 @@ def brand_book():
     body = ''.join(markdown.markdown(p, extensions=['tables', 'fenced_code']) for p in parts)
     wm = b64(f'{B}/logo/typoglot-wordmark-inverse.svg')
     cover = (f'<div class="cover"><img class="wm" src="{wm}"><div class="t">Brand book</div>'
-             f'<div class="s">Typoglot · typoglot.com<br>Версия от 5 декабря 2026. Ink «синие чернила» #1C2360</div></div>')
+             f'<div class="s">Typoglot · typoglot.com<br>Версия от 10 декабря 2026. Ink «синие чернила» #1C2360</div></div>')
     html = f'<html><head><meta charset="utf-8"><style>{CSS}</style></head><body>{cover}{body}</body></html>'
     p = f'{OUT}/_book.html'; open(p, 'w').write(html)
     pdf(p, f'{OUT}/Typoglot-brand-book.pdf'); os.remove(p)
