@@ -1,6 +1,7 @@
 //! Наблюдатель фокуса: сообщает контроллеру, что окно или элемент с фокусом могли смениться.
 //! Сам ничего не читает и не решает.
 
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::OnceLock;
 use std::thread::JoinHandle;
@@ -16,15 +17,31 @@ use windows::Win32::UI::WindowsAndMessaging::{
 type Notify = Box<dyn Fn() + Send + Sync>;
 static NOTIFY: OnceLock<Notify> = OnceLock::new();
 
+/// Сколько раз переднее окно сменилось на другое, и какое окно было передним последним.
+static MOVES: AtomicU64 = AtomicU64::new(0);
+static FRONT: AtomicUsize = AtomicUsize::new(0);
+
+/// Сколько раз переднее окно сменилось с запуска наблюдателя. По этому числу контроллер
+/// узнаёт, что человек ушёл в другое окно и вернулся, даже если сам не успел этого увидеть.
+pub fn foreground_moves() -> u64 {
+    MOVES.load(Ordering::SeqCst)
+}
+
 unsafe extern "system" fn on_event(
     _hook: HWINEVENTHOOK,
-    _event: u32,
-    _hwnd: HWND,
+    event: u32,
+    hwnd: HWND,
     _object: i32,
     _child: i32,
     _thread: u32,
     _time: u32,
 ) {
+    if event == EVENT_SYSTEM_FOREGROUND {
+        let front = hwnd.0 as usize;
+        if FRONT.swap(front, Ordering::SeqCst) != front {
+            MOVES.fetch_add(1, Ordering::SeqCst);
+        }
+    }
     if let Some(notify) = NOTIFY.get() {
         notify();
     }

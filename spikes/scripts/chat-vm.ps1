@@ -61,7 +61,8 @@ param([string[]]$Parts = @('chats'), [string[]]$Browsers = @('edge','chrome'), [
   [string[]]$ImmVariants = @('0/0','0/30','0/60','0/120','250/60','300/60'), [string[]]$WinSet = @('nru','ven','buk'),
   [string]$Hotkey = 'auto', [int]$EditorPauseMs = 800, [int]$LoadClicks = 30, [int]$Seed = 20261209,
   [string]$ExtraAgentArgs = '', [string]$AgentCommit = '', [string]$CopyAgent = '',
-  [switch]$Restore, [switch]$Finish, [string]$Snapshot = 'm3-pre', [switch]$CloseVscToast, [switch]$VscExplorer)
+  [switch]$Restore, [switch]$Finish, [string]$Snapshot = 'm3-pre', [switch]$CloseVscToast, [switch]$VscExplorer,
+  [string]$App = '', [string]$CopyApp = '', [int]$WordReps = 3)
 $ErrorActionPreference = 'Stop'
 
 # --- снимок ВМ перед прогоном (по желанию): как в прежних прогонах, tools\vm\checkpoint.ps1 -Restore m3-pre
@@ -189,8 +190,21 @@ function Start-ChatAgent([string]$name, [string]$extra = '', [switch]$Keep) {
   Stop-LsAgent
   $script:DiagName = $name; $script:Diag = "C:\ls\diag-chat-$Tag-$name.jsonl"
   if (-not $Keep) { $script:DiagPos = [long]0; G { param($p) Remove-Item $p -ErrorAction SilentlyContinue } @($script:Diag) }
+  if ($App) { $script:AgentArgs = '--background'; return (Start-App) }
   $script:AgentArgs = ("--chat $extra $ExtraAgentArgs").Trim() -replace '\s+', ' '
   Start-LsAgent
+}
+# С ключом -App <путь в госте> вместо ls-agent запускается сама программа: typoglot.exe --background --diag-log <файл>.
+# --background — запуск как при входе в систему: без окна настроек, программа сидит в трее. Функции 1 и 2 включены
+# настройками по умолчанию (ключа --chat у программы нет). Меняется только запуск; остановка общая (Stop-LsAgent).
+function Start-App {
+  Stop-LsAgent; $null = Diag-New
+  & "$VmDir\guest-ui.ps1" -Exe $App -Arguments "--background --diag-log $($script:Diag)"
+  Start-Sleep 6
+  $alive = [bool](G { [bool](Get-Process typoglot -EA SilentlyContinue) })
+  if (-not $alive) { throw "программа $App не запустилась" }
+  $st = Diag-New
+  "программа запущена ($App --background); журнал: " + (($st | % { Diag-Code $_ }) -join ' ')
 }
 function Save-Diag {
   if (-not $script:DiagName) { return }
@@ -803,6 +817,44 @@ function Run-Load([string]$br) {
   End-Part @(Browser-Proc $br)
 }
 
+# word (функция 1, короткая проверка): пустой документ Блокнота, вход в окно с английской раскладкой, слово «привет»,
+# набранное латинскими клавишами (ghbdtn), и пробел. После Ctrl+S в файле должно быть «привет ». Документ пустой, чтобы
+# функция 2 при входе язык не выбирала (читать нечего) и раскладка осталась английской.
+function Run-Word {
+  $file = 'C:\ls\f1-empty.txt'; $win = 'f1-empty.txt'; $want = (Render 'ghbdtn' 'ru') + ' '
+  Stop-LsAgent; Stop-Procs @('notepad', 'Code', 'chrome', 'msedge', 'KeePassXC'); Start-Sleep 2; Ensure-Other
+  G { Get-ChildItem 'C:\Users\*\AppData\Local\Packages\Microsoft.WindowsNotepad_*\LocalState' -Directory -ErrorAction SilentlyContinue | % { Remove-Item (Join-Path $_.FullName 'TabState\*'), (Join-Path $_.FullName 'WindowState\*') -Recurse -Force -ErrorAction SilentlyContinue } }
+  Write-GuestFile $file ''
+  Open-Notepad $file
+  $f = Activate $win 800
+  if ($f.title -notlike "*$win*") { throw "стенд: окно «$win» не найдено (впереди $($f.exe) [$($f.title)])" }
+  if ($f.focus_class -ne 'RichEditD2DPT') { throw "стенд: в Блокноте фокус не в поле документа ($($f.focus_class))" }
+  $script:LayoutMode = 'global'; $script:AgentExtra = ''
+  "  " + (Start-ChatAgent 'word')
+  foreach ($rep in 1..$WordReps) {
+    $dirty = FileText $file
+    $pre = Prepare-Entry $win $EN
+    $null = Diag-Take
+    Key-AltTab; Start-Sleep -Milliseconds 1200
+    $f = (Ui @('fg'))[0]; $entered = ($f.title -like "*$win*")
+    $text = $null
+    if ($entered) {
+      Type-Keys 'ghbdtn ' 80; Start-Sleep -Milliseconds 1200
+      Key-Ctrl 's'; Start-Sleep -Milliseconds 800
+      $text = Read-FileStable $file
+    }
+    $dg = Diag-Take
+    $bad = if (-not $entered) { 'Alt+Tab привёл в другое окно' } elseif ($pre.layout -ne $EN) { 'начальная раскладка не английская' } elseif ($dirty) { 'документ не пуст перед попыткой' } else { '' }
+    $ok = (-not $bad) -and ([string]$text -ceq $want)
+    Rec 'word' ([ordered]@{ part='word'; id="notepad-$rep"; app=$AppName['notepad']; exe=$f.exe; version=$AppVer['notepad']; field='документ f1-empty.txt (RichEditD2DPT), пустой'; window=$win
+      action='Alt+Tab из Проводника, клавиши ghbdtn и пробел с паузой 80 мс, Ctrl+S'; start_layout=$pre.layout; keys='ghbdtn + пробел'; expected_text=$want; observed_text=$text
+      valid=(-not $bad); invalid_why=$bad; ok=$ok; context=@($dg.ctx); diag=@($dg.other); verified_by='текст — файл после Ctrl+S; решения — журнал программы' })
+    "word #$rep`: ok=$ok$(if ($bad) { " НЕДЕЙСТВИТЕЛЬНА ($bad)" }) начало $($LangOf[[string]$pre.layout]) в файле [$text] | $($dg.other -join ' ') | $(Ctx-Sum $dg.ctx)"
+    if ($entered) { Key-Ctrl 'a'; Start-Sleep -Milliseconds 150; Send-Scan ([byte[]](0xE0,0x53,0xE0,0xD3)); Start-Sleep -Milliseconds 200; Key-Ctrl 's'; Start-Sleep -Milliseconds 700 }
+  }
+  End-Part @('notepad')
+}
+
 # --- запуск
 Start-Helper
 if ($CopyAgent) {
@@ -810,11 +862,18 @@ if ($CopyAgent) {
   Copy-Item -ToSession (Sess) -Path $CopyAgent -Destination 'C:\ls\ls-agent.exe' -Force
   "ls-agent.exe скопирован в ВМ из $CopyAgent"
 }
-$AgentSha = [string](G { (Get-FileHash C:\ls\ls-agent.exe).Hash })
+if ($CopyApp) {
+  if (-not $App) { throw 'стенд: -CopyApp без -App (путь программы в госте)' }
+  Stop-LsAgent
+  G { param($p) New-Item -ItemType Directory -Force (Split-Path $p) | Out-Null } @($App)
+  Copy-Item -ToSession (Sess) -Path $CopyApp -Destination $App -Force
+  "программа скопирована в ВМ: $App из $CopyApp"
+}
+$AgentSha = [string](G { param($p) (Get-FileHash $p).Hash } @($(if ($App) { $App } else { 'C:\ls\ls-agent.exe' })))
 $AppVer = Get-AppVersions
 G { New-Item -ItemType Directory -Force C:\ls\pages | Out-Null }
 Copy-Item -ToSession (Sess) -Path (Join-Path $Repo 'spikes\pages\chat.html') -Destination 'C:\ls\pages\chat.html' -Force
-"chat-vm: прогон $RunId, метка $Tag, части $($Parts -join ','); агент: коммит $Commit, sha256 $AgentSha"
+"chat-vm: прогон $RunId, метка $Tag, части $($Parts -join ','); $(if ($App) { "программа $App" } else { 'агент' }): коммит $Commit, sha256 $AgentSha"
 "программы в ВМ: Edge $($AppVer['edge']), Chrome $($AppVer['chrome']), VS Code $($AppVer['vscode']), Блокнот $($AppVer['notepad']); $($AppVer['windows'])"
 foreach ($part in $Parts) {
   $tp = Get-Date
@@ -826,7 +885,8 @@ foreach ($part in $Parts) {
     'password'  { foreach ($b in $Browsers) { Run-Password $b } }
     'editor'    { Run-Editor }
     'load'      { foreach ($b in $Browsers) { Run-Load $b } }
-    default     { throw "стенд: неизвестная часть '$part' (есть: chats, immediate, windows, manual, password, editor, load)" }
+    'word'      { Run-Word }
+    default     { throw "стенд: неизвестная часть '$part' (есть: chats, immediate, windows, manual, password, editor, load, word)" }
   }
   "часть {0}: готово за {1:n1} мин" -f $part, ((Get-Date) - $tp).TotalMinutes
 }

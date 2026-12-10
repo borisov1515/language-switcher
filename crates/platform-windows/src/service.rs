@@ -36,6 +36,13 @@ enum Msg {
 const IDLE_EVERY: Duration = Duration::from_millis(500);
 /// Как часто в журнал диагностики пишутся счётчики перехвата.
 const STATS_EVERY: Duration = Duration::from_secs(60);
+/// Круг работы контроллера дольше этого (или сон дольше назначенного на столько же) считается
+/// молчанием: сведения об окне после него устарели (`Engine::on_stall`).
+const STALL_AFTER: Duration = Duration::from_millis(1000);
+
+fn ms(d: Duration) -> u64 {
+    d.as_millis() as u64
+}
 
 pub struct TypingService {
     tx: Sender<Msg>,
@@ -116,9 +123,13 @@ fn run(
     engine.on_focus_hint();
     let mut last_idle = Instant::now();
     let mut last_stats = Instant::now();
+    // Сколько длился прошлый сон и сколько был назначен.
+    let (mut napped, mut nap_asked) = (Duration::ZERO, Duration::ZERO);
     loop {
+        let woke = Instant::now();
         // Сначала клавиши: они должны быть обработаны раньше, чем придёт следующая.
         engine.pump();
+        let pump_ms = ms(woke.elapsed());
         let mut hint = false;
         loop {
             match rx.try_recv() {
@@ -146,15 +157,36 @@ fn run(
                 Err(TryRecvError::Empty) => break,
             }
         }
+        let msgs_ms = ms(woke.elapsed()) - pump_ms;
         if hint {
             engine.pump();
             engine.on_focus_hint();
         }
         engine.pump();
+        let hint_ms = ms(woke.elapsed()) - pump_ms - msgs_ms;
         engine.chat_tick();
+        let tick_ms = ms(woke.elapsed()) - pump_ms - msgs_ms - hint_ms;
         if last_idle.elapsed() >= IDLE_EVERY {
             last_idle = Instant::now();
             engine.idle();
+        }
+        let work = woke.elapsed();
+        let overslept = napped.saturating_sub(nap_asked);
+        if work >= STALL_AFTER || overslept >= STALL_AFTER {
+            // Контроллер молчал: система не давала ему работать или вызов системы надолго
+            // застрял. В журнал идут времена частей круга (только числа): по ним видно, где.
+            let idle_ms = ms(work) - pump_ms - msgs_ms - hint_ms - tick_ms;
+            let log_max_ms = engine.os_mut().take_log_max_ms();
+            let line = format!(
+                "{{\"ev\":\"stall_parts\",\"pump\":{pump_ms},\"msgs\":{msgs_ms},\"hint\":{hint_ms},\"tick\":{tick_ms},\"idle\":{idle_ms},\"nap\":{},\"nap_asked\":{},\"log_max\":{log_max_ms}}}",
+                ms(napped),
+                ms(nap_asked)
+            );
+            engine.os_mut().log_raw(&line);
+            // Сначала то, что накопилось за время молчания (оно относится к прежнему состоянию),
+            // затем окно считается открытым заново.
+            engine.pump();
+            engine.on_stall(ms(work.max(overslept)));
         }
         if last_stats.elapsed() >= STATS_EVERY {
             last_stats = Instant::now();
@@ -175,7 +207,9 @@ fn run(
         let nap = engine.chat_wait().map_or(IDLE_EVERY, |ms| {
             IDLE_EVERY.min(Duration::from_millis(ms.max(1)))
         });
+        let parked = Instant::now();
         std::thread::park_timeout(nap);
+        (napped, nap_asked) = (parked.elapsed(), nap);
     }
 }
 
