@@ -652,7 +652,7 @@ impl Uia {
                     });
                     continue;
                 };
-                let got = nearby::conversation(&seen, &input);
+                let got = nearby::conversation(&seen, &input, page.as_ref());
                 drop(seen);
                 texts = texts.max(got.texts);
                 if scope.window || texts > 0 {
@@ -688,6 +688,7 @@ impl Uia {
             };
             let seen = Seen {
                 place,
+                kind: self.kind.get(),
                 input,
                 window,
                 field_has_text: !field.trim().is_empty(),

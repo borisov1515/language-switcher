@@ -205,7 +205,11 @@ fn in_column(rect: &Rect, input: &Rect) -> bool {
 
 /// Строки переписки над полем ввода из видимых элементов окна. Берутся текстовые элементы
 /// выше поля в его столбце; подписи внутри кнопок, вкладок, меню и панелей отбрасываются.
-pub fn conversation(nodes: &[Node], input: &Rect) -> Nearby {
+/// `page` — страница, в которой лежит поле (`Seen::page`): текст, который начинается выше неё,
+/// принадлежит самому браузеру, а не переписке (в ВМ 10 декабря Edge отдавал над страницей
+/// невидимую подсказку панели избранного, 53 латинские буквы, и чат на холсте считался
+/// английским).
+pub fn conversation(nodes: &[Node], input: &Rect, page: Option<&Rect>) -> Nearby {
     let chrome: Vec<&Rect> = nodes
         .iter()
         .filter(|n| is_chrome(n.kind) && !n.rect.is_empty())
@@ -220,6 +224,9 @@ pub fn conversation(nodes: &[Node], input: &Rect) -> Nearby {
         texts += 1;
         let r = &node.rect;
         if r.is_empty() || r.bottom > input.top + ABOVE_TOLERANCE || !in_column(r, input) {
+            continue;
+        }
+        if page.is_some_and(|page| r.top < page.top - ABOVE_TOLERANCE) {
             continue;
         }
         let (cx, cy) = r.center();
@@ -300,6 +307,8 @@ pub fn is_tall(input: &Rect, window: Option<&Rect>) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Seen {
     pub place: Place,
+    /// Тип элемента с фокусом (`kind`).
+    pub kind: u32,
     /// Прямоугольник элемента с фокусом.
     pub input: Option<Rect>,
     /// Рабочая область окна верхнего уровня.
@@ -410,7 +419,9 @@ pub fn holder(ancestors: impl IntoIterator<Item = Rect>, window: &Rect) -> Optio
 /// * окно текст отдаёт (или его не успели просмотреть), но над текстовым полем букв от
 ///   программы слишком мало для языка (Telegram Desktop 10 декабря: тысячи элементов,
 ///   переписки среди них нет): распознаётся область над полем в пределах страницы
-///   (`Seen::page`), если она не ниже `MIN_ABOVE`.
+///   (`Seen::page`), если она не ниже `MIN_ABOVE`. Только для поля ввода и документа: строка
+///   списка с изменяемым именем (файл в Проводнике) тоже «место набора», но над ней список
+///   файлов, а не переписка.
 ///
 /// Над адресной строкой под вкладками и над полем поиска у верхнего края окна области такой
 /// высоты нет, и распознавания там нет: заголовки вкладок и окна язык не определяют. Нет его
@@ -440,7 +451,8 @@ pub fn screen_shot(seen: &Seen, scale_pct: u32) -> Option<Shot> {
     let blind = seen.window_texts == Some(0) || seen.place == Place::Generic;
     if !blind {
         // Окно текст отдаёт, но над полем его нет.
-        if !(text && seen.few_above) || tall {
+        let entry = matches!(seen.kind, kind::EDIT | kind::DOCUMENT);
+        if !(text && entry && seen.few_above) || tall {
             return None;
         }
         let bounds = seen
@@ -591,7 +603,7 @@ mod tests {
             text("третье сообщение", Rect::new(340, 600, 700, 620)),
             text("второе сообщение", Rect::new(500, 300, 880, 320)),
         ];
-        let near = conversation(&nodes, &INPUT);
+        let near = conversation(&nodes, &INPUT, None);
         assert_eq!(
             near.lines,
             strings(&["третье сообщение", "второе сообщение", "первое сообщение"])
@@ -608,7 +620,7 @@ mod tests {
             text("подпись под полем", Rect::new(340, 685, 700, 699)),
             text("Write a message", Rect::new(330, 650, 500, 670)),
         ];
-        let near = conversation(&nodes, &INPUT);
+        let near = conversation(&nodes, &INPUT, None);
         assert_eq!(near.lines, strings(&["сообщение в переписке"]));
         // Текст в окне есть, пусть и не над полем: программа его отдаёт.
         assert_eq!(near.texts, 5);
@@ -625,7 +637,7 @@ mod tests {
             text("Scroll to latest", Rect::new(610, 590, 750, 610)),
             text("само сообщение", Rect::new(340, 300, 700, 320)),
         ];
-        let near = conversation(&nodes, &INPUT);
+        let near = conversation(&nodes, &INPUT, None);
         assert_eq!(near.lines, strings(&["само сообщение"]));
     }
 
@@ -635,7 +647,7 @@ mod tests {
             control(kind::TAB, Rect::new(300, 0, 1000, 700)),
             text("текст на странице вкладки", Rect::new(340, 300, 700, 320)),
         ];
-        assert_eq!(conversation(&nodes, &INPUT).lines.len(), 1);
+        assert_eq!(conversation(&nodes, &INPUT, None).lines.len(), 1);
     }
 
     #[test]
@@ -645,7 +657,7 @@ mod tests {
             "Заголовок страницы во всю ширину окна",
             Rect::new(20, 10, 980, 50),
         )];
-        assert!(conversation(&nodes, &search).lines.is_empty());
+        assert!(conversation(&nodes, &search, None).lines.is_empty());
     }
 
     #[test]
@@ -655,7 +667,7 @@ mod tests {
             text("   ", Rect::new(340, 330, 400, 350)),
             text("", Rect::new(340, 360, 400, 380)),
         ];
-        let near = conversation(&nodes, &INPUT);
+        let near = conversation(&nodes, &INPUT, None);
         assert!(near.lines.is_empty());
         assert_eq!(near.texts, 0);
     }
@@ -666,7 +678,7 @@ mod tests {
             text("сообщение", Rect::new(340, 300, 700, 320)),
             text("сообщение", Rect::new(340, 300, 700, 320)),
         ];
-        assert_eq!(conversation(&nodes, &INPUT).lines.len(), 1);
+        assert_eq!(conversation(&nodes, &INPUT, None).lines.len(), 1);
     }
 
     #[test]
@@ -677,7 +689,7 @@ mod tests {
             text(&long, Rect::new(340, 300, 700, 400)),
             text("ближняя строка", Rect::new(340, 500, 700, 520)),
         ];
-        let near = conversation(&nodes, &INPUT);
+        let near = conversation(&nodes, &INPUT, None);
         let total: usize = near.lines.iter().map(|l| l.chars().count()).sum();
         assert_eq!(total, NEAR_CHARS);
         assert_eq!(near.lines[0], "ближняя строка");
@@ -717,6 +729,7 @@ mod tests {
     fn seen(place: Place, input: Option<Rect>, has_text: bool, texts: Option<u32>) -> Seen {
         Seen {
             place,
+            kind: kind::EDIT,
             input,
             window: Some(WINDOW),
             field_has_text: has_text,
@@ -800,6 +813,32 @@ mod tests {
             screen_shot(&silent(Place::Text, Some(editor), true, Some(3)), 100),
             None
         );
+        // Строка списка с изменяемым именем (файл в Проводнике, прогон в ВМ 10 декабря):
+        // над ней список файлов, он не распознаётся.
+        let file = Seen {
+            kind: kind::LIST_ITEM,
+            ..silent(Place::Text, Some(INPUT), false, Some(30))
+        };
+        assert_eq!(screen_shot(&file, 100), None);
+    }
+
+    #[test]
+    fn text_that_starts_above_the_page_is_not_conversation() {
+        // Edge в ВМ 10 декабря: подсказка панели избранного лежит над страницей в столбце
+        // поля, UI Automation отдаёт её как видимую.
+        let page = Rect::new(0, 80, 1000, 700);
+        let nodes = [
+            text(
+                "For quick access, place your favorites here on the favorites bar.",
+                Rect::new(197, 66, 583, 94),
+            ),
+            text("Борис", Rect::new(330, 90, 400, 107)),
+        ];
+        let near = conversation(&nodes, &INPUT, Some(&page));
+        assert_eq!(near.lines, vec!["Борис".to_string()]);
+        assert_eq!(near.texts, 2);
+        // Страница неизвестна: как раньше, берётся всё.
+        assert_eq!(conversation(&nodes, &INPUT, None).lines.len(), 2);
     }
 
     #[test]
