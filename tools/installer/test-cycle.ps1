@@ -92,7 +92,7 @@ New-Item -ItemType Directory -Path $cyrData -Force | Out-Null
 $code = Run $installer.FullName @('/S', "/D=$cyrInstall")
 Check 'установщик завершился без ошибки' ($code -eq 0) "код $code"
 Check 'программа установлена в выбранную папку' (Test-Path -LiteralPath $cyrExe)
-Check 'ярлык в меню «Пуск» ведёт на программу' ((Test-Path -LiteralPath $startLink) -and (LinkTarget $startLink) -eq $cyrExe)
+Check 'ярлык в меню «Пуск» ведёт на программу' ((Test-Path -LiteralPath $startLink) -and (LinkTarget $startLink) -eq $cyrExe) (LinkTarget $startLink)
 Check 'автозапуск записан с этим путём' ((RegValue $runKey $product) -eq (AutostartOf $cyrExe)) (RegValue $runKey $product)
 Start-Process -FilePath $cyrExe -ArgumentList '--background'
 Check 'программа запускается из этой папки' (WaitUntil { (Running $cyrExe) -gt 0 } 20)

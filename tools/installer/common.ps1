@@ -58,8 +58,11 @@ function Uninstall([string]$dir, [string[]]$arguments) {
     Start-Sleep -Seconds 2
     Check 'удаление завершилось' ($code -eq 0 -and $gone) "код $code"
 }
+# Куда ведёт ярлык. Через оболочку Windows, а не WScript.Shell: тот отдаёт путь в кодировке
+# системы и на машине с английской Windows заменяет кириллицу вопросительными знаками.
 function LinkTarget([string]$link) {
-    (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
+    $folder = (New-Object -ComObject Shell.Application).Namespace((Split-Path -Parent $link))
+    $folder.ParseName((Split-Path -Leaf $link)).GetLink.Path
 }
 function AutostartOf([string]$exe) { '"{0}" --background' -f $exe }
 # Сколько копий программы из этой папки работает.
