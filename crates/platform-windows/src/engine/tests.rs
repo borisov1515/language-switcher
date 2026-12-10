@@ -530,6 +530,23 @@ fn backspace_right_after_fix_restores_text_and_layout_when_switched_on() {
 }
 
 #[test]
+fn ending_typed_after_erasing_the_space_is_left_alone() {
+    // ADR-041: «чтоб», пробел, Backspace, «ы» — это окончание слова, а не слово «і».
+    let mut r = Rig::new("ru");
+    r.type_as("чтоб ", "ru");
+    r.press(scan::BACKSPACE, false);
+    r.type_as("ы ", "ru");
+    assert_eq!(r.doc(), "чтобы ");
+    assert_eq!(r.layout(), "ru");
+    assert!(r.notes("fix").is_empty());
+    assert_eq!(r.slipped(), 0);
+    // Следующее слово исправляется как обычно.
+    r.type_as("hello ", "en");
+    assert_eq!(r.doc(), "чтобы hello ");
+    assert_eq!(r.layout(), "en");
+}
+
+#[test]
 fn short_word_is_fixed_together_with_the_next_one_and_undone_with_it() {
     // ADR-034: «z ljvf» → «я дома» одним перенабором; пробел между словами нажимается заново.
     let mut r = Rig::new("en");

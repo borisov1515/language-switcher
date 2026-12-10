@@ -404,9 +404,19 @@ fn typing_is_fixed_undone_and_guarded_on_real_windows() {
     settled(plain, "привет ");
     click(plain);
     service.undo_hotkey();
-    std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(text(plain), "привет ", "отмена после клика мышью");
+    settled(plain, "привет ");
     assert_eq!(layout_of(plain), RU);
+
+    // ADR-041: окончание, дописанное после стёртого пробела, — продолжение слова, а не слово:
+    // «lit», пробел, Backspace, «tle». Без правила «tle» превращалось в «еду».
+    fresh(&service, plain, secret, EN);
+    type_keys(&[0x26, 0x17, 0x14, SPACE]);
+    settled(plain, "lit ");
+    type_keys(&[BACKSPACE]);
+    settled(plain, "lit");
+    type_keys(&[0x14, 0x26, 0x12, SPACE]);
+    settled(plain, "little ");
+    assert_eq!(layout_of(plain), EN, "раскладка после окончания слова");
 
     // FR-09: клавиши, нажатые во время исправления, не теряются и идут после слова.
     fresh(&service, plain, secret, EN);

@@ -307,3 +307,28 @@ scenarios! {
     erase_whole_word_and_retype: "en", [T("па", "ru"), Bs, Bs, T("привет ", "ru")] => "привет ", "ru";
     double_space: "en", [T("привет  ", "ru")] => "привет  ", "ru";
 }
+
+// Продолжение слова после Backspace, стёршего знак, которого ядро в слове не держит (пробел после
+// слова, буквы прежнего слова): набранное дальше — хвост прежнего слова, а не слово. Его не
+// исправляем до следующего разделителя.
+scenarios! {
+    tail_after_erased_space_ru: "ru", [T("чтоб ", "ru"), Bs, T("ы ", "ru")] => "чтобы ", "ru";
+    tail_after_erased_space_en: "en", [T("wa ", "en"), Bs, T("nt ", "en")] => "want ", "en";
+    tail_after_erased_space_two_layouts: "en", [Setup(only_en_ru), T("lit ", "en"), Bs, T("tle ", "en")] => "little ", "en";
+    tail_after_erased_space_uk: "uk", [T("ли ", "uk"), Bs, T("ше ", "uk")] => "лише ", "uk";
+    tail_retyped_after_erasing_the_ending: "ru", [T("лучше ", "ru"), Bs, Bs, Bs, T("ше ", "ru")] => "лучше ", "ru";
+    tail_after_a_fixed_word: "en", [Setup(default_undo), T("привет ", "ru"), Bs, T("ы ", "ru")] => "приветы ", "ru";
+    tail_erased_and_typed_again: "ru", [T("чтоб ", "ru"), Bs, T("ы", "ru"), Bs, T("ы ", "ru")] => "чтобы ", "ru";
+    tail_with_a_sign: "en", [T("wa ", "en"), Bs, T("nt, ", "en")] => "want, ", "en";
+    word_after_the_tail_is_fixed_as_usual: "en", [T("wa ", "en"), Bs, T("nt ", "en"), T("привет ", "ru")] => "want привет ", "ru";
+    word_after_erased_and_typed_space_is_fixed_as_usual: "en", [T("ok ", "en"), Bs, T(" ", "en"), T("привет ", "ru")] => "ok привет ", "ru";
+    click_ends_the_tail: "en", [T("ok ", "en"), Bs, Click, T("привет ", "ru")] => "okпривет ", "ru";
+    // Хвостом считается только продолжение знаков, которые ядро само видело. Стёрто всё
+    // набранное или больше — перед местом ввода неизвестно что, слово исправляется как обычно.
+    word_after_erasing_everything_typed: "en", [T("ok ", "en"), Bs, Bs, Bs, T("привет ", "ru")] => "привет ", "ru";
+    word_after_erasing_more_than_typed: "en", [T("ok ", "en"), Bs, Bs, Bs, Bs, Bs, T("привет ", "ru")] => "привет ", "ru";
+    word_after_erasing_the_last_word: "en", [T("hello world ", "en"), Bs, Bs, Bs, Bs, Bs, Bs, T("привет ", "ru")] => "hello привет ", "ru";
+    word_after_erasing_one_of_two_spaces: "en", [T("ok  ", "en"), Bs, T("привет ", "ru")] => "ok привет ", "ru";
+    word_after_enter_and_backspace: "en", [T("ok\n", "en"), Bs, T("привет ", "ru")] => "okпривет ", "ru";
+    tail_of_the_word_before_the_last: "en", [T("hello wa ", "en"), Bs, Bs, Bs, Bs, T("nt ", "en")] => "hellont ", "en";
+}
