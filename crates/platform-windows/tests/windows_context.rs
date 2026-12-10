@@ -1,10 +1,11 @@
 //! Сквозная проверка чтения текста у места ввода (функция 2) на настоящем Windows (CI на
 //! windows-latest).
 //!
-//! Сборка: текущая из дерева. Программа: сам тест, пять собственных окон. В четырёх строки
+//! Сборка: текущая из дерева. Программа: сам тест, шесть собственных окон. В четырёх строки
 //! переписки — стандартные элементы STATIC над полем ввода стандартного класса EDIT (обычным
 //! или полем пароля), в одном ещё и кнопка BUTTON; в пятом текст нарисован самим окном и через
-//! UI Automation не отдаётся. Тип поля: EDIT, однострочное. Источник ввода: щелчок мыши через
+//! UI Automation не отдаётся; в шестом над полем стоит список LISTBOX, и фокус ставится на его
+//! строку (так ведёт себя Telegram Desktop после выбора чата). Тип поля: EDIT, однострочное. Источник ввода: щелчок мыши через
 //! `SendInput` (фокус); текст черновика ставится в поле через `SetWindowText`, клавиши не
 //! нажимаются. `ContextReader` вызывается напрямую, без службы исправления. Результат
 //! (язык, источник, отпечаток, время) сверяется автоматически.
@@ -38,13 +39,16 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetForegroundWindow, GetGUIThreadInfo,
-    GetMessageW, GetWindowRect, GetWindowThreadProcessId, RegisterClassExW, SetCursorPos,
-    SetWindowTextW, ShowWindow, TranslateMessage, GUITHREADINFO, MSG, SW_SHOWNA, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_PAINT, WNDCLASSEXW, WS_BORDER, WS_CHILD, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    GetMessageW, GetWindowRect, GetWindowThreadProcessId, RegisterClassExW, SendMessageW,
+    SetCursorPos, SetWindowTextW, ShowWindow, TranslateMessage, GUITHREADINFO, LB_ADDSTRING,
+    LB_SETITEMHEIGHT, MSG, SW_SHOWNA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_PAINT, WM_SETFONT,
+    WNDCLASSEXW, WS_BORDER, WS_CHILD, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 
 const ES_PASSWORD: u32 = 0x20;
 const ES_AUTOHSCROLL: u32 = 0x80;
+/// Список не подгоняет высоту под целое число строк.
+const LBS_NOINTEGRALHEIGHT: u32 = 0x100;
 
 /// Русская переписка: больше 60 букв, есть буквы ы, э, ъ, ё, которых нет в украинском.
 const RU_LINES: [&str; 4] = [
@@ -68,6 +72,16 @@ const PAINTED_LINES: [&str; 3] = [
     "Great, thanks for the quick answer.",
 ];
 /// Черновик на другом языке, чем переписка.
+/// Строки списка над полем: список рисует их сам, UI Automation отдаёт их именами строк
+/// списка, а не текстовыми элементами.
+const LISTED_LINES: [&str; 6] = [
+    "Good morning everyone",
+    "the report is ready",
+    "please review it today",
+    "thanks for your help",
+    "see you at the meeting",
+    "have a nice evening",
+];
 const EN_DRAFT: &str = "Could you please send me the report before our meeting tomorrow";
 
 /// Первое обращение к UI Automation и первое распознавание в процессе — время системы: на
@@ -123,6 +137,8 @@ struct Windows {
     painted: Chat,
     /// Подпись под полем окна с нарисованным текстом; сначала скрыта.
     painted_label: isize,
+    /// Окно со списком над полем; `button` — сам список.
+    listed: Chat,
 }
 
 type WindowProc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
@@ -319,6 +335,79 @@ fn spawn_windows() -> Windows {
         )
         .expect("подпись");
         let _ = UpdateWindow(painted_top);
+        let listed_top = CreateWindowExW(
+            WS_EX_TOPMOST,
+            w!("TypoglotContextTest"),
+            w!(""),
+            WS_POPUP | WS_VISIBLE | WS_BORDER,
+            650,
+            400,
+            364,
+            300,
+            None,
+            None,
+            None,
+            None,
+        )
+        .expect("окно со списком");
+        let listed_list = child(
+            listed_top,
+            w!("LISTBOX"),
+            "",
+            WS_BORDER.0 | LBS_NOINTEGRALHEIGHT,
+            [10, 10, 342, 210],
+        );
+        // Крупный шрифт, как у строк нарисованного окна: по нему работает распознавание.
+        let list_font = CreateFontW(
+            -20,
+            0,
+            0,
+            0,
+            FW_NORMAL.0 as i32,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            ANTIALIASED_QUALITY,
+            FF_DONTCARE.0 as u32,
+            w!("Segoe UI"),
+        );
+        SendMessageW(
+            listed_list,
+            WM_SETFONT,
+            Some(WPARAM(list_font.0 as usize)),
+            Some(LPARAM(1)),
+        );
+        SendMessageW(
+            listed_list,
+            LB_SETITEMHEIGHT,
+            Some(WPARAM(0)),
+            Some(LPARAM(32)),
+        );
+        for line in LISTED_LINES {
+            let text = wide(line);
+            SendMessageW(
+                listed_list,
+                LB_ADDSTRING,
+                Some(WPARAM(0)),
+                Some(LPARAM(text.as_ptr() as isize)),
+            );
+        }
+        let listed_edit = child(
+            listed_top,
+            w!("EDIT"),
+            "",
+            WS_BORDER.0 | ES_AUTOHSCROLL,
+            [10, 226, 342, 30],
+        );
+        let _ = UpdateWindow(listed_top);
+        let listed = Chat {
+            top: listed_top.0 as isize,
+            edit: listed_edit.0 as isize,
+            button: listed_list.0 as isize,
+        };
         let painted = Chat {
             top: painted_top.0 as isize,
             edit: painted_edit.0 as isize,
@@ -331,6 +420,7 @@ fn spawn_windows() -> Windows {
             secret,
             painted,
             painted_label: painted_label.0 as isize,
+            listed,
         })
         .unwrap();
         let mut msg = MSG::default();
@@ -668,5 +758,40 @@ fn context_is_read_from_real_windows() {
     );
     assert_eq!(quiet.reading.lang, None);
     assert_eq!(quiet.screen_ms, 0);
+
+    // Фокус на строке списка, а под списком поле сообщения: так ведёт себя Telegram Desktop
+    // после выбора чата. Местом ввода считается поле, текст над ним распознаётся с экрана:
+    // строки списка программа отдаёт именами строк, а не текстовыми элементами.
+    click(windows.listed.top, windows.listed.button);
+    let list_focus = windows.listed.focus(windows.listed.button);
+    let listed = asker.ask("list_item_above_field", &list_focus, &["en"], true, LIMIT);
+    assert_eq!(listed.status, ContextStatus::Read);
+    assert!(
+        matches!(listed.kind, 50007 | 50008),
+        "тип элемента с фокусом: {}",
+        listed.kind
+    );
+    assert_ne!(
+        listed.trace & context_trace::FIELD_BELOW,
+        0,
+        "ход чтения: {:#x}",
+        listed.trace
+    );
+    if latin.is_some() {
+        assert_eq!(listed.reading.source, Some(Source::Screen));
+        assert!(listed.screen_ms > 0);
+        assert_eq!(listed.reading.lang.as_deref(), Some("en"));
+        assert!(!listed.reading.print.is_empty());
+    } else {
+        assert_eq!(listed.reading.lang, None);
+        assert_eq!(listed.screen_ms, 0);
+    }
+    // Черновик в поле под списком сильнее текста над ним, хотя фокус на строке списка.
+    set_text(windows.listed.edit, EN_DRAFT);
+    let draft = asker.ask("list_item_draft_below", &list_focus, &["en"], false, LIMIT);
+    assert_eq!(draft.status, ContextStatus::Read);
+    assert_eq!(draft.reading.lang.as_deref(), Some("en"));
+    assert_eq!(draft.reading.source, Some(Source::Field));
+    set_text(windows.listed.edit, "");
     assert_eq!(asker.reader.respawns, 0);
 }

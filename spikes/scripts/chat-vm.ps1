@@ -410,7 +410,7 @@ function Chat-Trial([string]$br, [string]$to, [int]$pause, [string]$id, [bool]$c
   $bad = if ($now -ne $to) { 'щелчок не открыл нужный чат' } elseif ($f0.layout -eq $Klid[$to]) { 'начальная раскладка совпала с ожидаемой' } else { '' }
   $ok = (-not $bad) -and ($r.fg.layout -eq $Klid[$to]) -and ($r.text -ceq $Probe[$to])
   $cp = if ($script:ChatPart) { $script:ChatPart } else { 'chats' }
-  $fieldNote = if ($cp -eq 'canvas') { 'textarea #inp (chat.html?stand=1-cv: сообщения нарисованы на холсте, интерфейс английский)' } else { 'textarea #inp (chat.html, режим стенда, интерфейс английский)' }
+  $fieldNote = if ($cp -eq 'listbox') { 'textarea #inp, фокус после щелчка на списке сообщений role=listbox (chat.html?stand=1-lb-cv: сообщения нарисованы на холсте, интерфейс английский)' } elseif ($cp -eq 'canvas') { 'textarea #inp (chat.html?stand=1-cv: сообщения нарисованы на холсте, интерфейс английский)' } else { 'textarea #inp (chat.html, режим стенда, интерфейс английский)' }
   Rec $cp ([ordered]@{ part=$cp; id=$id; app=$AppName[$br]; exe=$r.fg.exe; version=$AppVer[$br]; field=$fieldNote
     action='щелчок мышью по кнопке чата, пауза, клавиша 0x1F'; from_chat=$prev; to_chat=$to; cold=$cold; pause_ms=$pause; pause_real_ms=$real; idle_ms=$idle
     start_layout=$f0.layout; start_fixed=$st.fixed; expected_lang=$to; expected_layout=$Klid[$to]; observed_layout=$r.fg.layout; expected_char=$Probe[$to]; observed_char=$r.text
@@ -591,6 +591,9 @@ function Browser-Proc([string]$br) { if ($br -eq 'edge') { 'msedge' } else { 'ch
 # --- части
 # Часть canvas — та же, но страница открыта с ?stand=1-cv: сообщения нарисованы на холсте, программа их текст не отдаёт
 # (как Telegram Desktop у владельца 10 декабря), и язык виден только на экране. Записи идут с part=canvas.
+# Часть listbox — страница с ?stand=1-lb-cv: то же, и после щелчка по чату фокус стоит на списке сообщений, а не в поле;
+# пробная клавиша уходит в поле (страница переносит фокус по первой букве). Так ведёт себя Telegram Desktop после выбора
+# чата (вторая проба владельца 10 декабря). Записи идут с part=listbox.
 function Run-Chats([string]$br, [string]$part = 'chats', [string]$mode = '1') {
   $script:ChatPart = $part
   $rnd = New-Object Random ($Seed + 1000 * ([array]::IndexOf(@('edge','chrome'), $br) + 1))
@@ -885,6 +888,7 @@ foreach ($part in $Parts) {
   switch ($part) {
     'chats'     { foreach ($b in $Browsers) { Run-Chats $b } }
     'canvas'    { foreach ($b in $Browsers) { Run-Chats $b 'canvas' '1-cv' } }
+    'listbox'   { foreach ($b in $Browsers) { Run-Chats $b 'listbox' '1-lb-cv' } }
     'immediate' { foreach ($b in $Browsers) { Run-Immediate $b } }
     'windows'   { Run-Windows }
     'manual'    { foreach ($b in $Browsers) { Run-Manual $b } }
@@ -892,7 +896,7 @@ foreach ($part in $Parts) {
     'editor'    { Run-Editor }
     'load'      { foreach ($b in $Browsers) { Run-Load $b } }
     'word'      { Run-Word }
-    default     { throw "стенд: неизвестная часть '$part' (есть: chats, canvas, immediate, windows, manual, password, editor, load, word)" }
+    default     { throw "стенд: неизвестная часть '$part' (есть: chats, canvas, listbox, immediate, windows, manual, password, editor, load, word)" }
   }
   "часть {0}: готово за {1:n1} мин" -f $part, ((Get-Date) - $tp).TotalMinutes
 }

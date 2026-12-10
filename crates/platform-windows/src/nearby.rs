@@ -303,6 +303,56 @@ pub fn is_tall(input: &Rect, window: Option<&Rect>) -> bool {
     }
 }
 
+/// Список, его строка или часть строки. Фокус на таком элементе не всегда значит, что набор
+/// идёт в него: программа может пересылать буквы в поле под списком (`field_below`).
+pub fn is_list(kind: u32) -> bool {
+    matches!(kind, kind::LIST | kind::LIST_ITEM | kind::DATA_ITEM)
+}
+
+/// В таком элементе поле сообщения ищется дальше, в его детях: окно, панель, группа, «прочее».
+/// В списки, таблицы и деревья поиск не спускается: строк в них тысячи.
+pub fn is_container(kind: u32) -> bool {
+    const CUSTOM: u32 = 50025;
+    const GROUP: u32 = 50026;
+    const WINDOW: u32 = 50032;
+    const PANE: u32 = 50033;
+    matches!(kind, CUSTOM | GROUP | WINDOW | PANE)
+}
+
+/// Поле сообщения начинается не выше чем на столько точек над нижним краем списка.
+const FIELD_OVERLAP: i32 = 8;
+/// И не ниже чем на столько под ним (при масштабе 100 %): между списком и полем помещается
+/// полоса ответа или вложений, но не другая панель.
+const FIELD_GAP: i32 = 200;
+
+/// Поле сообщения под списком (Telegram Desktop 10 декабря: после выбора чата фокус стоит на
+/// строке списка сообщений, а буквы программа пересылает в поле под списком). `list` — видимая
+/// часть списка, `fields` — поля ввода той же панели. Поле подходит, если начинается сразу под
+/// списком, лежит в его столбце (не меньше половины своей ширины), не узкое и над ним есть
+/// место для переписки (`MIN_ABOVE`). Поле поиска над списком и адресная строка не подходят.
+/// Из подходящих берётся ближайшее к списку; `None` — подходящего нет.
+pub fn field_below(list: &Rect, fields: &[Rect], window: &Rect, scale_pct: u32) -> Option<usize> {
+    if list.is_empty() || window.is_empty() {
+        return None;
+    }
+    fields
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| {
+            let gap = f.top - list.bottom;
+            let shared = f.right.min(list.right) - f.left.max(list.left);
+            !f.is_empty()
+                && f.intersect(window).is_some()
+                && f.width() >= scaled(NARROW_INPUT, scale_pct)
+                && gap >= -scaled(FIELD_OVERLAP, scale_pct)
+                && gap <= scaled(FIELD_GAP, scale_pct)
+                && i64::from(shared) * 2 >= i64::from(f.width())
+                && f.top - window.top >= scaled(MIN_ABOVE, scale_pct)
+        })
+        .min_by_key(|(_, f)| (f.top - list.bottom).abs())
+        .map(|(i, _)| i)
+}
+
 /// Что известно о месте ввода к шагу распознавания с экрана.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Seen {
@@ -820,6 +870,50 @@ mod tests {
             ..silent(Place::Text, Some(INPUT), false, Some(30))
         };
         assert_eq!(screen_shot(&file, 100), None);
+    }
+
+    #[test]
+    fn message_field_right_under_the_list_is_found() {
+        // Размеры окна Telegram Desktop на экране 3440×1440: слева список чатов, справа
+        // список сообщений, под ним поле сообщения, над списком чатов поле поиска.
+        let window = Rect::new(0, 0, 3440, 1392);
+        let messages = Rect::new(1275, 163, 3440, 1346);
+        let message_field = Rect::new(1321, 1355, 3350, 1383);
+        let search = Rect::new(83, 33, 1264, 68);
+        let fields = [search, message_field];
+        assert_eq!(field_below(&messages, &fields, &window, 100), Some(1));
+        // Фокус в списке чатов: поле сообщения не в его столбце, поле поиска над ним.
+        let chats = Rect::new(72, 78, 1275, 1392);
+        assert_eq!(field_below(&chats, &fields, &window, 100), None);
+        // Поле над списком (поиск, адресная строка) не подходит.
+        let files = Rect::new(200, 120, 1800, 1000);
+        let address = Rect::new(200, 60, 1800, 92);
+        assert_eq!(field_below(&files, &[address], &window, 100), None);
+        // Поле далеко под списком: между ними другая панель.
+        let far = Rect::new(200, 1250, 1800, 1280);
+        assert_eq!(field_below(&files, &[far], &window, 100), None);
+        // Узкое поле под списком (номер страницы) столбец переписки не задаёт.
+        let narrow = Rect::new(200, 1004, 300, 1030);
+        assert_eq!(field_below(&files, &[narrow], &window, 100), None);
+        // Из двух подходящих берётся ближайшее к списку.
+        let near = Rect::new(200, 1004, 1800, 1034);
+        let lower = Rect::new(200, 1100, 1800, 1130);
+        assert_eq!(field_below(&files, &[lower, near], &window, 100), Some(1));
+        // Низкое окно: над полем нет места для переписки.
+        let low = Rect::new(0, 0, 800, 150);
+        let short = Rect::new(10, 10, 790, 100);
+        let under = Rect::new(10, 104, 790, 134);
+        assert_eq!(field_below(&short, &[under], &low, 100), None);
+    }
+
+    #[test]
+    fn lists_and_containers_are_told_apart() {
+        assert!(is_list(kind::LIST) && is_list(kind::LIST_ITEM) && is_list(kind::DATA_ITEM));
+        assert!(!is_list(kind::EDIT) && !is_list(kind::BUTTON) && !is_list(50026));
+        assert!(is_container(50026) && is_container(50033) && is_container(50032));
+        assert!(
+            !is_container(kind::LIST) && !is_container(kind::TREE) && !is_container(kind::EDIT)
+        );
     }
 
     #[test]

@@ -353,6 +353,18 @@ impl Rig {
         let from = line.find("\"why\":\"").map_or(0, |i| i + 7);
         line[from..].split('"').next().unwrap_or("").to_string()
     }
+
+    /// Почему ответ не применён: поле `late` последней записи журнала (биты `chat::late`).
+    fn late(&self) -> u32 {
+        let w = self.w.borrow();
+        let line = w.lines.last().cloned().unwrap_or_default();
+        let from = line.find("\"late\":").map_or(line.len(), |i| i + 7);
+        let digits: String = line[from..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        digits.parse().unwrap_or(u32::MAX)
+    }
 }
 
 #[test]
@@ -421,6 +433,8 @@ fn late_answer_does_not_touch_a_started_word() {
     r.answer(text("ru", RU_CHAT));
     assert_eq!(r.layout(), "en");
     assert_eq!(r.why(), "late");
+    // В журнале видно, что помешало: клавиша после запроса и начатое слово.
+    assert_eq!(r.late(), chat::late::ACTION | chat::late::TYPING);
     r.key(KEY_G);
     assert_eq!(r.typed(), "gg");
     // Щелчок в том же чате после этого раскладку тоже не меняет: чат запомнен.
@@ -516,6 +530,8 @@ fn manual_switch_during_the_read_wins() {
     r.answer(text("ru", RU_CHAT));
     assert_eq!(r.layout(), "uk");
     assert_eq!(r.why(), "late");
+    // В журнале видно, что это ручная смена раскладки, а не набор.
+    assert_eq!(r.late(), chat::late::ACTION | chat::late::MANUAL);
     assert!(r.e.controller().manual_lock());
 }
 

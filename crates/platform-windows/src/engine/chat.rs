@@ -116,6 +116,28 @@ pub mod trace {
     /// Распознана область над полем, хотя окно текст отдаёт: над полем букв от программы
     /// слишком мало.
     pub const ABOVE_SILENT: u32 = 1 << 23;
+    /// Фокус на строке списка; местом ввода взято поле сообщения под списком.
+    pub const FIELD_BELOW: u32 = 1 << 24;
+}
+
+/// Биты поля `late` записи журнала: почему ответ чтения не применён (`why=late`).
+pub mod late {
+    /// Фокус уже в другом окне или поле, чем при запросе.
+    pub const FOCUS: u32 = 1;
+    /// Система называет другое окно с фокусом, а контроллер о нём ещё не знает.
+    pub const OS_FOCUS: u32 = 1 << 1;
+    /// После запроса было действие человека: клавиша, кнопка или колесо мыши.
+    pub const ACTION: u32 = 1 << 2;
+    /// Человек набирает слово.
+    pub const TYPING: u32 = 1 << 3;
+    /// Идёт перенабор слова.
+    pub const RETYPE: u32 = 1 << 4;
+    /// В очереди перехвата есть необработанные события.
+    pub const QUEUE: u32 = 1 << 5;
+    /// Пока шло чтение, человек сам сменил раскладку сочетанием клавиш (ADR-009).
+    pub const MANUAL: u32 = 1 << 6;
+    /// Пока шло чтение, раскладка окна сменилась без сочетания клавиш.
+    pub const LAYOUT: u32 = 1 << 7;
 }
 
 /// Настройки функции 2.
@@ -186,6 +208,8 @@ pub(super) struct ChatState {
     /// Окно, в котором язык при входе взят с экрана как у документа (редактор без доступного
     /// текста): после щелчков внутри него экран заново не распознаётся.
     screen_doc: Option<u64>,
+    /// Почему последний ответ не применён (биты `late`); уходит в журнал со следующей записью.
+    stale: u32,
     /// Сколько раз раскладка включена по языку текста или возвращена по ручному выбору.
     pub switches: u32,
     /// Сколько запросов на чтение отправлено.
@@ -359,8 +383,9 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             None => ("", "", 0, 0, 0, 0),
         };
         let (kind, trace, err) = answer.map_or((0, 0, 0), |a| (a.kind, a.trace, a.err));
+        let late = std::mem::take(&mut self.chat.stale);
         let line = format!(
-            "{{\"t\":{},\"ev\":\"context\",\"why\":\"{why}\",\"cause\":\"{}\",\"status\":\"{status}\",\"src\":\"{src}\",\"lang\":\"{}\",\"outcome\":\"{outcome}\",\"letters\":{letters},\"ms\":{ms},\"screen_ms\":{screen_ms},\"nodes\":{nodes},\"kind\":{kind},\"trace\":{trace},\"err\":{err},\"wait_ms\":{wait_ms},\"app\":\"{}\",\"ok\":{ok}}}",
+            "{{\"t\":{},\"ev\":\"context\",\"why\":\"{why}\",\"cause\":\"{}\",\"status\":\"{status}\",\"src\":\"{src}\",\"lang\":\"{}\",\"outcome\":\"{outcome}\",\"letters\":{letters},\"ms\":{ms},\"screen_ms\":{screen_ms},\"nodes\":{nodes},\"kind\":{kind},\"trace\":{trace},\"err\":{err},\"late\":{late},\"wait_ms\":{wait_ms},\"app\":\"{}\",\"ok\":{ok}}}",
             self.os.now(),
             cause.code(),
             safe(lang),
@@ -453,15 +478,32 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         }
         // Раскладку мог сменить сам человек, пока шло чтение: о такой смене ядро узнаёт здесь
         // (ADR-009), и ответ тогда устарел.
-        if self.focus == Some(p.focus) {
-            self.sync_layout(now, false);
+        let synced = if self.focus == Some(p.focus) {
+            self.sync_layout(now, false)
+        } else {
+            None
+        };
+        let mut stale = 0;
+        for (bit, set) in [
+            (late::FOCUS, self.focus != Some(p.focus)),
+            (late::OS_FOCUS, self.os.focus() != self.focus),
+            (late::ACTION, self.ctl.generation() != p.generation),
+            (late::TYPING, self.ctl.buffer_len() > 0),
+            (late::RETYPE, self.ctl.retype_pending()),
+            (late::QUEUE, !self.gate.is_empty()),
+        ] {
+            if set {
+                stale |= bit;
+            }
         }
-        let fresh = self.focus == Some(p.focus)
-            && self.os.focus() == self.focus
-            && self.ctl.generation() == p.generation
-            && self.ctl.buffer_len() == 0
-            && !self.ctl.retype_pending()
-            && self.gate.is_empty();
+        let fresh = stale == 0;
+        // Смена раскладки сама делает ответ устаревшим (она меняет поколение); в журнале видно,
+        // какая это была смена.
+        stale |= match synced {
+            Some(true) => late::MANUAL,
+            Some(false) => late::LAYOUT,
+            None => 0,
+        };
         if answer.status != ContextStatus::Read {
             // Пароль, не поле или чтение не удалось: решать не по чему.
             let failed = answer.status == ContextStatus::Failed;
@@ -503,6 +545,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
                         .get_or_insert(now + Millis::from(self.cfg.chat.enter_ms));
                 }
             }
+            self.chat.stale = stale;
             self.chat_log(
                 "late",
                 p.cause,
