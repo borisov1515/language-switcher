@@ -365,6 +365,15 @@ impl Rig {
         rig
     }
 
+    /// Включить отмену по Backspace (ADR-010): по умолчанию она выключена, отменяет горячая
+    /// клавиша.
+    fn backspace_undoes(mut self) -> Rig {
+        let mut cfg = self.e.cfg.clone();
+        cfg.core.undo_with_backspace = true;
+        self.e.set_config(cfg);
+        self
+    }
+
     /// Поток чтения поля ответил на все запросы.
     fn answer_probes(&mut self) {
         let (tokens, probe) = {
@@ -495,8 +504,20 @@ fn caps_lock_word_is_retyped_in_caps() {
 }
 
 #[test]
-fn backspace_right_after_fix_restores_text_and_layout() {
+fn by_default_backspace_right_after_fix_is_an_ordinary_key() {
+    // Решение владельца от 10 декабря: Backspace нажимают постоянно, отменять им нельзя.
     let mut r = Rig::new("en");
+    r.type_as("привет ", "ru");
+    r.press(scan::BACKSPACE, false);
+    assert_eq!(r.doc(), "привет");
+    assert_eq!(r.layout(), "ru");
+    assert!(r.notes("undo").is_empty());
+    assert_eq!(r.slipped(), 0);
+}
+
+#[test]
+fn backspace_right_after_fix_restores_text_and_layout_when_switched_on() {
+    let mut r = Rig::new("en").backspace_undoes();
     r.type_as("привет ", "ru");
     r.press(scan::BACKSPACE, false);
     assert_eq!(r.doc(), "ghbdtn ");
@@ -518,14 +539,14 @@ fn short_word_is_fixed_together_with_the_next_one_and_undone_with_it() {
     assert_eq!(r.doc(), "я дома ");
     assert_eq!(r.layout(), "ru");
     assert_eq!(r.slipped(), 0);
-    r.press(scan::BACKSPACE, false);
+    r.e.undo_hotkey();
     assert_eq!(r.doc(), "z ljvf ");
     assert_eq!(r.layout(), "en");
 }
 
 #[test]
 fn mouse_click_makes_backspace_ordinary_again() {
-    let mut r = Rig::new("en");
+    let mut r = Rig::new("en").backspace_undoes();
     r.type_as("привет ", "ru");
     r.w.borrow().gate.mouse();
     r.e.pump();
@@ -836,7 +857,7 @@ fn autocomplete_tail_is_deleted_before_erasing() {
 
 #[test]
 fn unconfirmed_layout_leaves_the_word_as_typed() {
-    let mut r = Rig::at_space_with("en", |w| w.switch_ok = false);
+    let mut r = Rig::at_space_with("en", |w| w.switch_ok = false).backspace_undoes();
     r.type_as("привет ", "ru");
     assert_eq!(r.doc(), "ghbdtn ", "те же клавиши вернули исходный текст");
     assert_eq!(r.layout(), "en");
@@ -1156,7 +1177,7 @@ fn popup_keeps_the_undo_of_the_last_fix() {
     assert_eq!(r.doc(), "привет ");
     popup(&mut r, 2);
     editor(&mut r, 1);
-    r.press(scan::BACKSPACE, false);
+    r.e.undo_hotkey();
     assert_eq!(r.doc(), "ghbdtn ");
 }
 
@@ -1380,7 +1401,7 @@ fn short_word_before_is_fixed_together_with_the_start() {
 
 #[test]
 fn backspace_after_the_early_fix_is_an_ordinary_key() {
-    let mut r = Rig::new("en");
+    let mut r = Rig::new("en").backspace_undoes();
     r.type_as("прив", "ru");
     r.press(scan::BACKSPACE, false);
     assert_eq!(r.doc(), "при");
@@ -1392,7 +1413,7 @@ fn backspace_after_the_early_fix_is_an_ordinary_key() {
 
 #[test]
 fn backspace_after_the_word_undoes_the_early_fix() {
-    let mut r = Rig::new("en");
+    let mut r = Rig::new("en").backspace_undoes();
     r.type_as("привет ", "ru");
     r.press(scan::BACKSPACE, false);
     assert_eq!(r.doc(), "ghbdtn ");

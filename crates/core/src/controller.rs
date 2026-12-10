@@ -30,8 +30,8 @@ pub struct Config {
     pub fix_obvious_when_locked: bool,
     /// Исправлять ли, если сведения о поле получить не удалось (ADR-013).
     pub allow_unknown_field: bool,
-    /// Backspace сразу после исправления отменяет его (ADR-010). Если выключено, отмена остаётся
-    /// только по горячей клавише (`Controller::undo_now`).
+    /// Backspace сразу после исправления отменяет его (ADR-010). По умолчанию выключено: отмена
+    /// остаётся только по горячей клавише (`Controller::undo_now`).
     pub undo_with_backspace: bool,
     /// Исправлять начало слова, не дожидаясь разделителя, когда раскладка ясна наверняка
     /// (ADR-038).
@@ -53,7 +53,7 @@ impl Config {
             strict_apps: Vec::new(),
             fix_obvious_when_locked: false,
             allow_unknown_field: false,
-            undo_with_backspace: true,
+            undo_with_backspace: false,
             fix_early: true,
             undo_ttl_ms: 10_000,
             retype_timeout_ms: 1_000,

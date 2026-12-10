@@ -38,6 +38,9 @@ fn classifier() -> Arc<ls_sim::ls_core::classifier::Classifier> {
 
 fn run(start: &str, steps: &[Step]) -> Sim {
     let mut s = Sim::new(classifier(), start);
+    // Таблица описывает и отмену по Backspace (ADR-010), поэтому она здесь включена. По
+    // умолчанию она выключена: строки с `default_undo`.
+    s.ctl.config.undo_with_backspace = true;
     for st in steps {
         match st {
             T(text, meant) => s.type_as(text, meant),
@@ -111,6 +114,10 @@ fn unknown_field(s: &mut Sim) {
 /// Без исправления по началу слова (ADR-038): сценарий проверяет исправление на разделителе.
 fn no_early(s: &mut Sim) {
     s.ctl.config.fix_early = false;
+}
+/// Отмена по Backspace как по умолчанию: выключена.
+fn default_undo(s: &mut Sim) {
+    s.ctl.config.undo_with_backspace = false;
 }
 fn strict_cursor(s: &mut Sim) {
     s.ctl.config.strict_apps = vec!["cursor".into()];
@@ -261,6 +268,8 @@ scenarios! {
 
     // --- отмена ---
     undo_after_space: "en", [T("привет ", "ru"), Bs] => "ghbdtn ", "en";
+    default_backspace_after_space_is_ordinary: "en", [Setup(default_undo), T("привет ", "ru"), Bs] => "привет", "ru";
+    default_backspace_after_punctuation_is_ordinary: "en", [Setup(default_undo), Setup(no_early), T("привет!", "ru"), Bs] => "привет", "ru";
     undo_after_punctuation: "en", [Setup(no_early), T("привет!", "ru"), Bs] => "ghbdtn!", "en";
     // Слово исправлено по началу (ADR-038): знак набран уже в верной раскладке, и Backspace
     // после него стирает знак, как обычно. Отмена — горячей клавишей или после пробела.

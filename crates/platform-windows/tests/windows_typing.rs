@@ -380,20 +380,33 @@ fn typing_is_fixed_undone_and_guarded_on_real_windows() {
     settled(plain, "привет мир hello ");
     assert_eq!(layout_of(plain), EN);
 
-    // FR-12: Backspace сразу после исправления возвращает исходный текст и раскладку. Разделитель
-    // остаётся на месте, как в сценарии симулятора `fr12_backspace_right_after_correction_undoes_it`.
-    type_keys(&[BACKSPACE]);
+    // FR-12: горячая клавиша отмены сразу после исправления возвращает исходный текст и
+    // раскладку. Разделитель остаётся на месте, как в сценарии симулятора
+    // `fr12_hotkey_undoes_the_correction_without_typing_anything`.
+    service.undo_hotkey();
     settled(plain, "привет мир руддщ ");
     assert_eq!(layout_of(plain), RU, "раскладка после отмены");
 
-    // FR-13: после клика мышью отмены нет, Backspace стирает один знак.
+    // FR-12: Backspace сразу после исправления — обычная клавиша (отмена по Backspace по
+    // умолчанию выключена): стёрт один знак, раскладка прежняя.
+    fresh(&service, plain, secret, EN);
+    type_keys(&PRIVET);
+    type_keys(&[SPACE]);
+    settled(plain, "привет ");
+    type_keys(&[BACKSPACE]);
+    settled(plain, "привет");
+    assert_eq!(layout_of(plain), RU, "раскладка после обычного Backspace");
+
+    // FR-13: после клика мышью отмены нет, горячая клавиша ничего не меняет.
     fresh(&service, plain, secret, EN);
     type_keys(&PRIVET);
     type_keys(&[SPACE]);
     settled(plain, "привет ");
     click(plain);
-    type_keys(&[BACKSPACE]);
-    settled(plain, "привет");
+    service.undo_hotkey();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(text(plain), "привет ", "отмена после клика мышью");
+    assert_eq!(layout_of(plain), RU);
 
     // FR-09: клавиши, нажатые во время исправления, не теряются и идут после слова.
     fresh(&service, plain, secret, EN);
@@ -483,7 +496,7 @@ fn typing_is_fixed_undone_and_guarded_on_real_windows() {
 
     // ADR-038: начало слова не оставляет сомнений — исправление на четвёртой букве, остальное
     // человек набирает уже в новой раскладке, на пробеле ничего не происходит.
-    service.configure(early_cfg);
+    service.configure(early_cfg.clone());
     fresh(&service, plain, secret, EN);
     type_keys(&PRIVET[..4]);
     settled(plain, "прив");
@@ -527,16 +540,29 @@ fn typing_is_fixed_undone_and_guarded_on_real_windows() {
     );
     println!("пакетный набор без пауз, исправление по началу слова: {got:?}");
 
-    // FR-12: Backspace сразу после слова возвращает его целиком, как набрал человек. Идёт
-    // последним: отменённое слово запоминается как «не трогать» в этой программе, и
-    // сценарии выше после него перестали бы исправляться.
+    // FR-12: горячая клавиша сразу после слова возвращает его целиком, как набрал человек.
+    // Идёт после сценариев со словом «привет»: отменённое слово запоминается как «не трогать»
+    // в этой программе, и они после него перестали бы исправляться.
     fresh(&service, plain, secret, EN);
     type_keys(&PRIVET);
     type_keys(&[SPACE]);
     settled(plain, "привет ");
-    type_keys(&[BACKSPACE]);
+    service.undo_hotkey();
     settled(plain, "ghbdtn ");
     assert_eq!(layout_of(plain), EN, "раскладка после отмены");
+
+    // ADR-010: отмена по Backspace, включённая в настройках. Слово другое: «привет» уже
+    // запомнено как «не трогать».
+    let mut backspace_cfg = early_cfg.clone();
+    backspace_cfg.core.undo_with_backspace = true;
+    service.configure(backspace_cfg);
+    fresh(&service, plain, secret, EN);
+    type_keys(&MIR);
+    type_keys(&[SPACE]);
+    settled(plain, "мир ");
+    type_keys(&[BACKSPACE]);
+    settled(plain, "vbh ");
+    assert_eq!(layout_of(plain), EN, "раскладка после отмены по Backspace");
 
     let stats = service.stats();
     println!(

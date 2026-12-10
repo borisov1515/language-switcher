@@ -6,7 +6,8 @@ use crate::hotkey::{Hotkey, Key};
 use crate::layouts::SavedLayout;
 use serde::{Deserialize, Deserializer, Serialize};
 
-pub const SETTINGS_VERSION: u32 = 1;
+/// Версия 2 (10 декабря 2026): отмена по Backspace выключена по умолчанию.
+pub const SETTINGS_VERSION: u32 = 2;
 
 /// Действия, которые можно повесить на горячую клавишу.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -115,7 +116,8 @@ pub struct Settings {
     pub fix_typing: bool,
     /// Функция 2: включать язык чата до первой буквы.
     pub chat_language: bool,
-    /// Backspace сразу после исправления отменяет его (ADR-010).
+    /// Backspace сразу после исправления отменяет его (ADR-010). По умолчанию выключено:
+    /// отмена остаётся на горячей клавише.
     pub undo_with_backspace: bool,
     /// Исправлять слово по его началу, не дожидаясь пробела, когда начало не оставляет
     /// сомнений (ADR-038).
@@ -137,7 +139,7 @@ impl Default for Settings {
             layouts: Vec::new(),
             fix_typing: true,
             chat_language: true,
-            undo_with_backspace: true,
+            undo_with_backspace: false,
             fix_early: true,
             fix_obvious_when_locked: false,
             paused: false,
@@ -158,6 +160,11 @@ impl Settings {
                 "файл настроек новее программы (версия {}, умею {SETTINGS_VERSION})",
                 s.version
             ));
+        }
+        if s.version < 2 {
+            // До версии 2 отмена по Backspace была включена по умолчанию и попадала в файл не
+            // по выбору человека. Кому она нужна, включит её в настройках заново.
+            s.undo_with_backspace = false;
         }
         s.normalize();
         Ok(s)
@@ -199,6 +206,28 @@ mod tests {
     fn defaults_roundtrip_through_json() {
         let s = Settings::default();
         assert_eq!(Settings::from_json(&s.to_json()).unwrap(), s);
+    }
+
+    #[test]
+    fn backspace_undo_is_off_by_default_and_the_undo_hotkey_stays() {
+        let s = Settings::default();
+        assert!(!s.undo_with_backspace);
+        assert_eq!(s.hotkeys.undo.unwrap().to_string(), "Pause");
+        assert!(!Settings::from_json("{}").unwrap().undo_with_backspace);
+    }
+
+    #[test]
+    fn file_of_version_1_gets_backspace_undo_switched_off() {
+        // В версии 1 отмена по Backspace была включена по умолчанию и записывалась в файл.
+        let s = Settings::from_json(r#"{"version": 1, "undo_with_backspace": true}"#).unwrap();
+        assert!(!s.undo_with_backspace);
+        assert_eq!(s.version, SETTINGS_VERSION);
+    }
+
+    #[test]
+    fn file_of_version_2_keeps_backspace_undo_switched_on_by_the_owner() {
+        let s = Settings::from_json(r#"{"version": 2, "undo_with_backspace": true}"#).unwrap();
+        assert!(s.undo_with_backspace);
     }
 
     #[test]
