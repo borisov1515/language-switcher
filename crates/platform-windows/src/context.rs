@@ -40,7 +40,7 @@ use windows::Win32::UI::Accessibility::{
     AutomationElementMode_None, CUIAutomation, IUIAutomation, IUIAutomationCacheRequest,
     IUIAutomationCondition, IUIAutomationElement, IUIAutomationTextPattern,
     IUIAutomationTreeWalker, IUIAutomationValuePattern, TextPatternRangeEndpoint_End,
-    TextPatternRangeEndpoint_Start, TextUnit_Character, TreeScope_Descendants,
+    TextPatternRangeEndpoint_Start, TextUnit_Character, TreeScope_Children, TreeScope_Descendants,
     UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_IsOffscreenPropertyId,
     UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_TextPatternId, UIA_ValuePatternId,
 };
@@ -68,6 +68,16 @@ const SLOW_WINDOW: Duration = Duration::from_millis(300);
 const SLOW_WINDOWS: usize = 32;
 /// Подъём по предкам поля прекращается, если занял больше.
 const WALK_BUDGET: Duration = Duration::from_millis(150);
+/// Поиск поля сообщения под списком (`Uia::field_below`): не дольше, не больше стольких
+/// запросов «дети элемента», не выше стольких предков списка, не глубже стольких уровней под
+/// предком, не больше стольких детей одного элемента.
+const FIELD_SEARCH: Duration = Duration::from_millis(120);
+const FIELD_SEARCH_CALLS: usize = 24;
+const FIELD_SEARCH_UP: usize = 4;
+const FIELD_SEARCH_DOWN: usize = 3;
+const FIELD_SEARCH_CHILDREN: i32 = 64;
+/// Список ищется не дальше стольких предков элемента с фокусом.
+const LIST_WITHIN: usize = 3;
 /// Сколько предков поля просматривается самое большее.
 const MAX_DEPTH: usize = 48;
 /// Сколько видимых элементов одной области разбирается самое большее (последние по порядку
@@ -485,6 +495,113 @@ impl Uia {
         found
     }
 
+    /// Поля ввода в поддереве `root` не глубже `FIELD_SEARCH_DOWN`: в списки, таблицы и сами
+    /// поля поиск не спускается. Каждый запрос возвращает детей одного элемента.
+    fn fields_under(
+        &self,
+        root: &IUIAutomationElement,
+        calls: &mut usize,
+        nodes: &mut u32,
+        clock: Instant,
+    ) -> Vec<(IUIAutomationElement, Rect)> {
+        let mut out = Vec::new();
+        let (Some(cache), Some(visible)) = (self.up.as_ref(), self.visible.as_ref()) else {
+            return out;
+        };
+        let mut queue = std::collections::VecDeque::from([(root.clone(), 0usize)]);
+        while let Some((el, depth)) = queue.pop_front() {
+            if *calls >= FIELD_SEARCH_CALLS || clock.elapsed() >= FIELD_SEARCH {
+                self.mark(trace::OUT_OF_TIME);
+                break;
+            }
+            *calls += 1;
+            let Some(children) =
+                self.keep(unsafe { el.FindAllBuildCache(TreeScope_Children, visible, cache) })
+            else {
+                continue;
+            };
+            let count = unsafe { children.Length() }.unwrap_or(0);
+            *nodes = nodes.saturating_add(count.max(0) as u32);
+            for i in 0..count.min(FIELD_SEARCH_CHILDREN) {
+                let Ok(child) = (unsafe { children.GetElement(i) }) else {
+                    continue;
+                };
+                let kind = unsafe { child.CachedControlType() }.map_or(0, |t| t.0 as u32);
+                if matches!(kind, nearby::kind::EDIT | nearby::kind::DOCUMENT) {
+                    if let Some(rect) = rect_of(unsafe { child.CachedBoundingRectangle() }) {
+                        out.push((child, rect));
+                    }
+                } else if nearby::is_container(kind) && depth + 1 < FIELD_SEARCH_DOWN {
+                    queue.push_back((child, depth + 1));
+                }
+            }
+        }
+        out
+    }
+
+    /// Поле сообщения под списком, на строке которого стоит фокус (`nearby::field_below`).
+    /// Список — сам элемент с фокусом или его ближайший предок; поле ищется в предках списка,
+    /// от ближнего к дальнему, пока не найдётся подходящее.
+    fn field_below(
+        &self,
+        el: &IUIAutomationElement,
+        kind: u32,
+        top: HWND,
+        window: &Rect,
+        nodes: &mut u32,
+    ) -> Option<IUIAutomationElement> {
+        let (walker, cache) = (self.walker.as_ref()?, self.up.as_ref()?);
+        if top.0.is_null() {
+            return None;
+        }
+        let clock = Instant::now();
+        let scale = scale_of(top);
+        let mut list: Option<Rect> = None;
+        if kind == nearby::kind::LIST {
+            list = Some(rect_of(unsafe { el.CurrentBoundingRectangle() })?.intersect(window)?);
+        }
+        let (mut cur, mut calls, mut above) = (el.clone(), 0usize, 0usize);
+        for step in 0..MAX_DEPTH {
+            if clock.elapsed() >= FIELD_SEARCH {
+                self.mark(trace::OUT_OF_TIME);
+                return None;
+            }
+            let parent = self.keep(unsafe { walker.GetParentElementBuildCache(&cur, cache) })?;
+            *nodes += 1;
+            let rect = rect_of(unsafe { parent.CachedBoundingRectangle() });
+            let is_top = unsafe { parent.CachedNativeWindowHandle() }.is_ok_and(|h| h == top);
+            let Some(seen) = list else {
+                // Список ещё не найден: это он или идём выше.
+                let found = unsafe { parent.CachedControlType() }
+                    .is_ok_and(|t| t.0 as u32 == nearby::kind::LIST);
+                if found {
+                    list = Some(rect?.intersect(window)?);
+                } else if is_top || step + 1 >= LIST_WITHIN {
+                    return None;
+                }
+                cur = parent;
+                continue;
+            };
+            // Видимая часть списка: то, что не обрезано его предками.
+            let seen = match rect {
+                Some(r) => seen.intersect(&r)?,
+                None => seen,
+            };
+            list = Some(seen);
+            let fields = self.fields_under(&parent, &mut calls, nodes, clock);
+            let rects: Vec<Rect> = fields.iter().map(|(_, r)| *r).collect();
+            if let Some(i) = nearby::field_below(&seen, &rects, window, scale) {
+                return fields.into_iter().nth(i).map(|(el, _)| el);
+            }
+            above += 1;
+            if is_top || above >= FIELD_SEARCH_UP || calls >= FIELD_SEARCH_CALLS {
+                return None;
+            }
+            cur = parent;
+        }
+        None
+    }
+
     /// Видимые элементы области одним запросом: текстовые (с текстом) и элементы управления,
     /// подписи внутри которых к переписке не относятся. `None` — запрос не удался.
     fn visible_nodes(&self, scope: &IUIAutomationElement, nodes: &mut u32) -> Option<Vec<Node>> {
@@ -563,12 +680,30 @@ impl Uia {
             None => return failed,
         }
         self.kind.set(control_type(&el));
-        let place = nearby::place(self.kind.get(), || editable_value(&el));
+        let top = HWND(focus.top as usize as *mut core::ffi::c_void);
+        let window = window_rect(top);
+        // Фокус на строке списка, а под списком поле сообщения: набор уйдёт в поле, и местом
+        // ввода считается оно. В журнале остаётся тип элемента с фокусом и бит `FIELD_BELOW`.
+        let (mut el, mut kind) = (el, self.kind.get());
+        if nearby::is_list(kind) {
+            let field = window
+                .as_ref()
+                .and_then(|window| self.field_below(&el, kind, top, window, nodes));
+            if let Some(field) = field {
+                match is_password(&field) {
+                    Some(false) => {}
+                    Some(true) => return (ContextStatus::Password, Reading::empty()),
+                    None => return failed,
+                }
+                self.mark(trace::FIELD_BELOW);
+                kind = nearby::kind::EDIT;
+                el = field;
+            }
+        }
+        let place = nearby::place(kind, || editable_value(&el));
         if place == Place::NotText {
             return (ContextStatus::NotText, Reading::empty());
         }
-        let top = HWND(focus.top as usize as *mut core::ffi::c_void);
-        let window = window_rect(top);
         let input = unsafe { rect_of(el.CurrentBoundingRectangle()) };
         if window.is_none() {
             self.mark(trace::NO_WINDOW_RECT);
@@ -688,7 +823,7 @@ impl Uia {
             };
             let seen = Seen {
                 place,
-                kind: self.kind.get(),
+                kind,
                 input,
                 window,
                 field_has_text: !field.trim().is_empty(),
