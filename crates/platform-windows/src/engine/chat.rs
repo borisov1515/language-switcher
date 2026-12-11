@@ -19,6 +19,10 @@ pub struct ContextRequest {
     pub langs: Vec<String>,
     /// Можно ли распознавать текст с экрана, если программа его не отдаёт.
     pub screen: bool,
+    /// В этом окне человек уже набирал слова. Без этого окно, где места для набора не видно
+    /// (фокус на панели или самом окне: Проводник, программа с собственной отрисовкой), не
+    /// читается и раскладку не меняет (ADR-039, «Окно без места ввода»).
+    pub typed: bool,
 }
 
 /// Чем закончилось чтение.
@@ -118,6 +122,9 @@ pub mod trace {
     pub const ABOVE_SILENT: u32 = 1 << 23;
     /// Фокус на строке списка; местом ввода взято поле сообщения под списком.
     pub const FIELD_BELOW: u32 = 1 << 24;
+    /// Места для набора не видно (панель, окно), и в этом окне человек ещё не набирал слов:
+    /// ничего не читалось.
+    pub const NO_PLACE: u32 = 1 << 25;
 }
 
 /// Биты поля `late` записи журнала: почему ответ чтения не применён (`why=late`).
@@ -482,9 +489,18 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             focus,
             sent: now,
         });
+        let typed = !self
+            .ctl
+            .window_languages(Some(&FieldInfo {
+                app: self.app.name.clone(),
+                window: focus.top,
+                ..FieldInfo::default()
+            }))
+            .is_empty();
         let req = ContextRequest {
             token: self.chat.token,
             langs: self.chat_langs(),
+            typed,
             // Документ, распознанный с экрана при входе в окно, после каждого щелчка заново
             // не распознаётся: это дорого, а «другого чата» в документе нет.
             screen: self.cfg.chat.screen
