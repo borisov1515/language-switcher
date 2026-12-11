@@ -387,6 +387,9 @@ pub struct Seen {
     /// Над полем программа дала меньше букв, чем нужно, чтобы назвать язык: поиск ничего не
     /// нашёл (или нашёл одно имя собеседника), не удался или не успел начаться.
     pub few_above: bool,
+    /// Букв над полем программа дала достаточно, но язык по ним не назван: ближайшие строки
+    /// на одном языке, остальные на другом (`Outcome::Mixed`).
+    pub mixed_above: bool,
     /// Страница, в которой лежит поле: самый дальний предок с типом «документ». У браузера
     /// это область сайта без вкладок и адресной строки.
     pub page: Option<Rect>,
@@ -401,12 +404,20 @@ pub struct Shot {
     /// Распознаётся сам документ, в котором идёт набор, а не переписка над полем. Отпечаток
     /// чата по такому тексту не снимается: в другом месте документа текст другой.
     pub document: bool,
+    /// Та же область над полем, но выше (`TALL_SHOT_HEIGHT`): её распознают, когда в обычной
+    /// букв оказалось меньше, чем нужно для языка. `None` — выше некуда или область не над
+    /// полем.
+    pub taller: Option<Rect>,
 }
 
 /// Меньше этого по любой стороне область не распознаётся.
 const MIN_SHOT: i32 = 48;
 /// Высота области над полем ввода при масштабе 100 %.
 const SHOT_HEIGHT: i32 = 400;
+/// Высота увеличенной области над полем при масштабе 100 %. В Telegram владельца 11 декабря
+/// в обычную область попадало 6–19 букв: последние сообщения без текста или короткие, а
+/// для языка нужно 40 букв.
+const TALL_SHOT_HEIGHT: i32 = 1200;
 /// Поле уже этого (при масштабе 100 %) своей шириной столбец переписки не задаёт.
 const NARROW_INPUT: i32 = 240;
 /// Ширина области над узким полем при масштабе 100 %.
@@ -430,6 +441,11 @@ fn scaled(px: i32, scale_pct: u32) -> i32 {
 
 /// Область над полем ввода: ширина поля, несколько сотен точек вверх, в пределах окна.
 fn region_above(input: &Rect, window: &Rect, scale_pct: u32) -> Option<Rect> {
+    region_above_of(input, window, scale_pct, SHOT_HEIGHT)
+}
+
+/// То же заданной высоты (при масштабе 100 %).
+fn region_above_of(input: &Rect, window: &Rect, scale_pct: u32, height: i32) -> Option<Rect> {
     let (mut left, mut right) = (input.left, input.right);
     if input.width() < scaled(NARROW_INPUT, scale_pct) {
         let half = scaled(SHOT_WIDTH, scale_pct) / 2;
@@ -437,10 +453,15 @@ fn region_above(input: &Rect, window: &Rect, scale_pct: u32) -> Option<Rect> {
         left = cx - half;
         right = cx + half;
     }
-    let top = input.top - scaled(SHOT_HEIGHT, scale_pct);
+    let top = input.top - scaled(height, scale_pct);
     Rect::new(left, top, right, input.top)
         .intersect(window)
         .and_then(usable)
+}
+
+/// Увеличенная область над полем, если она выше обычной `rect`.
+fn taller_above(input: &Rect, window: &Rect, scale_pct: u32, rect: &Rect) -> Option<Rect> {
+    region_above_of(input, window, scale_pct, TALL_SHOT_HEIGHT).filter(|t| t.top < rect.top)
 }
 
 /// Область окна, когда о месте ввода ничего не известно: без левой трети (там обычно список
@@ -488,10 +509,17 @@ pub fn holder(ancestors: impl IntoIterator<Item = Rect>, window: &Rect) -> Optio
 ///   списка с изменяемым именем (файл в Проводнике) тоже «место набора», но над ней список
 ///   файлов, а не переписка.
 ///
+/// * букв над полем программа дала достаточно, но ближайшие к полю говорят о другом языке,
+///   чем остальные (`Seen::mixed_above`): распознаётся та же область над полем. Программа
+///   отдаёт и то, чего на экране нет: в окне Claude владельца 11 декабря три четверти
+///   латинских букв над полем давали служебные подписи для программ чтения с экрана
+///   (невидимый текст у каждой строки сообщения, ближайший к полю элемент целиком из него),
+///   а видимая переписка была русской. Что видит человек, знает только экран.
+///
 /// Над адресной строкой под вкладками и над полем поиска у верхнего края окна области такой
 /// высоты нет, и распознавания там нет: заголовки вкладок и окна язык не определяют. Нет его
-/// и тогда, когда программа дала над полем достаточно букв: ей видно лучше, даже если язык
-/// по ним не назван (смесь языков).
+/// и тогда, когда программа дала над полем достаточно букв и они не спорят между собой, пусть
+/// язык по ним и не назван (чужой язык): ей видно лучше.
 pub fn screen_shot(seen: &Seen, scale_pct: u32) -> Option<Shot> {
     let window = seen.window.filter(|w| !w.is_empty())?;
     let input = seen.input.and_then(|r| r.intersect(&window));
@@ -502,6 +530,7 @@ pub fn screen_shot(seen: &Seen, scale_pct: u32) -> Option<Shot> {
             rect,
             bottom_first: false,
             document,
+            taller: None,
         })
     };
     if text && tall && !seen.field_has_text {
@@ -517,7 +546,7 @@ pub fn screen_shot(seen: &Seen, scale_pct: u32) -> Option<Shot> {
     if !blind {
         // Окно текст отдаёт, но над полем его нет.
         let entry = matches!(seen.kind, kind::EDIT | kind::DOCUMENT);
-        if !(text && entry && seen.few_above) || tall {
+        if !(text && entry && (seen.few_above || seen.mixed_above)) || tall {
             return None;
         }
         let bounds = seen
@@ -532,6 +561,7 @@ pub fn screen_shot(seen: &Seen, scale_pct: u32) -> Option<Shot> {
                 rect,
                 bottom_first: true,
                 document: false,
+                taller: taller_above(&full, &bounds, scale_pct, &rect),
             });
     }
     match (seen.input, input) {
@@ -540,6 +570,7 @@ pub fn screen_shot(seen: &Seen, scale_pct: u32) -> Option<Shot> {
                 rect,
                 bottom_first: true,
                 document: false,
+                taller: taller_above(&full, &window, scale_pct, &rect),
             })
         }
         // Панель в части окна: распознаётся она сама.
@@ -815,6 +846,7 @@ mod tests {
             window_texts: texts,
             holder: None,
             few_above: false,
+            mixed_above: false,
             page: None,
         }
     }
@@ -829,14 +861,45 @@ mod tests {
 
     #[test]
     fn window_that_gives_enough_text_above_the_input_is_never_recognized_from_screen() {
-        // Программа дала над полем достаточно букв (пусть язык по ним и не назван): ей видно
-        // лучше.
+        // Программа дала над полем достаточно букв, и они не спорят между собой (пусть язык
+        // по ним и не назван): ей видно лучше.
         assert_eq!(
             screen_shot(&seen(Place::Text, Some(INPUT), false, Some(3)), 100),
             None
         );
         assert_eq!(
             screen_shot(&seen(Place::Text, Some(INPUT), false, None), 100),
+            None
+        );
+    }
+
+    #[test]
+    fn text_above_that_argues_with_itself_is_checked_on_the_screen() {
+        // Окно Claude владельца: над полем сотни букв, ближайшие латинские (невидимые
+        // служебные подписи), остальные русские. Распознаётся область над полем.
+        let mixed = |place, input, kind| Seen {
+            mixed_above: true,
+            kind,
+            ..seen(place, input, false, Some(40))
+        };
+        let shot = screen_shot(&mixed(Place::Text, Some(INPUT), kind::EDIT), 100).unwrap();
+        assert_eq!(shot.rect, region_above(&INPUT, &WINDOW, 100).unwrap());
+        assert!(shot.bottom_first && !shot.document);
+        // Не поле ввода (строка списка с изменяемым именем): над ней не переписка.
+        assert_eq!(
+            screen_shot(&mixed(Place::Text, Some(INPUT), kind::LIST_ITEM), 100),
+            None
+        );
+        // Высокое поле: текст над курсором, а не над полем.
+        let editor = Rect::new(0, 60, 1000, 700);
+        assert_eq!(
+            screen_shot(
+                &Seen {
+                    field_has_text: true,
+                    ..mixed(Place::Text, Some(editor), kind::EDIT)
+                },
+                100
+            ),
             None
         );
     }
@@ -863,6 +926,33 @@ mod tests {
             screen_shot(&silent(Place::Text, Some(lower), false, Some(40)), 150),
             None
         );
+    }
+
+    #[test]
+    fn taller_region_above_the_input_is_offered_when_there_is_room() {
+        // Окно 1000×700: над полем 640 точек, обычная область 400, выше есть ещё 240.
+        let shot = screen_shot(&silent(Place::Text, Some(INPUT), false, Some(3)), 100).unwrap();
+        assert_eq!(shot.rect, Rect::new(320, 240, 900, 640));
+        assert_eq!(shot.taller, Some(Rect::new(320, 0, 900, 640)));
+        // Telegram владельца: окно 3440×1392, поле у нижнего края. Увеличенная область — 1200
+        // точек, до верха окна не доходит.
+        let window = Rect::new(0, 0, 3440, 1392);
+        let field = Rect::new(640, 1330, 3400, 1380);
+        let wide = Seen {
+            window: Some(window),
+            ..silent(Place::Text, Some(field), false, Some(3))
+        };
+        let shot = screen_shot(&wide, 100).unwrap();
+        assert_eq!(shot.rect, Rect::new(640, 930, 3400, 1330));
+        assert_eq!(shot.taller, Some(Rect::new(640, 130, 3400, 1330)));
+        // Поле в 300 точках под верхом окна: выше обычной области ничего нет.
+        let high = Rect::new(320, 300, 900, 340);
+        let shot = screen_shot(&silent(Place::Text, Some(high), false, Some(3)), 100).unwrap();
+        assert_eq!(shot.taller, None);
+        // Документ распознаётся целиком: области «над полем» у него нет.
+        let doc = screen_shot(&seen(Place::Text, Some(WINDOW), false, None), 100).unwrap();
+        assert!(doc.document);
+        assert_eq!(doc.taller, None);
     }
 
     #[test]
