@@ -85,6 +85,8 @@ const LIST_WITHIN: usize = 3;
 const NO_FIELD_FOR: Duration = Duration::from_secs(10);
 /// Сколько таких списков помнится.
 const NO_FIELD_LISTS: usize = 16;
+/// Сколько времени самое большее ищется страница среди предков элемента без места ввода.
+const PAGE_SEARCH: Duration = Duration::from_millis(60);
 /// Сколько предков поля просматривается самое большее.
 const MAX_DEPTH: usize = 48;
 /// Сколько видимых элементов одной области разбирается самое большее (последние по порядку
@@ -390,6 +392,42 @@ impl Uia {
                 None
             }
         }
+    }
+
+    /// Лежит ли элемент внутри страницы или документа: есть ли среди его предков до окна
+    /// верхнего уровня элемент с типом «документ». Не дольше `PAGE_SEARCH`.
+    fn inside_page(&self, el: &IUIAutomationElement, top: HWND, nodes: &mut u32) -> bool {
+        let (Some(walker), Some(cache)) = (&self.walker, &self.up) else {
+            return false;
+        };
+        let clock = Instant::now();
+        unsafe {
+            if top.0.is_null() || el.CurrentNativeWindowHandle().unwrap_or_default() == top {
+                return false;
+            }
+            let mut cur = el.clone();
+            for _ in 0..MAX_DEPTH {
+                if clock.elapsed() >= PAGE_SEARCH {
+                    self.mark(trace::OUT_OF_TIME);
+                    return false;
+                }
+                let Some(parent) = self.keep(walker.GetParentElementBuildCache(&cur, cache)) else {
+                    return false;
+                };
+                *nodes += 1;
+                if parent
+                    .CachedControlType()
+                    .is_ok_and(|t| t.0 as u32 == nearby::kind::DOCUMENT)
+                {
+                    return true;
+                }
+                if parent.CachedNativeWindowHandle().is_ok_and(|h| h == top) {
+                    return false;
+                }
+                cur = parent;
+            }
+        }
+        false
     }
 
     /// Где искать текст над полем: ближайший предок поля, который заметно выше него, и всё
@@ -762,6 +800,10 @@ impl Uia {
         }
         let place = nearby::place(kind, || editable_value(&el));
         if place == Place::NotText {
+            return (ContextStatus::NotText, Reading::empty());
+        }
+        if !nearby::readable(place, req.typed, || self.inside_page(&el, top, nodes)) {
+            self.mark(trace::NO_PLACE);
             return (ContextStatus::NotText, Reading::empty());
         }
         let input = unsafe { rect_of(el.CurrentBoundingRectangle()) };

@@ -526,6 +526,7 @@ impl Asker {
                 token: self.token,
                 langs: langs(list),
                 screen,
+                typed: true,
             },
         );
         loop {

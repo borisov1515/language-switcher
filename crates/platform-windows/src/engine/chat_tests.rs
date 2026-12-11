@@ -667,6 +667,9 @@ fn answer_for_a_window_already_left_is_dropped() {
 fn window_without_text_takes_the_language_typed_there() {
     let mut r = Rig::new("ru");
     r.enter(CHAT, "chat");
+    // В окне ещё ничего не набирали: читателю это сказано (окно без места ввода он тогда
+    // не читает).
+    assert!(!r.w.borrow().requests[0].typed);
     r.answer(Reading::empty());
     // Три русских слова в этом окне.
     for word in [[0x22u16, 0x23, 0x30, 0x20, 0x14, 0x31]; 3] {
@@ -681,6 +684,10 @@ fn window_without_text_takes_the_language_typed_there() {
     r.answer(text("en", EN_CHAT));
     assert_eq!(r.layout(), "en");
     r.enter(CHAT, "chat");
+    assert!(
+        r.w.borrow().requests[0].typed,
+        "в этом окне слова уже набирали"
+    );
     r.answer(Reading::empty());
     assert_eq!((r.layout().as_str(), r.why().as_str()), ("ru", "switch"));
     assert!(r
