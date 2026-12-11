@@ -72,6 +72,22 @@ pub struct Detection {
     /// словарю (подробно — `Options::min_known_pct`). 0 — ведущего языка нет либо у него нет
     /// словаря.
     pub known_pct: u8,
+    /// Состав текста в числах: по ним в журнале причин видно, почему язык не назван.
+    pub shape: Shape,
+}
+
+/// Состав прочитанного текста: только числа, текста в нём нет (NFR-06). Три части текста —
+/// самые близкие к месту ввода буквы (`Options::head_letters`), ближняя часть
+/// (`Options::near_letters`) и весь текст; письменность считается так же, как при решении
+/// (латинская вставка в строке другой письменности — буквы этой строки).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Shape {
+    /// Доли латиницы и кириллицы в процентах букв: самые близкие буквы, ближняя часть, весь
+    /// текст (по два числа на часть).
+    pub pct: [u8; 6],
+    /// Очки языков одной письменности (русский против украинского): лучший и второй в
+    /// ближней части, лучший и второй во всём тексте. Нули — соперников нет.
+    pub scores: [u32; 4],
 }
 
 /// Письменность языка: от неё зависит первый шаг (латиница или кириллица).
@@ -475,6 +491,33 @@ struct Verdict {
     letters: u32,
     scores: [u32; MAX_LANGS],
     known_pct: u8,
+    /// Буквы по письменностям.
+    by_kind: [u32; 3],
+}
+
+impl Verdict {
+    /// Доли латиницы и кириллицы в процентах.
+    fn pct(&self) -> [u8; 2] {
+        [Kind::Latin, Kind::Cyrillic].map(|k| {
+            (u64::from(self.by_kind[k as usize]) * 100)
+                .checked_div(u64::from(self.letters))
+                .unwrap_or(0) as u8
+        })
+    }
+
+    /// Очки лучшего языка и второго за ним.
+    fn top_scores(&self) -> [u32; 2] {
+        let (mut best, mut second) = (0u32, 0u32);
+        for s in self.scores {
+            if s > best {
+                second = best;
+                best = s;
+            } else if s > second {
+                second = s;
+            }
+        }
+        [best, second]
+    }
 }
 
 fn judge(words: &[Word], scripts: &[Option<Kind>], has_dict: u16, script_pct: u8) -> Verdict {
@@ -492,6 +535,7 @@ fn judge(words: &[Word], scripts: &[Option<Kind>], has_dict: u16, script_pct: u8
         letters,
         scores: [0; MAX_LANGS],
         known_pct: 0,
+        by_kind,
     };
     let mut cands = 0u16;
     for (i, s) in scripts.iter().enumerate().take(MAX_LANGS) {
@@ -646,20 +690,30 @@ pub fn detect_with<'a>(
         }
     }
     let (words, scripts, letters) = (reader.words, reader.scripts, reader.letters);
+    let min_letters = options.min_letters.max(1);
+    let judge = |len: usize| judge(&words[..len], &scripts, has_dict, options.script_pct);
+    let near_len = prefix(&words, options.near_letters.max(min_letters));
+    let head_len = prefix(&words, options.head_letters.max(min_letters));
+    let near = judge(near_len);
+    let shape = {
+        let (head, all) = (judge(head_len), judge(words.len()));
+        let (h, n, a) = (head.pct(), near.pct(), all.pct());
+        let (ns, als) = (near.top_scores(), all.top_scores());
+        Shape {
+            pct: [h[0], h[1], n[0], n[1], a[0], a[1]],
+            scores: [ns[0], ns[1], als[0], als[1]],
+        }
+    };
     let answer = |lang: Option<usize>, outcome, known_pct| Detection {
         lang: lang.map(|i| langs[i].clone()),
         letters,
         outcome,
         known_pct,
+        shape,
     };
-    let min_letters = options.min_letters.max(1);
     if letters < min_letters {
         return answer(None, Outcome::FewLetters, 0);
     }
-    let judge = |len: usize| judge(&words[..len], &scripts, has_dict, options.script_pct);
-    let near_len = prefix(&words, options.near_letters.max(min_letters));
-    let head_len = prefix(&words, options.head_letters.max(min_letters));
-    let near = judge(near_len);
     let (verdict, len) = if near_len == words.len() || near.outcome != Outcome::Mixed {
         (near, near_len)
     } else {
@@ -763,6 +817,26 @@ mod tests {
             40,
         );
         assert_eq!((d.lang, d.outcome), (None, Outcome::Foreign));
+    }
+
+    #[test]
+    fn shape_shows_the_scripts_of_each_part() {
+        // Ближе всего к полю английские строки, дальше русская переписка: язык не назван, и по
+        // числам видно почему.
+        let d = detect(
+            [EN[0], EN[1], RU[0], RU[1], RU[2], RU[3]],
+            &langs(),
+            &crate::classifier::tests::tiny(),
+            40,
+        );
+        assert_eq!((d.lang.clone(), d.outcome), (None, Outcome::Mixed));
+        let [head_lat, head_cyr, _, _, all_lat, all_cyr] = d.shape.pct;
+        assert_eq!((head_lat, head_cyr), (100, 0));
+        assert!(all_cyr > 50 && all_lat > 20, "{:?}", d.shape);
+        // Чисто русский текст: кириллица везде, очки у русского.
+        let d = detect(RU, &langs(), &crate::classifier::tests::tiny(), 40);
+        assert_eq!(d.shape.pct, [0, 100, 0, 100, 0, 100]);
+        assert!(d.shape.scores[2] > d.shape.scores[3], "{:?}", d.shape);
     }
 
     fn of(lines: &[&str]) -> (Option<String>, Outcome) {

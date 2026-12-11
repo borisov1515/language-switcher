@@ -14,7 +14,7 @@
 //! Конфиденциальность: текста здесь нет. «Отпечаток» чата — числа, посчитанные по словам; он
 //! живёт только в памяти и нужен, чтобы отличить один чат от другого (NFR-06).
 
-use crate::langdetect::Outcome;
+use crate::langdetect::{Outcome, Shape};
 use crate::types::LayoutId;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -114,6 +114,8 @@ pub struct Reading {
     pub letters: u32,
     pub outcome: Outcome,
     pub print: Print,
+    /// Состав текста в числах, для журнала причин.
+    pub shape: Shape,
 }
 
 impl Reading {
@@ -125,6 +127,7 @@ impl Reading {
             letters: 0,
             outcome: Outcome::FewLetters,
             print: Print::default(),
+            shape: Shape::default(),
         }
     }
 }
@@ -331,6 +334,7 @@ mod tests {
                 Outcome::FewLetters
             },
             print: Print::of(text.lines()),
+            shape: Shape::default(),
         }
     }
 

@@ -25,7 +25,7 @@ use crate::ocr;
 use ls_core::chat::{Print, Reading, Source};
 use ls_core::classifier::Classifier;
 use ls_core::langdetect::{detect, detect_screen, Detection};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
@@ -78,6 +78,13 @@ const FIELD_SEARCH_DOWN: usize = 3;
 const FIELD_SEARCH_CHILDREN: i32 = 64;
 /// Список ищется не дальше стольких предков элемента с фокусом.
 const LIST_WITHIN: usize = 3;
+/// Поиск, не нашедший поля под списком, столько времени для того же списка не повторяется
+/// (прогон app5 в ВМ: в Проводнике каждое чтение на строке списка файлов стало дольше на
+/// 100 мс). Срок короткий: под тем же списком поле может появиться (в Telegram после канала,
+/// куда писать нельзя, открыт обычный чат).
+const NO_FIELD_FOR: Duration = Duration::from_secs(10);
+/// Сколько таких списков помнится.
+const NO_FIELD_LISTS: usize = 16;
 /// Сколько предков поля просматривается самое большее.
 const MAX_DEPTH: usize = 48;
 /// Сколько видимых элементов одной области разбирается самое большее (последние по порядку
@@ -267,6 +274,7 @@ fn reading(found: Detection, source: Source, print: Print) -> Reading {
         letters: found.letters,
         outcome: found.outcome,
         print,
+        shape: found.shape,
     }
 }
 
@@ -290,6 +298,9 @@ struct Uia {
     /// Как идёт текущее чтение: биты `trace`, тип элемента с фокусом и код последней ошибки.
     /// Окна, просмотр которых целиком оказался долгим (`SLOW_WINDOW`).
     slow: Vec<isize>,
+    /// Списки, под которыми поле сообщения недавно не нашлось: окно, видимая часть списка,
+    /// время поиска (`NO_FIELD_FOR`).
+    no_field: RefCell<Vec<(isize, Rect, Instant)>>,
     /// Только числа, для журнала диагностики.
     trace: Cell<u32>,
     kind: Cell<u32>,
@@ -307,6 +318,7 @@ impl Uia {
             find: None,
             visible: None,
             slow: Vec::new(),
+            no_field: RefCell::new(Vec::new()),
             trace: Cell::new(0),
             kind: Cell::new(0),
             err: Cell::new(0),
@@ -550,6 +562,37 @@ impl Uia {
         window: &Rect,
         nodes: &mut u32,
     ) -> Option<IUIAutomationElement> {
+        let mut searched: Option<Rect> = None;
+        let found = self.search_field_below(el, kind, top, window, nodes, &mut searched);
+        if let (None, Some(list)) = (&found, searched) {
+            let mut known = self.no_field.borrow_mut();
+            known.retain(|(_, _, at)| at.elapsed() < NO_FIELD_FOR);
+            if known.len() >= NO_FIELD_LISTS {
+                known.remove(0);
+            }
+            known.push((top.0 as isize, list, Instant::now()));
+        }
+        found
+    }
+
+    /// Недавно под этим списком поля не нашлось.
+    fn no_field_lately(&self, top: HWND, list: &Rect) -> bool {
+        self.no_field
+            .borrow()
+            .iter()
+            .any(|(t, r, at)| *t == top.0 as isize && r == list && at.elapsed() < NO_FIELD_FOR)
+    }
+
+    /// Сам поиск. В `searched` остаётся видимая часть списка, если поиск по предкам начат.
+    fn search_field_below(
+        &self,
+        el: &IUIAutomationElement,
+        kind: u32,
+        top: HWND,
+        window: &Rect,
+        nodes: &mut u32,
+        searched: &mut Option<Rect>,
+    ) -> Option<IUIAutomationElement> {
         let (walker, cache) = (self.walker.as_ref()?, self.up.as_ref()?);
         if top.0.is_null() {
             return None;
@@ -559,6 +602,19 @@ impl Uia {
         let mut list: Option<Rect> = None;
         if kind == nearby::kind::LIST {
             list = Some(rect_of(unsafe { el.CurrentBoundingRectangle() })?.intersect(window)?);
+        }
+        // Список известен: если под ним только что искали и не нашли, второй раз не ищем.
+        let mut begin = |list: Rect| -> bool {
+            if self.no_field_lately(top, &list) {
+                return false;
+            }
+            *searched = Some(list);
+            true
+        };
+        if let Some(list) = list {
+            if !begin(list) {
+                return None;
+            }
         }
         let (mut cur, mut calls, mut above) = (el.clone(), 0usize, 0usize);
         for step in 0..MAX_DEPTH {
@@ -575,7 +631,11 @@ impl Uia {
                 let found = unsafe { parent.CachedControlType() }
                     .is_ok_and(|t| t.0 as u32 == nearby::kind::LIST);
                 if found {
-                    list = Some(rect?.intersect(window)?);
+                    let rect = rect?.intersect(window)?;
+                    if !begin(rect) {
+                        return None;
+                    }
+                    list = Some(rect);
                 } else if is_top || step + 1 >= LIST_WITHIN {
                     return None;
                 }
