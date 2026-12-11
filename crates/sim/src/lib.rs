@@ -7,6 +7,7 @@
 pub mod eval;
 pub mod langeval;
 pub mod stream;
+pub mod typos;
 
 pub use ls_core;
 use ls_core::classifier::Classifier;
@@ -389,6 +390,7 @@ pub fn measured_classifier() -> ls_core::classifier::Classifier {
                 "roman" => c.features.roman = false,
                 "unknown" => c.features.context_unknown = false,
                 "permsg" => c.features.context_per_message = false,
+                "typos" => c.features.typos = false,
                 "" => {}
                 other => panic!("LS_OFF: неизвестное правило {other}"),
             }
@@ -406,6 +408,10 @@ pub fn measured_classifier() -> ls_core::classifier::Classifier {
                 "evident_min_freq" => t.evident_min_freq = v,
                 "steady_min_freq" => t.steady_min_freq = v,
                 "twin_min_freq" => t.twin_min_freq = v,
+                "typo_min_len" => t.typo_min_len = v as usize,
+                "typo_ratio" => t.typo_ratio = v,
+                "typo_ratio_sibling" => t.typo_ratio_sibling = v,
+                "typo_ngram_min_freq" => t.typo_ngram_min_freq = v,
                 other => panic!("LS_TH: неизвестный порог {other}"),
             }
         }

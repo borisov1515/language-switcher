@@ -5,10 +5,12 @@
 use ls_sim::ls_core::shortwords::{double, single};
 use ls_sim::stream::plain;
 use ls_sim::Sim;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 fn classifier() -> Arc<ls_sim::ls_core::classifier::Classifier> {
-    Arc::new(ls_langdata::builtin_classifier())
+    static C: OnceLock<Arc<ls_sim::ls_core::classifier::Classifier>> = OnceLock::new();
+    C.get_or_init(|| Arc::new(ls_langdata::builtin_classifier()))
+        .clone()
 }
 
 /// Слово, за которым следует несомненное слово того же языка.
@@ -80,22 +82,22 @@ fn frequent_two_letter_words_are_fixed_on_their_own() {
         (
             "ru",
             "en",
-            "не на ты он из но вы да за от же до бы то их ну со об ни им ок",
+            "не на ты он из но вы да за от же до бы то их ну со об ни им ок го оч мб хз пж",
         ),
         (
             "uk",
             "en",
-            "не на що до та це за ти як ми ні то ну ще чи же те бо ці ок",
+            "не на що до та це за ти як ми ні то ну ще чи же те бо ці ок го мб хз пж хв",
         ),
         (
             "en",
             "ru",
-            "to in it is on he as we at me by be my no do an so up if or go oh hi",
+            "to in it is on he as we at me by be my no do an so up if or go oh hi ty",
         ),
         (
             "en",
             "uk",
-            "to in it is on he as we at me by be my no do an so up if or go oh hi",
+            "to in it is on he as we at me by be my no do an so up if or go oh hi ty",
         ),
     ];
     let mut bad = Vec::new();

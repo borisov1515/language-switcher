@@ -1,0 +1,252 @@
+# Chat messages in English with slang, abbreviations and casual spellings.
+# Written for the project (project licence), nothing is taken from anyone's correspondence.
+# One message per line, typed with EN keys; the person never switches the layout by hand.
+lol
+lmao
+lmao that's wild
+omg
+omg no way
+idk
+idk tbh
+tbh idk
+brb
+gtg
+gtg bye
+ttyl
+thx
+thx a lot
+ty
+tysm
+np
+no prob
+pls
+plz help
+pls send it
+u there
+r u coming
+ur right
+wyd
+wya
+hbu
+wbu
+nvm
+nvm found it
+imo it's fine
+imho no
+btw
+btw did u see
+fyi
+asap
+afaik
+iirc
+ikr
+smh
+ngl
+ngl that's good
+fr
+for real
+bruh
+bro
+dude
+yep
+yup
+yeah
+yea
+nope
+nah
+kinda
+sorta
+gonna
+gonna go now
+wanna
+wanna grab lunch
+gotta
+gotta run
+lemme
+lemme check
+gimme a sec
+dunno
+cuz
+coz
+tho
+thru
+tonite
+ok
+okay
+k
+kk
+okie
+cool
+kewl
+nice
+noice
+sweet
+dope
+lit
+sick
+legit
+lowkey
+highkey
+sus
+cap
+no cap
+bet
+slay
+vibe
+vibes
+mood
+big mood
+same
+samee
+hahaha
+haha
+hehe
+lolol
+rofl
+yikes
+oof
+ugh
+meh
+hmm
+hmmm
+ummm
+uh oh
+whoa
+woah
+wow
+yay
+yaaay
+aww
+ew
+eww
+ya
+yo
+sup
+wassup
+hey
+heyy
+hiya
+hi
+cya
+see ya
+bye
+byee
+laters
+gn
+gm
+goodnight
+morning
+omw
+on my way
+eta soon
+wfh today
+ooo tomorrow
+lgtm
+wip
+pr is up
+pushed
+merged
+deployed
+prod is down
+hotfix
+rollback
+ping me
+dm me
+sync later
+standup
+afk
+back
+im back
+im in
+count me in
+sounds good
+sgtm
+works for me
+my bad
+mb
+sry
+sorry
+soz
+no worries
+nw
+all good
+ty bro
+thanks man
+congrats
+gratz
+gg
+gg wp
+ez
+rekt
+noob
+pwned
+op
+nerf
+buff
+lag
+laggy
+wifi died
+phone died
+pic
+pics pls
+vid
+link pls
+selfie
+meme
+emoji
+gif
+spam
+scam
+bot
+fake
+legit tho
+deffo
+def
+defo
+obvs
+prob
+probs
+perf
+fab
+totes
+whatevs
+jk
+jk lol
+srsly
+seriously
+rly
+really
+rn
+right now
+atm
+irl
+tfw
+tbf
+ftw
+wtf
+wth
+omfg
+ffs
+lmk
+hmu
+ily
+ilysm
+xoxo
+bff
+bae
+fam
+squad
+goat
+fomo
+yolo
+tmi
+tldr
+ama
+tbd
+tba
+vs
+aka
+etc
+ish
+soonish
+laterish
