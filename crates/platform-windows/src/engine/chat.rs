@@ -210,6 +210,9 @@ pub(super) struct ChatState {
     screen_doc: Option<u64>,
     /// Почему последний ответ не применён (биты `late`); уходит в журнал со следующей записью.
     stale: u32,
+    /// Язык раскладки на момент, когда пришёл ответ (до возможной смены); уходит в журнал со
+    /// следующей записью.
+    was: Option<String>,
     /// Сколько раз раскладка включена по языку текста или возвращена по ручному выбору.
     pub switches: u32,
     /// Сколько запросов на чтение отправлено.
@@ -384,14 +387,38 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         };
         let (kind, trace, err) = answer.map_or((0, 0, 0), |a| (a.kind, a.trace, a.err));
         let late = std::mem::take(&mut self.chat.stale);
+        // Раскладка на момент решения и состав прочитанного текста: по ним видно, должна ли
+        // была быть смена и почему язык не назван. Только код языка и числа.
+        let cur = self.chat.was.take().unwrap_or_else(|| self.layout_lang());
+        let shape = answer.map(|a| a.reading.shape).unwrap_or_default();
+        let (m, s) = (shape.pct, shape.scores);
         let line = format!(
-            "{{\"t\":{},\"ev\":\"context\",\"why\":\"{why}\",\"cause\":\"{}\",\"status\":\"{status}\",\"src\":\"{src}\",\"lang\":\"{}\",\"outcome\":\"{outcome}\",\"letters\":{letters},\"ms\":{ms},\"screen_ms\":{screen_ms},\"nodes\":{nodes},\"kind\":{kind},\"trace\":{trace},\"err\":{err},\"late\":{late},\"wait_ms\":{wait_ms},\"app\":\"{}\",\"ok\":{ok}}}",
+            "{{\"t\":{},\"ev\":\"context\",\"why\":\"{why}\",\"cause\":\"{}\",\"status\":\"{status}\",\"src\":\"{src}\",\"lang\":\"{}\",\"cur\":\"{}\",\"outcome\":\"{outcome}\",\"letters\":{letters},\"mix\":[{},{},{},{},{},{}],\"score\":[{},{},{},{}],\"ms\":{ms},\"screen_ms\":{screen_ms},\"nodes\":{nodes},\"kind\":{kind},\"trace\":{trace},\"err\":{err},\"late\":{late},\"wait_ms\":{wait_ms},\"app\":\"{}\",\"ok\":{ok}}}",
             self.os.now(),
             cause.code(),
             safe(lang),
+            safe(&cur),
+            m[0],
+            m[1],
+            m[2],
+            m[3],
+            m[4],
+            m[5],
+            s[0],
+            s[1],
+            s[2],
+            s[3],
             safe(&self.app.name),
         );
         self.os.log_line(&line);
+    }
+
+    /// Код языка текущей раскладки; пусто — раскладка неизвестна.
+    fn layout_lang(&self) -> String {
+        self.ctl
+            .current_layout()
+            .and_then(|l| self.ctl.catalog().language(l))
+            .unwrap_or_default()
     }
 
     /// Пора ли читать текст; если да — отправить запрос. Вызывается после каждого прохода
@@ -483,6 +510,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         } else {
             None
         };
+        self.chat.was = Some(self.layout_lang());
         let mut stale = 0;
         for (bit, set) in [
             (late::FOCUS, self.focus != Some(p.focus)),

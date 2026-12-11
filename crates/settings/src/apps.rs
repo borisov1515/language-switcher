@@ -22,6 +22,9 @@ pub const BUILTIN_EXCLUDED: &[&str] = &[
     "wezterm-gui",
     "mstsc",
     "msrdc",
+    // Клиент Windows 365 и «Приложение Windows» (облачный компьютер): то же, что удалённый
+    // рабочий стол. Найден в журнале владельца 10 декабря 2026.
+    "windows365",
     "vmconnect",
     "vmware",
     "vmware-vmx",

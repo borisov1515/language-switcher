@@ -175,6 +175,7 @@ fn text(lang: &str, text: &str) -> Reading {
         letters: text.chars().filter(|c| c.is_alphabetic()).count() as u32,
         outcome: Outcome::Clear,
         print: Print::of(text.lines()),
+        shape: Default::default(),
     }
 }
 
@@ -354,6 +355,14 @@ impl Rig {
         line[from..].split('"').next().unwrap_or("").to_string()
     }
 
+    /// Раскладка на момент решения: поле `cur` последней записи журнала.
+    fn cur(&self) -> String {
+        let w = self.w.borrow();
+        let line = w.lines.last().cloned().unwrap_or_default();
+        let from = line.find("\"cur\":\"").map_or(line.len(), |i| i + 7);
+        line[from..].split('"').next().unwrap_or("").to_string()
+    }
+
     /// Почему ответ не применён: поле `late` последней записи журнала (биты `chat::late`).
     fn late(&self) -> u32 {
         let w = self.w.borrow();
@@ -398,6 +407,8 @@ fn entering_a_window_turns_on_the_language_of_its_text() {
     r.answer(text("ru", RU_CHAT));
     assert_eq!(r.layout(), "ru");
     assert_eq!(r.why(), "switch");
+    // В журнале раскладка, которая была до смены: по ней видно, нужна ли была смена.
+    assert_eq!(r.cur(), "en");
     assert!(
         !r.e.controller().manual_lock(),
         "собственная смена раскладки не считается ручной"
@@ -409,6 +420,7 @@ fn entering_a_window_turns_on_the_language_of_its_text() {
     r.enter(EDITOR, "editor");
     r.answer(text("en", EN_CHAT));
     assert_eq!(r.layout(), "en");
+    assert_eq!(r.cur(), "ru");
     r.enter(CHAT, "chat");
     r.answer(text("ru", RU_CHAT));
     assert_eq!(r.layout(), "ru");
