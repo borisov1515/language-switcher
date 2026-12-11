@@ -24,7 +24,7 @@ use crate::nearby::{self, Node, Place, Rect, Seen};
 use crate::ocr;
 use ls_core::chat::{Print, Reading, Source};
 use ls_core::classifier::Classifier;
-use ls_core::langdetect::{detect, detect_screen, Detection};
+use ls_core::langdetect::{detect, detect_screen, Detection, Outcome};
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -914,9 +914,13 @@ impl Uia {
             }
         }
 
-        // Распознавание с экрана: только когда программа текст не отдаёт.
+        // Распознавание с экрана: когда программа текст не отдаёт или когда отданный ею текст
+        // над полем спорит сам с собой (ближайшие буквы на одном языке, остальные на другом).
         let mut shot_lines: Vec<String> = Vec::new();
         let mut document = false;
+        let mixed_above = source == Source::Near
+            && found.outcome == Outcome::Mixed
+            && above_letters >= NEAR_LETTERS;
         if req.screen {
             // Поле без прямоугольника (VS Code): ищем панель, в которой оно лежит.
             let holder = match (place, input, window.as_ref()) {
@@ -932,6 +936,7 @@ impl Uia {
                 window_texts,
                 holder,
                 few_above: above_letters < NEAR_LETTERS,
+                mixed_above,
                 page,
             };
             if let Some(shot) = nearby::screen_shot(&seen, scale_of(top)) {
@@ -947,24 +952,51 @@ impl Uia {
                 }
                 if let Some(engine) = engine {
                     self.mark(trace::SCREEN);
-                    let lines = ocr::read(&engine, shot.rect);
-                    *screen_ms = millis(started).max(1);
-                    if lines.is_none() {
-                        self.mark(trace::SCREEN_FAILED);
+                    if mixed_above {
+                        self.mark(trace::MIXED_ABOVE);
                     }
-                    if let Some(mut lines) = lines {
-                        document = shot.document;
+                    // Строки от ближайшей к полю и язык по ним. Строгий режим: распознаватель
+                    // без нужного языка выдаёт похожий на слова мусор, и язык называется,
+                    // только если словарь знает слова.
+                    let look = |rect: Rect| {
+                        let mut lines = ocr::read(&engine, rect)?;
                         if shot.bottom_first {
                             lines.reverse();
                         }
-                        // Строгий режим: распознаватель без нужного языка выдаёт похожий на
-                        // слова мусор, и язык называется, только если словарь знает слова.
-                        found = detect_screen(
+                        let found = detect_screen(
                             lines.iter().map(String::as_str),
                             langs,
                             classifier,
                             SCREEN_LETTERS,
                         );
+                        Some((found, lines))
+                    };
+                    let mut got = look(shot.rect);
+                    if got.is_none() {
+                        self.mark(trace::SCREEN_FAILED);
+                    }
+                    // В области над полем букв меньше, чем нужно для языка (последние
+                    // сообщения без текста или короткие): распознаётся область повыше.
+                    let few = got
+                        .as_ref()
+                        .is_some_and(|(found, _)| found.letters < SCREEN_LETTERS);
+                    if let (true, Some(taller)) = (few, shot.taller) {
+                        self.mark(trace::TALLER_SHOT);
+                        let more = look(taller);
+                        let letters = |g: &Option<(Detection, Vec<String>)>| {
+                            g.as_ref().map_or(0, |(found, _)| found.letters)
+                        };
+                        if letters(&more) > letters(&got) {
+                            got = more;
+                        }
+                    }
+                    *screen_ms = millis(started).max(1);
+                    // Спор в тексте программы решает только язык, названный по экрану: без
+                    // него остаётся ответ программы с её числами.
+                    let got = got.filter(|(seen_lang, _)| !mixed_above || seen_lang.lang.is_some());
+                    if let Some((seen_lang, lines)) = got {
+                        document = shot.document;
+                        found = seen_lang;
                         source = Source::Screen;
                         shot_lines = lines;
                     }
@@ -972,8 +1004,10 @@ impl Uia {
             }
         }
 
-        // Отпечаток: по переписке, если она есть, иначе по тексту поля.
-        let decided_by_screen = source == Source::Screen && found.lang.is_some();
+        // Отпечаток: по переписке, если она есть, иначе по тексту поля. Когда экран лишь
+        // решил спор в тексте программы, отпечаток остаётся по её тексту: он не зависит от
+        // того, каким путём пошло следующее чтение.
+        let decided_by_screen = source == Source::Screen && found.lang.is_some() && !mixed_above;
         let print = if document {
             // Распознан сам документ: по его тексту о смене чата судить нельзя (как и по
             // тексту у курсора в высоком поле).

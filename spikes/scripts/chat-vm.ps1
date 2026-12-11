@@ -410,7 +410,7 @@ function Chat-Trial([string]$br, [string]$to, [int]$pause, [string]$id, [bool]$c
   $bad = if ($now -ne $to) { 'щелчок не открыл нужный чат' } elseif ($f0.layout -eq $Klid[$to]) { 'начальная раскладка совпала с ожидаемой' } else { '' }
   $ok = (-not $bad) -and ($r.fg.layout -eq $Klid[$to]) -and ($r.text -ceq $Probe[$to])
   $cp = if ($script:ChatPart) { $script:ChatPart } else { 'chats' }
-  $fieldNote = if ($cp -eq 'listbox') { 'textarea #inp, фокус после щелчка на списке сообщений role=listbox (chat.html?stand=1-lb-cv: сообщения нарисованы на холсте, интерфейс английский)' } elseif ($cp -eq 'canvas') { 'textarea #inp (chat.html?stand=1-cv: сообщения нарисованы на холсте, интерфейс английский)' } else { 'textarea #inp (chat.html, режим стенда, интерфейс английский)' }
+  $fieldNote = if ($cp -eq 'listbox') { 'textarea #inp, фокус после щелчка на списке сообщений role=listbox (chat.html?stand=1-lb-cv: сообщения нарисованы на холсте, интерфейс английский)' } elseif ($cp -eq 'tall') { 'textarea #inp (chat.html?stand=1-cv-gp: сообщения нарисованы на холсте, между ними и полем пустой блок 392 точки, интерфейс английский)' } elseif ($cp -eq 'hidden') { 'textarea #inp (chat.html?stand=1-sr: у каждого сообщения невидимая английская подпись sr-only, сообщения прижаты к полю, интерфейс английский)' } elseif ($cp -eq 'canvas') { 'textarea #inp (chat.html?stand=1-cv: сообщения нарисованы на холсте, интерфейс английский)' } else { 'textarea #inp (chat.html, режим стенда, интерфейс английский)' }
   Rec $cp ([ordered]@{ part=$cp; id=$id; app=$AppName[$br]; exe=$r.fg.exe; version=$AppVer[$br]; field=$fieldNote
     action='щелчок мышью по кнопке чата, пауза, клавиша 0x1F'; from_chat=$prev; to_chat=$to; cold=$cold; pause_ms=$pause; pause_real_ms=$real; idle_ms=$idle
     start_layout=$f0.layout; start_fixed=$st.fixed; expected_lang=$to; expected_layout=$Klid[$to]; observed_layout=$r.fg.layout; expected_char=$Probe[$to]; observed_char=$r.text
@@ -594,6 +594,13 @@ function Browser-Proc([string]$br) { if ($br -eq 'edge') { 'msedge' } else { 'ch
 # Часть listbox — страница с ?stand=1-lb-cv: то же, и после щелчка по чату фокус стоит на списке сообщений, а не в поле;
 # пробная клавиша уходит в поле (страница переносит фокус по первой букве). Так ведёт себя Telegram Desktop после выбора
 # чата (вторая проба владельца 10 декабря). Записи идут с part=listbox.
+# Часть tall — страница с ?stand=1-cv-gp: сообщения на холсте, под ними пустой блок 392 точки, так что в обычной области
+# распознавания (400 точек над полем) букв нет и программа должна распознать область повыше (признак 67108864 в trace).
+# Третья проба владельца 11 декабря: в Telegram над полем 6–19 букв. Записи идут с part=tall.
+# Часть hidden — страница с ?stand=1-sr: сообщения обычным текстом, у каждого невидимая английская подпись для программ чтения
+# с экрана. Программа отдаёт над полем больше 250 букв, ближайшие в основном латинские, и для русского и украинского чатов язык
+# по ним не называется (смесь); программа должна спросить экран (признак 134217728 в trace, src=screen). Окно Claude владельца
+# 11 декабря. Записи идут с part=hidden.
 function Run-Chats([string]$br, [string]$part = 'chats', [string]$mode = '1') {
   $script:ChatPart = $part
   $rnd = New-Object Random ($Seed + 1000 * ([array]::IndexOf(@('edge','chrome'), $br) + 1))
@@ -889,6 +896,8 @@ foreach ($part in $Parts) {
     'chats'     { foreach ($b in $Browsers) { Run-Chats $b } }
     'canvas'    { foreach ($b in $Browsers) { Run-Chats $b 'canvas' '1-cv' } }
     'listbox'   { foreach ($b in $Browsers) { Run-Chats $b 'listbox' '1-lb-cv' } }
+    'tall'      { foreach ($b in $Browsers) { Run-Chats $b 'tall' '1-cv-gp' } }
+    'hidden'    { foreach ($b in $Browsers) { Run-Chats $b 'hidden' '1-sr' } }
     'immediate' { foreach ($b in $Browsers) { Run-Immediate $b } }
     'windows'   { Run-Windows }
     'manual'    { foreach ($b in $Browsers) { Run-Manual $b } }
@@ -896,7 +905,7 @@ foreach ($part in $Parts) {
     'editor'    { Run-Editor }
     'load'      { foreach ($b in $Browsers) { Run-Load $b } }
     'word'      { Run-Word }
-    default     { throw "стенд: неизвестная часть '$part' (есть: chats, canvas, listbox, immediate, windows, manual, password, editor, load, word)" }
+    default     { throw "стенд: неизвестная часть '$part' (есть: chats, canvas, listbox, tall, hidden, immediate, windows, manual, password, editor, load, word)" }
   }
   "часть {0}: готово за {1:n1} мин" -f $part, ((Get-Date) - $tp).TotalMinutes
 }
