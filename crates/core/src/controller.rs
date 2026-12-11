@@ -1294,7 +1294,11 @@ impl<C: LayoutCatalog> Controller<C> {
     fn keep_pending_word(&mut self, key: TypedKey, reason: Reason) {
         let doubt = matches!(
             reason,
-            Reason::CurrentIsWord | Reason::TooShort | Reason::NotConfident | Reason::Ambiguous
+            Reason::CurrentIsWord
+                | Reason::TooShort
+                | Reason::NotConfident
+                | Reason::Ambiguous
+                | Reason::LooksLikeTypo
         );
         if !doubt || key.pos.scan != scan::SPACE || self.buf.len() > PENDING_KEYS {
             self.forget_pending();
