@@ -2,7 +2,7 @@
 # ЧЕРНОВИК: написан без запуска (в среде автора нет PowerShell и Hyper-V). Что проверить при первом прогоне —
 # в конце этого заголовка, пункты «Проверить».
 #
-#   chat-vm.ps1 -Parts chats,canvas,listbox,tall,hidden,controls,immediate,windows,manual,memory,password,editor,load,word [-Browsers edge,chrome] [-Reps 10]
+#   chat-vm.ps1 -Parts chats,canvas,listbox,tall,hidden,controls,immediate,windows,manual,memory,password,editor,load,word [-Browsers edge,chrome[,firefox]] [-Reps 10]
 #               [-Tag run1] [-PauseMs 400] [-InfoPauses 200,800] [-Cycle ru,uk,en] [-ColdStarts 3]
 #               [-ImmVariants 0/0,0/30,0/60,0/120,250/60,300/60] [-WinSet nru,ven,buk] [-Hotkey auto|altshift|winspace]
 #               [-EditorPauseMs 800] [-LoadClicks 30] [-Seed 20261209] [-ExtraAgentArgs '--chat-recheck 200']
@@ -101,7 +101,7 @@ function Ensure-Other { $t = (Ui @("activate $OutsideWin"))[0]; if (-not $t.ok) 
 $BrowserArgs = @('--start-maximized', '--hide-crash-restore-bubble')
 $Confirmed = 'автоматически, стендом; чтение независимо от программы'
 $LangOf = @{}; foreach ($l in 'en','ru','uk') { $LangOf[[string]$Klid[$l]] = $l }
-$AppName = @{ edge='Microsoft Edge'; chrome='Google Chrome'; notepad='Блокнот (Notepad)'; vscode='VS Code' }
+$AppName = @{ edge='Microsoft Edge'; chrome='Google Chrome'; firefox='Mozilla Firefox'; notepad='Блокнот (Notepad)'; vscode='VS Code' }
 $script:LayoutMode = 'unknown'; $script:CurChat = ''; $script:Geo = $null; $script:DiagName = ''; $script:AgentExtra = ''
 
 # --- таблица «клавиша -> знак» из ядра (crates/core/src/layouts.rs: [en, EN, ru, RU, uk, UK]); разбор как в accuracy-vm-report.ps1
@@ -306,11 +306,55 @@ function Clear-Toast {
 }
 function Press-Hotkey([string]$hk) { if ($hk -eq 'winspace') { Key-WinSpace; Start-Sleep -Milliseconds 400 } else { Key-AltShift }; Start-Sleep -Milliseconds 500 }
 
+# --- Firefox, третий браузер стенда (-Browsers edge,chrome,firefox; с 13 декабря, после разведки spikes/scripts/mx).
+# Профиль свой, C:\ls\firefox-prof: стенд кладёт в него user.js (без страниц первого запуска, без вопроса о браузере по
+# умолчанию, без восстановления вкладок после принудительного закрытия, без обновлений) и, если его ещё нет, xulstore.json
+# (окно развёрнуто). Запуск: firefox.exe -no-remote -profile <папка> <адрес>. Заголовок окна «LS-Spike Chat|inp=…|chat=…
+# — Mozilla Firefox» читается так же, как у Edge и Chrome. Первый запуск с новым профилем дольше обычного: стенд ждёт окно.
+$Firefox = 'C:\Program Files\Mozilla Firefox\firefox.exe'; $FirefoxProf = 'C:\ls\firefox-prof'
+$FirefoxUserJs = @'
+user_pref("browser.aboutwelcome.enabled", false);
+user_pref("browser.preonboarding.enabled", false);
+user_pref("startup.homepage_welcome_url", "");
+user_pref("startup.homepage_welcome_url.additional", "");
+user_pref("startup.homepage_override_url", "");
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("browser.startup.upgradeDialog.enabled", false);
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.sessionstore.resume_from_crash", false);
+user_pref("browser.tabs.warnOnClose", false);
+user_pref("browser.warnOnQuit", false);
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
+user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);
+user_pref("app.update.auto", false);
+user_pref("browser.messaging-system.whatsNewPanel.enabled", false);
+user_pref("browser.newtabpage.enabled", false);
+user_pref("browser.translations.automaticallyPopup", false);
+'@
+$FirefoxXul = '{"chrome://browser/content/browser.xhtml":{"main-window":{"screenX":"0","screenY":"0","width":"1024","height":"728","sizemode":"maximized"}}}'
+# Запуск браузера стенда с одной страницей: Edge и Chrome — как раньше (Start-Browser из c-lib.ps1), Firefox — здесь.
+function Start-StandBrowser([string]$br, [string]$url) {
+  if ($br -ne 'firefox') { Stop-Procs @('firefox'); Start-Browser $br ($BrowserArgs + @($url)); return }
+  Stop-Procs @('chrome', 'msedge', 'firefox'); Start-Sleep 2
+  $has = [bool](G { param($exe, $prof, $js, $xul)
+      if (-not (Test-Path $exe)) { return $false }
+      New-Item -ItemType Directory -Force $prof | Out-Null
+      $enc = New-Object Text.UTF8Encoding($false)
+      [IO.File]::WriteAllText((Join-Path $prof 'user.js'), $js, $enc)
+      if (-not (Test-Path (Join-Path $prof 'xulstore.json'))) { [IO.File]::WriteAllText((Join-Path $prof 'xulstore.json'), $xul, $enc) }
+      $true } @($Firefox, $FirefoxProf, $FirefoxUserJs, $FirefoxXul))
+  if (-not $has) { throw "стенд: Firefox в ВМ не установлен ($Firefox)" }
+  & "$VmDir\guest-ui.ps1" -Exe $Firefox -Arguments "-no-remote -profile $FirefoxProf $url"
+  Start-Sleep 8
+  foreach ($n in 1..11) { if ((Ui @("activate $BrowserWin"))[0].ok) { break }; Start-Sleep 2 }
+}
+
 # --- браузер со страницей чата в режиме стенда
 # Окно развёрнуто (--start-maximized); профиль и остановка прежних браузеров — как в Start-Browser (c-lib.ps1).
 # К UI Automation стенд не обращается: первым читателем дерева браузера должен быть агент.
 function Start-ChatBrowser([string]$br, [string]$mode) {
-  Start-Browser $br ($BrowserArgs + @($ChatUrl + '?stand=' + $mode))
+  Start-StandBrowser $br ($ChatUrl + '?stand=' + $mode)
   if ((Ui @('activate "Restore pages"'))[0].ok) { Key-Esc; Start-Sleep -Milliseconds 800; if ((Ui @('activate "Restore pages"'))[0].ok) { throw 'стенд: окно браузера «Restore pages» не закрылось' } }
   $f = Activate $BrowserWin 800
   if ($f.title -notlike '*LS-Spike Chat*') { throw "стенд: страница чата не на переднем плане ($($f.exe) [$($f.title)])" }
@@ -384,7 +428,7 @@ function Ensure-WrongStart([string]$to) {
 }
 # Общая подготовка частей со страницей чата: браузер, калибровка (агент ещё не запущен), режим раскладки, агент
 function Setup-Browser([string]$br, [string]$mode, [string]$log, [string]$extra = '') {
-  Stop-LsAgent; Stop-Procs @('notepad', 'Code', 'KeePassXC'); Ensure-Other
+  Stop-LsAgent; Stop-Procs @('notepad', 'Code', 'KeePassXC', 'firefox'); Ensure-Other
   $f = Start-ChatBrowser $br $mode
   "$br`: $($f.exe) [$($f.title)] версия $($AppVer[$br])"
   "  " + (Calibrate-Geo)
@@ -528,7 +572,7 @@ function Close-VscToast([string]$win) {
 function Open-Windows([string[]]$names) {
   $defs = @($names | % { if (-not $WinDef.ContainsKey($_)) { throw "стенд: неизвестное окно $_ (есть: $($WinDef.Keys -join ', '))" }; $WinDef[$_] })
   if (@($defs | ? { $_.app -eq 'vscode' }).Count -gt 1) { throw 'стенд: два файла VS Code откроются вкладками одного окна; оставьте в наборе одно окно VS Code' }
-  Stop-LsAgent; Stop-Procs @('notepad', 'Code', 'chrome', 'msedge', 'KeePassXC'); Start-Sleep 2; Ensure-Other
+  Stop-LsAgent; Stop-Procs @('notepad', 'Code', 'chrome', 'msedge', 'firefox', 'KeePassXC'); Start-Sleep 2; Ensure-Other
   # Блокнот Windows 11 помнит несохранённые вкладки: после принудительного закрытия открывает прежний документ с пометкой
   # «изменён» и ставит фокус не в текст (InputSiteWindowClass). Память вкладок стирается перед запуском.
   G { Get-ChildItem 'C:\Users\*\AppData\Local\Packages\Microsoft.WindowsNotepad_*\LocalState' -Directory -ErrorAction SilentlyContinue | % { Remove-Item (Join-Path $_.FullName 'TabState\*'), (Join-Path $_.FullName 'WindowState\*') -Recurse -Force -ErrorAction SilentlyContinue } }
@@ -576,7 +620,7 @@ function Enter-Trial($d, [int]$pause, [string]$webField = 'inp') {
 # Версии программ в ВМ (для записей и отчёта)
 function Get-AppVersions {
   G { $v = @{}
-      foreach ($kv in @(@('edge', 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'), @('chrome', 'C:\Program Files\Google\Chrome\Application\chrome.exe'), @('vscode', 'C:\ls\apps\vscode\Code.exe'))) {
+      foreach ($kv in @(@('edge', 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'), @('chrome', 'C:\Program Files\Google\Chrome\Application\chrome.exe'), @('firefox', 'C:\Program Files\Mozilla Firefox\firefox.exe'), @('vscode', 'C:\ls\apps\vscode\Code.exe'))) {
         if (Test-Path $kv[1]) { $v[$kv[0]] = [string](Get-Item $kv[1]).VersionInfo.ProductVersion } }
       # -ErrorAction SilentlyContinue: ошибка без остановки в ВМ на хосте (где $ErrorActionPreference = Stop) оборвала бы стенд
       try { $v['notepad'] = [string](Get-AppxPackage Microsoft.WindowsNotepad -ErrorAction SilentlyContinue | Select-Object -First 1).Version } catch { $v['notepad'] = '' }
@@ -587,7 +631,7 @@ function Get-AppVersions {
 function Cpu-Of([string[]]$names) {
   [double](G { param($list) $sum = 0.0; foreach ($p in (Get-Process -Name ($list -split ',') -ErrorAction SilentlyContinue)) { try { $sum += $p.TotalProcessorTime.TotalSeconds } catch { } }; $sum } @($names -join ','))
 }
-function Browser-Proc([string]$br) { if ($br -eq 'edge') { 'msedge' } else { 'chrome' } }
+function Browser-Proc([string]$br) { if ($br -eq 'edge') { 'msedge' } elseif ($br -eq 'firefox') { 'firefox' } else { 'chrome' } }
 
 # --- части
 # Часть canvas — та же, но страница открыта с ?stand=1-cv: сообщения нарисованы на холсте, программа их текст не отдаёт
@@ -604,13 +648,13 @@ function Browser-Proc([string]$br) { if ($br -eq 'edge') { 'msedge' } else { 'ch
 # принять его ответ, потому что он совпадает с языком остального текста. Окно Claude владельца 11 декабря. Записи идут с part=hidden.
 function Run-Chats([string]$br, [string]$part = 'chats', [string]$mode = '1') {
   $script:ChatPart = $part
-  $rnd = New-Object Random ($Seed + 1000 * ([array]::IndexOf(@('edge','chrome'), $br) + 1))
+  $rnd = New-Object Random ($Seed + 1000 * ([array]::IndexOf(@('edge','chrome','firefox'), $br) + 1))
   Setup-Browser $br $mode "$part-$br"
   # Холодные запуски: браузер запускается заново при работающем агенте; первая же попытка — щелчок по чату.
   # Координаты кнопок — из калибровки первого запуска (окно развёрнуто, страница та же); промах виден по chat=.
   for ($c = 0; $c -lt $ColdStarts; $c++) {
     $to = $Cycle[$c % $Cycle.Count]; $w = @('en','ru','uk' | ? { $_ -ne $to })[$c % 2]
-    Start-Browser $br ($BrowserArgs + @($ChatUrl + '?stand=' + $mode))
+    Start-StandBrowser $br ($ChatUrl + '?stand=' + $mode)
     $null = Set-OutsideLayout $Klid[$w]
     $f = Activate $BrowserWin 1500
     if ($f.title -notlike '*LS-Spike Chat*') { throw "стенд: после перезапуска страница чата не на переднем плане ($($f.exe) [$($f.title)])" }
@@ -662,7 +706,7 @@ function Run-Controls([string]$br) {
 }
 
 function Run-Immediate([string]$br) {
-  $rnd = New-Object Random ($Seed + 2000 + 100 * ([array]::IndexOf(@('edge','chrome'), $br) + 1))
+  $rnd = New-Object Random ($Seed + 2000 + 100 * ([array]::IndexOf(@('edge','chrome','firefox'), $br) + 1))
   Setup-Browser $br '1' "immediate-$br"
   foreach ($v in $ImmVariants) {
     $lead = [int]($v -split '/')[0]; $gap = [int]($v -split '/')[1]
@@ -700,7 +744,7 @@ function Run-Windows {
       "windows {0}#{1}: ok={2}{3} начало {4} ждали {5} стало {6} знак [{7}] {8}| {9}" -f $d.win, $rep, $ok, $(if ($bad) { " НЕДЕЙСТВИТЕЛЬНА ($bad)" } else { '' }), $LangOf[[string]$pre.layout], $d.lang, $LangOf[[string]$e.fg.layout], $e.char, $e.note, (Ctx-Sum $e.dg.ctx)
     }
   }
-  End-Part @('notepad', 'Code', 'chrome', 'msedge')
+  End-Part @('notepad', 'Code', 'chrome', 'msedge', 'firefox')
 }
 
 # manual (FR-17): в русском чате человек сам меняет раскладку горячей клавишей и набирает слово; затем
@@ -977,7 +1021,7 @@ function Run-Load([string]$br) {
 # функция 2 при входе язык не выбирала (читать нечего) и раскладка осталась английской.
 function Run-Word {
   $file = 'C:\ls\f1-empty.txt'; $win = 'f1-empty.txt'; $want = (Render 'ghbdtn' 'ru') + ' '
-  Stop-LsAgent; Stop-Procs @('notepad', 'Code', 'chrome', 'msedge', 'KeePassXC'); Start-Sleep 2; Ensure-Other
+  Stop-LsAgent; Stop-Procs @('notepad', 'Code', 'chrome', 'msedge', 'firefox', 'KeePassXC'); Start-Sleep 2; Ensure-Other
   G { Get-ChildItem 'C:\Users\*\AppData\Local\Packages\Microsoft.WindowsNotepad_*\LocalState' -Directory -ErrorAction SilentlyContinue | % { Remove-Item (Join-Path $_.FullName 'TabState\*'), (Join-Path $_.FullName 'WindowState\*') -Recurse -Force -ErrorAction SilentlyContinue } }
   Write-GuestFile $file ''
   Open-Notepad $file
@@ -1029,7 +1073,7 @@ $AppVer = Get-AppVersions
 G { New-Item -ItemType Directory -Force C:\ls\pages | Out-Null }
 Copy-Item -ToSession (Sess) -Path (Join-Path $Repo 'spikes\pages\chat.html') -Destination 'C:\ls\pages\chat.html' -Force
 "chat-vm: прогон $RunId, метка $Tag, части $($Parts -join ','); $(if ($App) { "программа $App" } else { 'агент' }): коммит $Commit, sha256 $AgentSha"
-"программы в ВМ: Edge $($AppVer['edge']), Chrome $($AppVer['chrome']), VS Code $($AppVer['vscode']), Блокнот $($AppVer['notepad']); $($AppVer['windows'])"
+"программы в ВМ: Edge $($AppVer['edge']), Chrome $($AppVer['chrome']), Firefox $($AppVer['firefox']), VS Code $($AppVer['vscode']), Блокнот $($AppVer['notepad']); $($AppVer['windows'])"
 foreach ($part in $Parts) {
   $tp = Get-Date
   switch ($part) {
