@@ -2,7 +2,7 @@
 # ЧЕРНОВИК: написан без запуска (в среде автора нет PowerShell и Hyper-V). Что проверить при первом прогоне —
 # в конце этого заголовка, пункты «Проверить».
 #
-#   chat-vm.ps1 -Parts chats,canvas,listbox,tall,hidden,controls,immediate,windows,manual,password,editor,load,word [-Browsers edge,chrome] [-Reps 10]
+#   chat-vm.ps1 -Parts chats,canvas,listbox,tall,hidden,controls,immediate,windows,manual,memory,password,editor,load,word [-Browsers edge,chrome] [-Reps 10]
 #               [-Tag run1] [-PauseMs 400] [-InfoPauses 200,800] [-Cycle ru,uk,en] [-ColdStarts 3]
 #               [-ImmVariants 0/0,0/30,0/60,0/120,250/60,300/60] [-WinSet nru,ven,buk] [-Hotkey auto|altshift|winspace]
 #               [-EditorPauseMs 800] [-LoadClicks 30] [-Seed 20261209] [-ExtraAgentArgs '--chat-recheck 200']
@@ -714,6 +714,11 @@ function Run-Manual([string]$br) {
   Start-Sleep 6; if (Clear-Toast) { '  уведомление Windows закрыто' }   # если уведомление всё же показано — дать ему уйти
   $field = 'textarea #inp (chat.html, режим стенда)'
   foreach ($rep in 1..$Reps) {
+    # Слово после ручной смены каждый повтор набирается в одном и том же чате ru. С правилом «память чата главнее чтения»
+    # (ADR-039) три таких слова подряд сделали бы язык этого чата языком ручной раскладки, и с четвёртого повтора часть
+    # проверяла бы уже память чата, а не FR-17. Поэтому программа перед каждым повтором запускается заново (память пуста);
+    # память чата проверяет часть memory.
+    if ($rep -gt 1) { $null = Start-ChatAgent "manual-$br" $script:AgentExtra -Keep }
     $null = Activate $BrowserWin 700
     $null = Open-Chat 'ru'; Start-Sleep -Milliseconds 900
     $fa = (Ui @('fg'))[0]; $null = Diag-Take
@@ -778,6 +783,107 @@ function Run-Manual([string]$br) {
       verified_by='раскладка — ls-spike fg; знак и открытый чат — заголовок окна страницы (inp=…, chat=…)' })
     "$br manual #$rep other_chat: ok=$ok$(if ($bad) { " НЕДЕЙСТВИТЕЛЬНА ($bad)" }) чат $third, стало $($LangOf[[string]$r.fg.layout]) знак [$($r.text)] | $(Ctx-Sum $dg.ctx)"
     if ($now -ne $third) { $null = Calibrate-Geo }
+  }
+  End-Part @(Browser-Proc $br)
+}
+
+# memory (ADR-039, «Память чата главнее чтения»; решение владельца 13 декабря). В чате языка A человек сам меняет
+# раскладку на X и набирает три слова на X. Затем:
+#   typed  — слова набраны как есть, раскладка осталась X;
+#   away   — щелчок по чату B (язык не A и не X): включается язык его переписки, B;
+#   back   — щелчок обратно по чату A: раскладка должна стать X, а не A, в журнале src=chat_memory;
+#   window — уход в Проводник (там включается раскладка B) и возврат Alt+Tab: снова X.
+# Каждый четвёртый повтор контрольный: слов два, памяти чата нет, и в шагах back и window действует чтение (язык A,
+# записи src=chat_memory в журнале быть не должно). Чат A идёт по кругу ru, uk, en; X — первая раскладка после A по
+# горячей клавише. Программа перед каждым повтором запускается заново: память повтора пустая.
+# Слова — настоящие слова своего языка, записаны клавишами US-раскладки (привет завтра когда; привіт тільки після);
+# что программа засчитывает их языку раскладки, проверяет тест crates/sim/tests/stand.rs.
+$MemWords = @{ en=@('hello','tomorrow','thanks'); ru=@('ghbdtn','pfdnhf','rjulf'); uk=@('ghbdsn','nskmrb','gsckz') }
+function Run-Memory([string]$br) {
+  Setup-Browser $br '1' "memory-$br"
+  Mute-InputToast
+  $hk = Detect-Hotkey
+  "  горячая клавиша смены раскладки: $hk"
+  Start-Sleep 6; if (Clear-Toast) { '  уведомление Windows закрыто' }
+  $field = 'textarea #inp (chat.html, режим стенда, интерфейс английский)'
+  $three = @('ru', 'uk', 'en')
+  foreach ($rep in 1..$Reps) {
+    if ($rep -gt 1) { $null = Start-ChatAgent "memory-$br" $script:AgentExtra -Keep }
+    $a = $three[($rep - 1) % 3]; $count = if ($rep % 4 -eq 0) { 2 } else { 3 }
+    $null = Activate $BrowserWin 700
+    if ($script:CurChat -eq $a) { $null = Open-Chat (@($three | ? { $_ -ne $a })[0]); Start-Sleep -Milliseconds 900 }
+    $null = Open-Chat $a; Start-Sleep -Milliseconds 900
+    $fa = (Ui @('fg'))[0]; $null = Diag-Take
+    # ручная смена: раскладка должна стать не языком чата
+    $fm = $fa; $presses = 0
+    if ($fa.layout -eq $Klid[$a]) { do { Press-Hotkey $hk; $presses++; $fm = (Ui @('fg'))[0] } while ($fm.layout -eq $Klid[$a] -and $presses -lt 3) }
+    $x = $LangOf[[string]$fm.layout]
+    $bad = if ($fa.layout -ne $Klid[$a]) { 'язык чата не включился до ручной смены' } elseif (-not $x -or $x -eq $a -or $fm.title -notlike '*LS-Spike Chat*') { 'горячая клавиша не дала раскладку, отличную от языка чата' } else { '' }
+    if ($bad) {
+      Rec 'memory' ([ordered]@{ part='memory'; id="$br-$rep-typed"; step='typed'; app=$AppName[$br]; version=$AppVer[$br]; field=$field; chat=$a; words=$count; hotkey=$hk; presses=$presses; auto_layout=$fa.layout; observed_layout=$fm.layout; valid=$false; invalid_why=$bad; ok=$false; context=@(); diag=@(); verified_by='ls-spike fg' })
+      "$br memory #$rep`: НЕДЕЙСТВИТЕЛЬНА ($bad), чат $a, раскладка до $($fa.layout), после $presses нажатий $hk $($fm.layout)"; continue
+    }
+    $b = @($three | ? { $_ -ne $a -and $_ -ne $x })[0]
+    $exp = if ($count -ge 3) { $x } else { $a }
+    $words = @($MemWords[$x] | Select-Object -First $count); $expText = (@($words | % { Render $_ $x }) -join ' ') + ' '
+    foreach ($w in $words) { Type-Keys ($w + ' ') 60; Start-Sleep -Milliseconds 300 }
+    Start-Sleep -Milliseconds 400
+    $r = Read-Inp 'inp'; $dg = Diag-Take
+    $ok = ($r.fg.layout -eq $Klid[$x]) -and ($r.text -ceq $expText)
+    Rec 'memory' ([ordered]@{ part='memory'; id="$br-$rep-typed"; step='typed'; app=$AppName[$br]; exe=$r.fg.exe; version=$AppVer[$br]; field=$field; action="в чате $a`: $hk x$presses, $count слова на $x через пробел"; chat=$a; words=$count; hotkey=$hk; presses=$presses
+      auto_layout=$fa.layout; typed_lang=$x; expected_layout=$Klid[$x]; observed_layout=$r.fg.layout; expected_text=$expText; observed_text=$r.text; valid=$true; invalid_why=''; ok=$ok; context=@($dg.ctx); diag=@($dg.other)
+      verified_by='раскладка — ls-spike fg; текст — заголовок окна страницы (inp=…)' })
+    "$br memory #$rep typed: ok=$ok чат $a, рукой $x, слов $count, текст [$($r.text)] | $(Ctx-Sum $dg.ctx)"
+    if (-not $ok) { continue }   # слова не набрались как есть: дальше проверять нечего, повтор засчитан как сбой
+
+    # away: другой чат (язык не A и не X) — включается язык его переписки
+    $xy = Geo-Point $b; $null = Diag-Take
+    Mouse-Click $xy[0] $xy[1]; $sw = [Diagnostics.Stopwatch]::StartNew(); Wait-Until $sw $PauseMs; $real = [int]$sw.Elapsed.TotalMilliseconds
+    Key-Probe; Start-Sleep -Milliseconds 350
+    $r = Read-Inp 'inp'; $dg = Diag-Take
+    $now = Title-Chat $r.fg.title; $script:CurChat = $now
+    $bad = if ($now -ne $b) { 'щелчок не открыл нужный чат' } else { '' }
+    $ok = (-not $bad) -and ($r.fg.layout -eq $Klid[$b]) -and ($r.text -ceq $Probe[$b])
+    Rec 'memory' ([ordered]@{ part='memory'; id="$br-$rep-away"; step='away'; app=$AppName[$br]; exe=$r.fg.exe; version=$AppVer[$br]; field=$field; action='щелчок мышью по кнопке другого чата, пауза, клавиша 0x1F'; chat=$a; words=$count; typed_lang=$x; to_chat=$b; pause_ms=$PauseMs; pause_real_ms=$real
+      start_layout=$Klid[$x]; expected_layout=$Klid[$b]; observed_layout=$r.fg.layout; expected_char=$Probe[$b]; observed_char=$r.text; chat_after=$now; valid=(-not $bad); invalid_why=$bad; ok=$ok; context=@($dg.ctx); diag=@($dg.other)
+      verified_by='раскладка — ls-spike fg; знак и открытый чат — заголовок окна страницы (inp=…, chat=…)' })
+    "$br memory #$rep away: ok=$ok$(if ($bad) { " НЕДЕЙСТВИТЕЛЬНА ($bad)" }) чат $b, стало $($LangOf[[string]$r.fg.layout]) знак [$($r.text)] | $(Ctx-Sum $dg.ctx)"
+    if ($now -ne $b) { $null = Calibrate-Geo; continue }
+
+    # back: обратно в чат A. Три слова на X — раскладка X по памяти чата; два слова — язык переписки A.
+    Start-Sleep -Milliseconds 700   # повторные чтения после прошлого щелчка закончились
+    $f0 = (Ui @('fg'))[0]; $xy = Geo-Point $a; $null = Diag-Take
+    Mouse-Click $xy[0] $xy[1]; $sw = [Diagnostics.Stopwatch]::StartNew(); Wait-Until $sw $PauseMs; $real = [int]$sw.Elapsed.TotalMilliseconds
+    Key-Probe; Start-Sleep -Milliseconds 350
+    $r = Read-Inp 'inp'; $dg = Diag-Take
+    $now = Title-Chat $r.fg.title; $script:CurChat = $now
+    $mem = @(@($dg.ctx) | ? { $_.src -eq 'chat_memory' }).Count -gt 0
+    $bad = if ($now -ne $a) { 'щелчок не открыл нужный чат' } elseif ($f0.layout -eq $Klid[$exp]) { 'начальная раскладка совпала с ожидаемой' } else { '' }
+    $ok = (-not $bad) -and ($r.fg.layout -eq $Klid[$exp]) -and ($r.text -ceq $Probe[$exp]) -and ($mem -eq ($count -ge 3))
+    Rec 'memory' ([ordered]@{ part='memory'; id="$br-$rep-back"; step='back'; app=$AppName[$br]; exe=$r.fg.exe; version=$AppVer[$br]; field=$field; action='щелчок мышью по кнопке прежнего чата, пауза, клавиша 0x1F'; chat=$a; words=$count; typed_lang=$x; from_chat=$b; pause_ms=$PauseMs; pause_real_ms=$real
+      start_layout=$f0.layout; expected_lang=$exp; expected_layout=$Klid[$exp]; observed_layout=$r.fg.layout; expected_char=$Probe[$exp]; observed_char=$r.text; expected_chat_memory=($count -ge 3); journal_chat_memory=$mem; chat_after=$now
+      valid=(-not $bad); invalid_why=$bad; ok=$ok; context=@($dg.ctx); diag=@($dg.other)
+      verified_by='раскладка — ls-spike fg; знак и открытый чат — заголовок окна страницы (inp=…, chat=…); источник решения — журнал программы (src)' })
+    "$br memory #$rep back: ok=$ok$(if ($bad) { " НЕДЕЙСТВИТЕЛЬНА ($bad)" }) чат $a, слов $count, ждали $exp, стало $($LangOf[[string]$r.fg.layout]) знак [$($r.text)] память чата в журнале: $mem | $(Ctx-Sum $dg.ctx)"
+    if ($now -ne $a) { $null = Calibrate-Geo; continue }
+    $base = $r.text
+
+    # window: фокус в Проводник (там раскладка B), обратно настоящим Alt+Tab — раскладка та же, что в шаге back
+    $pre = Set-OutsideLayout $Klid[$b]; $null = Diag-Take
+    Key-AltTab; $sw = [Diagnostics.Stopwatch]::StartNew(); Wait-Until $sw $PauseMs; $real = [int]$sw.Elapsed.TotalMilliseconds
+    Key-Probe; Start-Sleep -Milliseconds 350
+    $r = Read-Inp 'inp'; $dg = Diag-Take
+    $back = ($r.fg.title -like '*LS-Spike Chat*')
+    $got = if ($r.text.Length -gt $base.Length) { $r.text.Substring($base.Length) } else { '' }
+    $mem = @(@($dg.ctx) | ? { $_.src -eq 'chat_memory' }).Count -gt 0
+    $bad = if (-not $back) { 'Alt+Tab привёл в другое окно' } else { '' }
+    $ok = (-not $bad) -and ($r.fg.layout -eq $Klid[$exp]) -and ($got -ceq $Probe[$exp]) -and ($mem -eq ($count -ge 3))
+    Rec 'memory' ([ordered]@{ part='memory'; id="$br-$rep-window"; step='window'; app=$AppName[$br]; exe=$r.fg.exe; version=$AppVer[$br]; field=$field; action='в Проводник и обратно (Alt+Tab), пауза, клавиша 0x1F'; chat=$a; words=$count; typed_lang=$x; pause_ms=$PauseMs; pause_real_ms=$real
+      outside_layout=$pre.layout; expected_lang=$exp; expected_layout=$Klid[$exp]; observed_layout=$r.fg.layout; expected_char=$Probe[$exp]; observed_char=$got; expected_chat_memory=($count -ge 3); journal_chat_memory=$mem; chat_after=(Title-Chat $r.fg.title)
+      valid=(-not $bad); invalid_why=$bad; ok=$ok; context=@($dg.ctx); diag=@($dg.other)
+      verified_by='раскладка — ls-spike fg; знак — заголовок окна страницы (inp=…); источник решения — журнал программы (src)' })
+    "$br memory #$rep window: ok=$ok$(if ($bad) { " НЕДЕЙСТВИТЕЛЬНА ($bad)" }) снаружи $b, ждали $exp, стало $($LangOf[[string]$r.fg.layout]) знак [$got] память чата в журнале: $mem | $(Ctx-Sum $dg.ctx)"
+    if (-not $back) { $null = Activate $BrowserWin 900 }
   }
   End-Part @(Browser-Proc $br)
 }
@@ -936,11 +1042,12 @@ foreach ($part in $Parts) {
     'immediate' { foreach ($b in $Browsers) { Run-Immediate $b } }
     'windows'   { Run-Windows }
     'manual'    { foreach ($b in $Browsers) { Run-Manual $b } }
+    'memory'    { foreach ($b in $Browsers) { Run-Memory $b } }
     'password'  { foreach ($b in $Browsers) { Run-Password $b } }
     'editor'    { Run-Editor }
     'load'      { foreach ($b in $Browsers) { Run-Load $b } }
     'word'      { Run-Word }
-    default     { throw "стенд: неизвестная часть '$part' (есть: chats, canvas, listbox, tall, hidden, controls, immediate, windows, manual, password, editor, load, word)" }
+    default     { throw "стенд: неизвестная часть '$part' (есть: chats, canvas, listbox, tall, hidden, controls, immediate, windows, manual, memory, password, editor, load, word)" }
   }
   "часть {0}: готово за {1:n1} мин" -f $part, ((Get-Date) - $tp).TotalMinutes
 }
