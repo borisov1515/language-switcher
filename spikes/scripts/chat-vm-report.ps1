@@ -57,13 +57,7 @@ function Decisions($recs) {
 
 $chats = @(Load 'chats'); $imm = @(Load 'immediate'); $wins = @(Load 'windows'); $man = @(Load 'manual')
 $pw = @(Load 'password'); $ed = @(Load 'editor'); $load = @(Load 'load')
-# Части, добавленные позже. canvas, listbox, tall и hidden пишут записи того же вида, что chats (есть cold и pause_ms);
-# у controls и word своих пауз нет. В сводке они идут справочными строками: ворота для них не заданы.
-$extra = [ordered]@{}
-foreach ($p in 'canvas', 'listbox', 'tall', 'hidden', 'controls', 'word') { $r = @(Load $p); if ($r.Count) { $extra[$p] = $r } }
-$extraAll = @($extra.Keys | % { $extra[$_] } | % { $_ })
-$extraNote = @{ canvas = 'сообщения на холсте, язык с экрана'; listbox = 'фокус на списке сообщений'; tall = 'текст выше 400 точек над полем'; hidden = 'невидимые подписи у сообщений'; controls = 'ползунок и флажок: раскладка не меняется (ADR-039)'; word = 'исправление слова (функция 1)' }
-$tested = @($chats + $imm + $wins + $man + $pw + $ed + $extraAll)
+$tested = @($chats + $imm + $wins + $man + $pw + $ed)
 if (-not ($tested.Count + $load.Count)) { throw "нет записей с меткой $Tag в $Dir" }
 
 # --- ворота
@@ -109,23 +103,11 @@ if ($man.Count) { $sum += "| manual | FR-17 | все шаги без сбоев 
 if ($pw.Count) { $sum += "| password | FR-08 | раскладка не меняется, причина password, чтений нет | $(Ratio $pw) | $($pw.Count - @(Valid $pw).Count) | $(Verdict $gPw) |" }
 if ($edSkipped -and -not $edRun.Count) { $sum += '| editor | распознавание с экрана (ADR-011) | — | skipped: no recognizer | — | не проверялось |' }
 elseif ($edRun.Count) { $sum += "| editor | распознавание с экрана (ADR-011) | справочно; ждём src=screen | $(Ratio $edRun); src=screen в $(@($edRun | ? { $_.src_screen }).Count) из $($edRun.Count) | $($edRun.Count - @(Valid $edRun).Count) | — |" }
-foreach ($p in $extra.Keys) {
-  $recs = @($extra[$p])
-  foreach ($g in (@($recs | ? { -not $_.cold }) | Group-Object { "$($_.app)|$($_.pause_ms)" } | Sort-Object Name)) {
-    $xa, $xp = $g.Name -split '\|', 2
-    $label = if ($xp) { "$p, $xa, пауза $xp мс" } else { "$p, $xa" }
-    $sum += "| $label | справочно: $($extraNote[$p]) | — | $(Ratio $g.Group) | $($g.Count - @(Valid $g.Group).Count) | — |"
-  }
-  $cold = @($recs | ? { $_.cold })
-  if ($cold.Count) { $sum += "| $p, первая попытка после запуска браузера | справочно (холодный запуск) | — | $(Ratio $cold) | $($cold.Count - @(Valid $cold).Count) | — |" }
-}
 $sum += ''
 $sum += '### Журнал агента: решения функции 2 за время попыток'; $sum += ''
 $sum += '| Часть | Причины (why) | Чтений (status=read) | Чтение ms, медиана / максимум | Из них с экрана: число; screen_ms, медиана / максимум | switch: wait_ms, медиана / максимум | От действия до решения (оценка), медиана / максимум | Дольше нормы NFR-03 (300 мс, с экрана 600 мс) |'
 $sum += '|---|---|---|---|---|---|---|---|'
-$pairs = @(@('chats', $chats), @('immediate', $imm), @('windows', $wins), @('manual', $man), @('password', $pw), @('editor', $edRun))
-foreach ($p in $extra.Keys) { $pairs += , @($p, @($extra[$p])) }
-foreach ($pair in $pairs) {
+foreach ($pair in @(@('chats', $chats), @('immediate', $imm), @('windows', $wins), @('manual', $man), @('password', $pw), @('editor', $edRun))) {
   $recs = @($pair[1]); if (-not $recs.Count) { continue }
   $dc = @(Decisions (Valid $recs))
   $over = @($dc | ? { $_.total -gt $_.limit }).Count
