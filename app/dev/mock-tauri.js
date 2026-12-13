@@ -10,7 +10,7 @@
       { key: "00000407", lang: "de", name: "Немецкая", label: "DE", enabled: false, has_dictionary: false, priority: null, is_new: true },
     ],
     fix_typing: true, chat_language: true, undo_with_backspace: false, fix_early: true, fix_obvious_when_locked: false,
-    paused: false, hide_badge: false,
+    paused: false, hide_badge: false, journal: true, problems: [], crashed_last_time: false, journal_path: "C:\\Users\\me\\AppData\\Local\\Typoglot\\journal\\typoglot.jsonl",
     hotkeys: [
       { action: "toggle_pause", title: "Пауза автоматики", value: "Ctrl+Alt+Shift+P", default: "Ctrl+Alt+Shift+P", wired: true, problem: null },
       { action: "undo", title: "Отменить исправление", value: "Pause", default: "Pause", wired: false, problem: null },

@@ -57,6 +57,17 @@ for (const scheme of ["light", "dark"]) {
     // Флаги.
     await page.check('[data-k="flag:paused"]');
     check(await page.evaluate(() => window.__mock.state.paused) === true, "пауза включилась");
+    check(await page.locator(".banner.error").count() === 0, "без сбоев окно не показывает тревожных сообщений");
+    check((await page.textContent("#app")).includes("Журнал работы: "), "путь к журналу работы виден внизу окна");
+    await page.uncheck('[data-k="flag:journal"]');
+    check(await page.evaluate(() => window.__mock.state.journal) === false, "журнал работы можно выключить");
+    await page.check('[data-k="flag:journal"]');
+    await page.evaluate(() => { window.__mock.state.problems = ["Исправление слов и выбор языка по окну не запущены: перехват клавиатуры не установлен"]; window.__mock.state.crashed_last_time = true; window.__mock.emit("state-changed", window.__mock.state); });
+    await page.waitForSelector(".banner.error");
+    check((await page.textContent(".banner.error")).includes("не запущены"), "окно говорит, что исправление не запустилось");
+    check((await page.textContent("#app")).includes("закрылась из-за сбоя"), "окно говорит о сбое в прошлый раз");
+    await page.screenshot({ path: path.join(shots, "problem.png"), fullPage: true });
+    await page.evaluate(() => { window.__mock.state.problems = []; window.__mock.state.crashed_last_time = false; window.__mock.emit("state-changed", window.__mock.state); });
     await page.check('[data-k="flag:hide_badge"]');
     check(await page.evaluate(() => window.__mock.state.hide_badge) === true, "плашку можно скрыть");
 

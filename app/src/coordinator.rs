@@ -5,25 +5,38 @@
 //! секунду, поэтому новая клавиатура появляется в настройках без перезапуска (FR-19).
 //! Решений здесь нет: поток только переносит состояние.
 
-use crate::platform::{self, Badge, HotkeyAction, HotkeyRegistry, Typing};
+use crate::platform::{self, Badge, HotkeyAction, HotkeyRegistry, JournalPlan, Typing};
 use crate::tray::Tray;
 use crate::ui;
 use ls_settings::badge::{self, ActiveLayout};
 use ls_settings::{Hotkeys, Model};
 use std::sync::mpsc::RecvTimeoutError;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 const LAYOUT_POLL: Duration = Duration::from_millis(100);
 const INSTALLED_POLL: Duration = Duration::from_secs(1);
 
-pub fn start(app: AppHandle, model: Arc<Model>, tray: Tray) {
+/// Исправление набора этого запуска: его надо уметь завершить из меню и при выключении Windows.
+static TYPING: Mutex<Option<Arc<Typing>>> = Mutex::new(None);
+
+/// Завершить исправление набора и записать в журнал, почему программа закрывается: `quit` —
+/// человек выбрал «Выход», `session_end` — Windows завершает сеанс, `exit` — прочее.
+/// Вызывать можно несколько раз: в журнале остаётся первая причина.
+pub fn shutdown(why: &'static str) {
+    let typing = TYPING.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(t) = typing {
+        t.shutdown(why);
+    }
+}
+
+pub fn start(app: AppHandle, model: Arc<Model>, tray: Tray, journal: Option<JournalPlan>) {
     let spawned = std::thread::Builder::new()
         .name("ls-coordinator".into())
-        .spawn(move || run(app, model, tray));
+        .spawn(move || run(app, model, tray, journal));
     if let Err(e) = spawned {
-        eprintln!("не удалось запустить координатор: {e}");
+        ui::report_problem(format!("Программа не запустилась: {e}"));
     }
 }
 
@@ -40,16 +53,27 @@ fn wired(hotkeys: Hotkeys) -> Hotkeys {
     out
 }
 
-fn run(app: AppHandle, model: Arc<Model>, tray: Tray) {
+fn run(app: AppHandle, model: Arc<Model>, tray: Tray, mut journal: Option<JournalPlan>) {
     let changes = model.store().subscribe();
+    ui::remember_journal(journal.as_ref().map(|j| j.path.as_path()));
+    // Что не запустилось, человек видит в окне настроек и на значке в трее, а не только в
+    // консоли, которой у программы нет.
     let badge = Badge::start()
-        .map_err(|e| eprintln!("плашка не запущена: {e}"))
+        .map_err(|e| ui::report_problem(format!("Плашка раскладки не запущена: {e}")))
         .ok();
-    // Исправление слов (функция 1). Если не запустилось, остальное продолжает работать.
-    let typing = Typing::start(&model, platform::diag_log_path())
-        .map_err(|e| eprintln!("исправление набора не запущено: {e}"))
+    // Исправление слов и язык по окну. Если не запустилось, остальное продолжает работать.
+    let typing = Typing::start(&model, journal.clone())
+        .map_err(|e| {
+            ui::report_problem(format!(
+                "Исправление слов и выбор языка по окну не запущены: {e}"
+            ))
+        })
         .ok()
         .map(Arc::new);
+    *TYPING.lock().unwrap_or_else(|e| e.into_inner()) = typing.clone();
+    if let Some(b) = &badge {
+        b.on_session_end(|| shutdown("session_end"));
+    }
     let hotkeys = {
         let m = model.clone();
         let typing = typing.clone();
@@ -64,9 +88,10 @@ fn run(app: AppHandle, model: Arc<Model>, tray: Tray) {
             }
             HotkeyAction::ForceFix => {}
         })
-        .map_err(|e| eprintln!("горячие клавиши не запущены: {e}"))
+        .map_err(|e| ui::report_problem(format!("Горячие клавиши не запущены: {e}")))
         .ok()
     };
+    tray.show_problems(&ui::problems());
 
     let mut settings = model.store().get();
     let mut active: Option<ActiveLayout> = None;
@@ -108,6 +133,16 @@ fn run(app: AppHandle, model: Arc<Model>, tray: Tray) {
         // Языки, исключения, пауза и горячие клавиши действуют со следующего нажатия.
         if let Some(t) = &typing {
             t.apply(&model);
+        }
+        // Журнал включили или выключили в настройках: действует сразу, вместе с записью о сбоях.
+        let want = platform::journal_plan(settings.journal);
+        if want != journal {
+            journal = want;
+            platform::record_crashes(journal.as_ref());
+            if let Some(t) = &typing {
+                t.set_journal(journal.clone());
+            }
+            ui::remember_journal(journal.as_ref().map(|j| j.path.as_path()));
         }
 
         if let Some(b) = &badge {
