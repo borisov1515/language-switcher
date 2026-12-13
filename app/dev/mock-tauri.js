@@ -14,6 +14,7 @@
     hotkeys: [
       { action: "toggle_pause", title: "Пауза автоматики", value: "Ctrl+Alt+Shift+P", default: "Ctrl+Alt+Shift+P", wired: true, problem: null },
       { action: "undo", title: "Отменить исправление", value: "Pause", default: "Pause", wired: false, problem: null },
+      { action: "mark", title: "Отметить: сейчас сработало неправильно", value: "Ctrl+Alt+Shift+M", default: "Ctrl+Alt+Shift+M", wired: true, problem: null },
       { action: "force_fix", title: "Исправить принудительно", value: "Ctrl+Alt+Shift+F", default: "Ctrl+Alt+Shift+F", wired: false, problem: null },
     ],
     excluded_apps: ["windowsterminal"],

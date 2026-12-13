@@ -46,6 +46,7 @@ fn wired(hotkeys: Hotkeys) -> Hotkeys {
         toggle_pause: None,
         undo: None,
         force_fix: None,
+        mark: None,
     };
     for a in HotkeyAction::ALL.into_iter().filter(|a| a.wired()) {
         out.set(a, hotkeys.get(a));
@@ -87,6 +88,11 @@ fn run(app: AppHandle, model: Arc<Model>, tray: Tray, mut journal: Option<Journa
                 }
             }
             HotkeyAction::ForceFix => {}
+            HotkeyAction::Mark => {
+                if let Some(t) = &typing {
+                    t.mark();
+                }
+            }
         })
         .map_err(|e| ui::report_problem(format!("Горячие клавиши не запущены: {e}")))
         .ok()

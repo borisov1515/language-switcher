@@ -192,6 +192,11 @@ mod imp {
             TypingService::start_with(classifier, engine_config(model), journal(plan)).map(Typing)
         }
 
+        /// Горячая клавиша «сейчас сработало неправильно»: отметка в журнале работы.
+        pub fn mark(&self) {
+            self.0.mark();
+        }
+
         /// Журнал включён или выключен в настройках: действует сразу.
         pub fn set_journal(&self, plan: Option<JournalPlan>) {
             self.0.set_journal(journal(plan));
@@ -249,6 +254,8 @@ mod imp {
         }
 
         pub fn apply(&self, _model: &Model) {}
+
+        pub fn mark(&self) {}
 
         pub fn set_journal(&self, _plan: Option<JournalPlan>) {}
 

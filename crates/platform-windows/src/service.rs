@@ -16,6 +16,7 @@ use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::thread::{JoinHandle, Thread};
 use std::time::{Duration, Instant};
+use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
 };
@@ -31,6 +32,8 @@ enum Msg {
     Hook(u32),
     /// Журнал включён, выключен или перенесён настройкой.
     Journal(Option<Journal>),
+    /// Человек отметил горячей клавишей: «сейчас программа сработала неправильно».
+    Mark,
     /// Завершить работу; причина (`quit`, `session_end`, `drop`) уходит в строку `stop` журнала.
     Stop(&'static str),
 }
@@ -212,6 +215,16 @@ fn run(
                 Ok(Msg::Config(cfg)) => engine.set_config(*cfg),
                 Ok(Msg::UndoHotkey) => engine.undo_hotkey(),
                 Ok(Msg::Hook(_)) => {}
+                Ok(Msg::Mark) => {
+                    // Отметка стоит в журнале между записями о решениях: по `t` видно, что
+                    // программа делала в секунды до неё. Текста в отметке нет.
+                    let line = format!(
+                        "{{\"t\":{},\"ev\":\"mark\",\"at\":{}}}",
+                        unsafe { GetTickCount64() },
+                        diaglog::unix_now()
+                    );
+                    engine.os_mut().log_raw(&line);
+                }
                 Ok(Msg::Journal(journal)) => {
                     // Выключение: последняя строка говорит, что журнал закрыт настройкой, а не
                     // программа пропала. Включение: запись начинается с новой строки о запуске.
@@ -349,6 +362,11 @@ impl TypingService {
     /// Журнал включён, выключен или перенесён: действует сразу.
     pub fn set_journal(&self, journal: Option<Journal>) {
         self.send(Msg::Journal(journal));
+    }
+
+    /// Горячая клавиша «сейчас сработало неправильно»: отметка в журнале работы.
+    pub fn mark(&self) {
+        self.send(Msg::Mark);
     }
 
     /// Горячая клавиша «Отменить исправление».

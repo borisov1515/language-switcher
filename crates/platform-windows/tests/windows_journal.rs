@@ -83,6 +83,8 @@ fn journal_tells_how_each_run_ended() {
     // Второй запуск знает, чем кончился первый; журнал выключают и включают настройкой.
     let second = service(&path);
     wait_for_line(&path, "\"prev\":\"quit\"");
+    second.mark();
+    wait_for_line(&path, "\"ev\":\"mark\"");
     second.set_journal(None);
     wait_for_line(&path, "\"why\":\"journal_off\"");
     let quiet = lines(&path).len();
