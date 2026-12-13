@@ -324,6 +324,16 @@ pub fn is_list(kind: u32) -> bool {
     matches!(kind, kind::LIST | kind::LIST_ITEM | kind::DATA_ITEM)
 }
 
+/// Список или его строка с фокусом, под которыми поля сообщения не нашлось (`field_below`):
+/// текст в них не набирают, даже если программа заявляет изменяемое значение (в Qt его
+/// заявляет каждый элемент). Telegram Desktop владельца 12 декабря: после щелчка по чату фокус
+/// встал на строку списка чатов, и «над местом ввода» с экрана был прочитан сам список чатов
+/// (993 буквы), а просмотр окна занял больше секунды. Ячейка таблицы (`DATA_ITEM`) сюда не
+/// входит: в таблицах набирают прямо в ячейку.
+pub fn row_without_field(kind: u32) -> bool {
+    matches!(kind, kind::LIST | kind::LIST_ITEM)
+}
+
 /// В таком элементе поле сообщения ищется дальше, в его детях: окно, панель, группа, «прочее».
 /// В списки, таблицы и деревья поиск не спускается: строк в них тысячи.
 pub fn is_container(kind: u32) -> bool {
@@ -1013,6 +1023,29 @@ mod tests {
             ..silent(Place::Text, Some(INPUT), false, Some(30))
         };
         assert_eq!(screen_shot(&file, 100), None);
+    }
+
+    #[test]
+    fn list_row_with_no_field_under_the_list_is_not_a_place_to_type() {
+        // Telegram Desktop: строки списка чатов и боковой панели — ListItem, сам список List.
+        assert!(row_without_field(kind::LIST_ITEM));
+        assert!(row_without_field(kind::LIST));
+        // В ячейку таблицы набирают, поле ввода и документ остаются местом набора.
+        for other in [kind::DATA_ITEM, kind::EDIT, kind::DOCUMENT, 50026] {
+            assert!(!row_without_field(other), "тип {other}");
+        }
+        // Размеры окна владельца 13 декабря: от строки списка чатов поле сообщения не под
+        // списком (оно правее), от бокового списка тоже; под списком сообщений оно есть.
+        let window = Rect::new(0, 0, 3440, 1392);
+        let message_field = Rect::new(1321, 1355, 3350, 1383);
+        let search = Rect::new(83, 33, 1264, 68);
+        let fields = [search, message_field];
+        let chats = Rect::new(72, 78, 1275, 1392);
+        let side = Rect::new(0, 78, 72, 264);
+        let messages = Rect::new(1275, 163, 3440, 1346);
+        assert_eq!(field_below(&chats, &fields, &window, 100), None);
+        assert_eq!(field_below(&side, &fields, &window, 100), None);
+        assert_eq!(field_below(&messages, &fields, &window, 100), Some(1));
     }
 
     #[test]

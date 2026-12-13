@@ -5,7 +5,9 @@
 //!
 //! Порядок одного чтения.
 //! 1. Элемент с фокусом. Поле пароля не читается вовсе; кнопка, пункт меню, строка списка —
-//!    не место набора, ответ `NotText`.
+//!    не место набора, ответ `NotText`. Строка списка, под которым лежит поле сообщения,
+//!    заменяется этим полем; без такого поля она не место набора, даже если программа
+//!    заявляет у неё изменяемое значение (Qt).
 //! 2. Текст в самом поле у каретки (`Source::Field`): черновик сообщения или документ.
 //! 3. Видимый текст окна над полем в его столбце (`Source::Near`). Сначала в ближайшем
 //!    предке поля, который заметно выше него, затем во всём окне.
@@ -303,6 +305,9 @@ struct Uia {
     /// Списки, под которыми поле сообщения недавно не нашлось: окно, видимая часть списка,
     /// время поиска (`NO_FIELD_FOR`).
     no_field: RefCell<Vec<(isize, Rect, Instant)>>,
+    /// Последний поиск поля под списком оборван по времени (`FIELD_SEARCH`): есть ли поле,
+    /// осталось неизвестно. Предел по числу запросов сюда не входит: он от времени не зависит.
+    search_late: Cell<bool>,
     /// Только числа, для журнала диагностики.
     trace: Cell<u32>,
     kind: Cell<u32>,
@@ -321,6 +326,7 @@ impl Uia {
             visible: None,
             slow: Vec::new(),
             no_field: RefCell::new(Vec::new()),
+            search_late: Cell::new(false),
             trace: Cell::new(0),
             kind: Cell::new(0),
             err: Cell::new(0),
@@ -560,8 +566,12 @@ impl Uia {
         };
         let mut queue = std::collections::VecDeque::from([(root.clone(), 0usize)]);
         while let Some((el, depth)) = queue.pop_front() {
-            if *calls >= FIELD_SEARCH_CALLS || clock.elapsed() >= FIELD_SEARCH {
+            let late = clock.elapsed() >= FIELD_SEARCH;
+            if late || *calls >= FIELD_SEARCH_CALLS {
                 self.mark(trace::OUT_OF_TIME);
+                if late {
+                    self.search_late.set(true);
+                }
                 break;
             }
             *calls += 1;
@@ -601,6 +611,7 @@ impl Uia {
         nodes: &mut u32,
     ) -> Option<IUIAutomationElement> {
         let mut searched: Option<Rect> = None;
+        self.search_late.set(false);
         let found = self.search_field_below(el, kind, top, window, nodes, &mut searched);
         if let (None, Some(list)) = (&found, searched) {
             let mut known = self.no_field.borrow_mut();
@@ -658,6 +669,7 @@ impl Uia {
         for step in 0..MAX_DEPTH {
             if clock.elapsed() >= FIELD_SEARCH {
                 self.mark(trace::OUT_OF_TIME);
+                self.search_late.set(true);
                 return None;
             }
             let parent = self.keep(unsafe { walker.GetParentElementBuildCache(&cur, cache) })?;
@@ -787,6 +799,9 @@ impl Uia {
             let field = window
                 .as_ref()
                 .and_then(|window| self.field_below(&el, kind, top, window, nodes));
+            // Поиск не оборван по времени. Об оборванном известно только, что поле не
+            // найдено, и чтение идёт дальше как раньше.
+            let searched = window.is_some() && !self.search_late.get();
             if let Some(field) = field {
                 match is_password(&field) {
                     Some(false) => {}
@@ -796,6 +811,11 @@ impl Uia {
                 self.mark(trace::FIELD_BELOW);
                 kind = nearby::kind::EDIT;
                 el = field;
+            } else if searched && nearby::row_without_field(kind) {
+                // Строка списка, под которым поля нет (список чатов, боковая панель): текст в
+                // неё не набирают, что бы программа ни заявляла об изменяемом значении.
+                self.mark(trace::ROW_NO_FIELD);
+                return (ContextStatus::NotText, Reading::empty());
             }
         }
         let place = nearby::place(kind, || editable_value(&el));
