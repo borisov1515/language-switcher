@@ -617,14 +617,14 @@ function Run-Chats([string]$br, [string]$part = 'chats', [string]$mode = '1') {
     $script:CurChat = ''
     Chat-Trial $br $to $PauseMs "$br-cold$($c + 1)" $true $rnd
   }
-  $t0 = Get-Date; $cpuB = Cpu-Of @(Browser-Proc $br); $cpuA = Cpu-Of @('ls-agent'); $n = 0
+  $t0 = Get-Date; $cpuB = Cpu-Of @(Browser-Proc $br); $cpuA = Cpu-Of @('ls-agent', 'typoglot'); $n = 0
   foreach ($pause in (@($PauseMs) + @($InfoPauses))) {
     for ($k = 0; $k -lt $Reps * $Cycle.Count; $k++) { Chat-Trial $br (Next-Chat) $pause "$br-p$pause-$($k + 1)" $false $rnd; $n++ }
   }
   # Нагрузка за серию (NFR-04, справочно): секунды процессора браузера и агента
   $sec = ((Get-Date) - $t0).TotalSeconds
-  Rec 'load' ([ordered]@{ part='load'; phase='chats'; app=$AppName[$br]; version=$AppVer[$br]; agent='ls-agent --chat'; clicks=$n; seconds=[math]::Round($sec, 1)
-    browser_cpu_s=[math]::Round((Cpu-Of @(Browser-Proc $br)) - $cpuB, 2); agent_cpu_s=[math]::Round((Cpu-Of @('ls-agent')) - $cpuA, 2); verified_by='Get-Process в ВМ, TotalProcessorTime до и после' })
+  Rec 'load' ([ordered]@{ part='load'; phase='chats'; app=$AppName[$br]; version=$AppVer[$br]; agent=$(if ($App) { 'typoglot --background' } else { 'ls-agent --chat' }); clicks=$n; seconds=[math]::Round($sec, 1)
+    browser_cpu_s=[math]::Round((Cpu-Of @(Browser-Proc $br)) - $cpuB, 2); agent_cpu_s=[math]::Round((Cpu-Of @('ls-agent', 'typoglot')) - $cpuA, 2); verified_by='Get-Process в ВМ, TotalProcessorTime до и после' })
   End-Part @(Browser-Proc $br)
 }
 
@@ -955,18 +955,18 @@ function Run-Load([string]$br) {
   $script:DiagName = ''; $script:AgentArgs = ''
   foreach ($phase in 'no_agent', 'agent') {
     if ($phase -eq 'agent') { $script:AgentExtra = ''; "  " + (Start-ChatAgent "load-$br"); $null = Activate $BrowserWin 800 }
-    $t0 = Get-Date; $cpuB = Cpu-Of @(Browser-Proc $br); $cpuA = Cpu-Of @('ls-agent')
+    $t0 = Get-Date; $cpuB = Cpu-Of @(Browser-Proc $br); $cpuA = Cpu-Of @('ls-agent', 'typoglot')
     for ($k = 0; $k -lt $LoadClicks; $k++) { $to = Next-Chat; Click-El $to; $script:CurChat = $to; Start-Sleep -Milliseconds 600; Key-Probe; Start-Sleep -Milliseconds 750 }
     $sec = ((Get-Date) - $t0).TotalSeconds
     $o = [ordered]@{ part='load'; phase=$phase; app=$AppName[$br]; version=$AppVer[$br]; agent=$(if ($phase -eq 'agent') { 'ls-agent --chat' } else { 'не запущен' }); clicks=$LoadClicks; seconds=[math]::Round($sec, 1)
-      browser_cpu_s=[math]::Round((Cpu-Of @(Browser-Proc $br)) - $cpuB, 2); agent_cpu_s=[math]::Round((Cpu-Of @('ls-agent')) - $cpuA, 2); verified_by='Get-Process в ВМ, TotalProcessorTime до и после' }
+      browser_cpu_s=[math]::Round((Cpu-Of @(Browser-Proc $br)) - $cpuB, 2); agent_cpu_s=[math]::Round((Cpu-Of @('ls-agent', 'typoglot')) - $cpuA, 2); verified_by='Get-Process в ВМ, TotalProcessorTime до и после' }
     Rec 'load' $o
     "$br load $phase`: щелчков $LoadClicks за $($o['seconds']) с; процессор браузера $($o['browser_cpu_s']) с, агента $($o['agent_cpu_s']) с"
   }
-  $t0 = Get-Date; $cpuB = Cpu-Of @(Browser-Proc $br); $cpuA = Cpu-Of @('ls-agent')
+  $t0 = Get-Date; $cpuB = Cpu-Of @(Browser-Proc $br); $cpuA = Cpu-Of @('ls-agent', 'typoglot')
   Start-Sleep 30
-  $o = [ordered]@{ part='load'; phase='idle'; app=$AppName[$br]; version=$AppVer[$br]; agent='ls-agent --chat'; clicks=0; seconds=[math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
-    browser_cpu_s=[math]::Round((Cpu-Of @(Browser-Proc $br)) - $cpuB, 2); agent_cpu_s=[math]::Round((Cpu-Of @('ls-agent')) - $cpuA, 2); verified_by='Get-Process в ВМ, TotalProcessorTime до и после' }
+  $o = [ordered]@{ part='load'; phase='idle'; app=$AppName[$br]; version=$AppVer[$br]; agent=$(if ($App) { 'typoglot --background' } else { 'ls-agent --chat' }); clicks=0; seconds=[math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
+    browser_cpu_s=[math]::Round((Cpu-Of @(Browser-Proc $br)) - $cpuB, 2); agent_cpu_s=[math]::Round((Cpu-Of @('ls-agent', 'typoglot')) - $cpuA, 2); verified_by='Get-Process в ВМ, TotalProcessorTime до и после' }
   Rec 'load' $o
   "$br load idle: $($o['seconds']) с без ввода; процессор браузера $($o['browser_cpu_s']) с, агента $($o['agent_cpu_s']) с"
   End-Part @(Browser-Proc $br)
