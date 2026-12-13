@@ -331,7 +331,37 @@ user_pref("app.update.auto", false);
 user_pref("browser.messaging-system.whatsNewPanel.enabled", false);
 user_pref("browser.newtabpage.enabled", false);
 user_pref("browser.translations.automaticallyPopup", false);
+user_pref("browser.bypassAutoTriggerActions", true);
 '@
+# browser.bypassAutoTriggerActions: Firefox 162 при первом запуске нового профиля сам просит Windows закрепить его на
+# панели задач (сообщение PIN_FIREFOX_TASKBAR_WIN_OS_PROMPT в OnboardingMessageProvider), и Windows показывает уведомление
+# с вопросом «Would you like to pin Firefox to your taskbar?» в правом нижнем углу, поверх поля сообщения. Эта настройка
+# входит в условие того сообщения и выключает его.
+# Уведомление с вопросом (PriorityToastView) само не уходит и по Esc не закрывается; в снимке m4-apps оно уже висит (его
+# вызвал первый запуск Firefox при разведке 13 декабря), и щелчок по полю сообщения попадал в него (прогон ffsmoke, часть
+# manual: «окно уведомления Windows не уходит с переднего плана»). Close-ConsentToast нажимает в нём последнюю кнопку
+# («No, thanks») через UI Automation; к окну браузера этот сценарий не обращается. Возвращает число закрытых уведомлений.
+$ToastCloseFile = 'C:\ls\toast-close.ps1'
+$ToastCloseScript = @'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -Namespace LsStand -Name ToastWin -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);'
+$A = [Windows.Automation.AutomationElement]; $T = [Windows.Automation.TreeScope]; $closed = 0; $h = [IntPtr]::Zero
+foreach ($n in 1..40) {
+  $h = [LsStand.ToastWin]::FindWindowEx([IntPtr]::Zero, $h, 'Windows.UI.Core.CoreWindow', [NullString]::Value); if ($h -eq [IntPtr]::Zero) { break }
+  try {
+    $v = $A::FromHandle($h).FindFirst($T::Descendants, (New-Object Windows.Automation.PropertyCondition($A::AutomationIdProperty, 'PriorityToastView')))
+    if (-not $v) { continue }
+    $b = $v.FindAll($T::Descendants, (New-Object Windows.Automation.PropertyCondition($A::AutomationIdProperty, 'VerbButton')))
+    if ($b.Count -gt 0) { $b[$b.Count - 1].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); $closed++ }
+  } catch { }
+}
+"closed=$closed"
+'@
+function Close-ConsentToast {
+  G { param($p, $t) [IO.File]::WriteAllText($p, $t, (New-Object Text.UTF8Encoding($false))) } @($ToastCloseFile, $ToastCloseScript)
+  $o = & "$VmDir\guest-ui.ps1" -Exe 'powershell.exe' -Arguments "-NoProfile -ExecutionPolicy Bypass -File $ToastCloseFile" -Wait -TimeoutSec 60
+  if ("$o" -match 'closed=(\d+)') { [int]$Matches[1] } else { throw "стенд: сценарий закрытия уведомления Windows не ответил ($o)" }
+}
 $FirefoxXul = '{"chrome://browser/content/browser.xhtml":{"main-window":{"screenX":"0","screenY":"0","width":"1024","height":"728","sizemode":"maximized"}}}'
 # Запуск браузера стенда с одной страницей: Edge и Chrome — как раньше (Start-Browser из c-lib.ps1), Firefox — здесь.
 function Start-StandBrowser([string]$br, [string]$url) {
@@ -345,6 +375,7 @@ function Start-StandBrowser([string]$br, [string]$url) {
       if (-not (Test-Path (Join-Path $prof 'xulstore.json'))) { [IO.File]::WriteAllText((Join-Path $prof 'xulstore.json'), $xul, $enc) }
       $true } @($Firefox, $FirefoxProf, $FirefoxUserJs, $FirefoxXul))
   if (-not $has) { throw "стенд: Firefox в ВМ не установлен ($Firefox)" }
+  if (Close-ConsentToast) { Start-Sleep 1 }   # уведомление с вопросом, оставшееся с прошлого запуска или из снимка
   & "$VmDir\guest-ui.ps1" -Exe $Firefox -Arguments "-no-remote -profile $FirefoxProf $url"
   Start-Sleep 8
   foreach ($n in 1..11) { if ((Ui @("activate $BrowserWin"))[0].ok) { break }; Start-Sleep 2 }
