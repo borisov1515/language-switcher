@@ -34,6 +34,7 @@ fn id_of(action: HotkeyAction) -> i32 {
         HotkeyAction::TogglePause => 1,
         HotkeyAction::Undo => 2,
         HotkeyAction::ForceFix => 3,
+        HotkeyAction::Mark => 4,
     }
 }
 

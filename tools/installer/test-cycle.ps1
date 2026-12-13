@@ -39,6 +39,9 @@ Check 'программа отвечает установщику «выключ
 Stage "обновление до $UpgradeVersion поверх работающей программы"
 Start-Process -FilePath $exe -ArgumentList '--background'
 Check 'программа запущена' (WaitUntil { (Running $exe) -gt 0 } 20)
+# Программа сама ведёт журнал работы (ADR-016): ждём его, чтобы обновление застало уже работающее исправление набора.
+$journal = Join-Path $installDir 'journal\typoglot.jsonl'
+Check 'программа начала журнал работы' (WaitUntil { Test-Path -LiteralPath $journal } 20)
 Start-Sleep -Seconds 3
 $code = Run $upgrade.FullName @('/S')
 Check 'установщик завершился без ошибки' ($code -eq 0) "код $code"
@@ -57,6 +60,8 @@ Check 'ярлыка в меню «Пуск» нет' (-not (Test-Path -LiteralPa
 Check 'записи в «Установленных приложениях» нет' (-not (Test-Path -LiteralPath $uninstKey))
 Check 'записи автозапуска нет' ($null -eq (RegValue $runKey $product))
 Check 'настройки сохранены' (Test-Path -LiteralPath $settings)
+# Программа работала на шаге обновления и сама вела журнал работы (ADR-016): он хранится вместе с настройками.
+Check 'журнал работы сохранён' (Test-Path -LiteralPath $journal)
 
 Stage 'повторная установка помнит выбор'
 $code = Run $installer.FullName @('/S')

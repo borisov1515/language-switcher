@@ -136,7 +136,7 @@
   "priv1_h": "Ce que Typoglot lit",
   "priv1": "Les touches sur lesquelles vous appuyez, pour vérifier le mot en cours. Le texte visible dans la conversation que vous venez d'ouvrir, pour en déduire la langue. Les deux se passent sur votre ordinateur.",
   "priv2_h": "Ce qu'il garde",
-  "priv2": "Vos réglages : les langues à utiliser, les applications à ignorer, vos raccourcis. Rien de ce que vous tapez et rien de votre écran n'est écrit sur le disque.",
+  "priv2": "Vos réglages : les langues à utiliser, les applications à ignorer, vos raccourcis. Et un journal d'activité sans aucun texte : quelle application était ouverte, ce que Typoglot a décidé et en combien de temps. Ce journal reste sur votre ordinateur et vous pouvez le désactiver dans les réglages. Rien de ce que vous tapez et rien de votre écran n'est écrit sur le disque.",
   "priv3_h": "Ce qu'il envoie",
   "priv3": "Seulement ce qu'il faut pour activer votre copie et confirmer la licence. Jamais ce que vous tapez, ni ce qui s'affiche à l'écran.",
   "priv4_h": "Rapports de problème",

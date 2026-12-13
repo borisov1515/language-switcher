@@ -2,7 +2,7 @@
 # ЧЕРНОВИК: написан без запуска (в среде автора нет PowerShell и Hyper-V). Что проверить при первом прогоне —
 # в конце этого заголовка, пункты «Проверить».
 #
-#   chat-vm.ps1 -Parts chats,immediate,windows,manual,password,editor,load [-Browsers edge,chrome] [-Reps 10]
+#   chat-vm.ps1 -Parts chats,canvas,listbox,tall,hidden,controls,immediate,windows,manual,password,editor,load,word [-Browsers edge,chrome] [-Reps 10]
 #               [-Tag run1] [-PauseMs 400] [-InfoPauses 200,800] [-Cycle ru,uk,en] [-ColdStarts 3]
 #               [-ImmVariants 0/0,0/30,0/60,0/120,250/60,300/60] [-WinSet nru,ven,buk] [-Hotkey auto|altshift|winspace]
 #               [-EditorPauseMs 800] [-LoadClicks 30] [-Seed 20261209] [-ExtraAgentArgs '--chat-recheck 200']
@@ -338,13 +338,14 @@ function Calibrate-Geo {
     $kx = ($cs[2] - $cs[0]) / $dx; $ky = ($cs[3] - $cs[1]) / $dy
     if ($kx -lt 0.4 -or $kx -gt 4 -or $ky -lt 0.4 -or $ky -gt 4) { continue }
     $pts = @{}
-    foreach ($name in 'en','ru','uk','inp','msgs','pw') { if ($g2.ContainsKey($name)) { $xy = $g2[$name] -split ','; $pts[$name] = @([double]$xy[0], [double]$xy[1]) } }
+    foreach ($name in 'en','ru','uk','inp','msgs','pw','sl','cb') { if ($g2.ContainsKey($name)) { $xy = $g2[$name] -split ','; $pts[$name] = @([double]$xy[0], [double]$xy[1]) } }
     $script:Geo = @{ kx = $kx; ky = $ky; x0 = $cs[2]; y0 = $cs[3]; cx0 = [double]$c2[0]; cy0 = [double]$c2[1]; dpr = [string]$g2['dpr']; pts = $pts }
     return ("калибровка: масштаб {0:n3} x {1:n3}, dpr страницы {2}; кнопки ru {3}, uk {4}, en {5}; поле {6}" -f $kx, $ky, $g2['dpr'], ((Geo-Point 'ru') -join ','), ((Geo-Point 'uk') -join ','), ((Geo-Point 'en') -join ','), ((Geo-Point 'inp') -join ','))
   }
   throw 'стенд: страница не сообщила координаты щелчков (geo= в заголовке). Окно браузера развёрнуто? Точки $CalSets попадают в область сообщений? Страница открыта с ?stand=…?'
 }
-# Точка мыши Hyper-V для элемента страницы: en, ru, uk — кнопки чатов; inp — поле сообщения; pw — поле пароля
+# Точка мыши Hyper-V для элемента страницы: en, ru, uk — кнопки чатов; inp — поле сообщения; pw — поле пароля;
+# sl и cb — ползунок и флажок части controls
 function Geo-Point([string]$name) {
   $g = $script:Geo; $xy = $g.pts[$name]
   if (-not $xy) { throw "стенд: в калибровке нет элемента $name" }
@@ -627,6 +628,39 @@ function Run-Chats([string]$br, [string]$part = 'chats', [string]$mode = '1') {
   End-Part @(Browser-Proc $br)
 }
 
+# controls: ползунок и флажок над перепиской (ADR-039, «Переход внутри окна и элементы, в которые не набирают»).
+# Чат открыт, раскладка уже его (её включила функция 2 при открытии). Щелчок по ползунку или флажку с английской подписью
+# переносит фокус на элемент, в который не набирают: раскладка меняться не должна, в журнале не должно быть причины switch.
+# Затем щелчок обратно в поле сообщения: раскладка та же. Чат en не берётся: подпись у элементов английская, отличия не видно.
+function Run-Controls([string]$br) {
+  $script:ChatPart = 'controls'
+  Setup-Browser $br '1-ct' "controls-$br"
+  $langs = @($Cycle | ? { $_ -ne 'en' }); $els = @('sl', 'cb'); $elNote = @{ sl = 'input type=range #sl (ползунок)'; cb = 'input type=checkbox #cb (флажок)' }
+  foreach ($rep in 1..($Reps * $langs.Count)) {
+    $to = $langs[($rep - 1) % $langs.Count]; $el = $els[[int][math]::Floor(($rep - 1) / $langs.Count) % 2]
+    $st = Ensure-WrongStart $to
+    $null = Open-Chat $to; Start-Sleep -Milliseconds 600
+    $f1 = (Ui @('fg'))[0]
+    $null = Diag-Take
+    Click-El $el; Start-Sleep -Milliseconds 1000
+    $f2 = (Ui @('fg'))[0]; $dg = Diag-Take
+    $focus = if ([string]$f2.title -match '\|focus=([a-z]*)') { $Matches[1] } else { '' }
+    Click-El 'inp'; Start-Sleep -Milliseconds 800
+    $f3 = (Ui @('fg'))[0]; $dg2 = Diag-Take
+    $bad = if ($f1.layout -ne $Klid[$to]) { 'раскладка чата не включилась до щелчка по элементу' } elseif ($focus -ne $el) { "щелчок не попал в элемент (фокус [$focus])" } else { '' }
+    $switched = (Has-Why $dg.ctx 'switch') -or (Has-Why $dg2.ctx 'switch')
+    $ok = (-not $bad) -and ($f2.layout -eq $Klid[$to]) -and ($f3.layout -eq $Klid[$to]) -and (-not $switched)
+    Rec 'controls' ([ordered]@{ part='controls'; id="$br-$rep"; app=$AppName[$br]; exe=$f2.exe; version=$AppVer[$br]
+      field="$($elNote[$el]) над перепиской $to, рядом английская подпись (chat.html?stand=1-ct)"
+      action='щелчок мышью по элементу управления в окне открытого чата, 1 с, затем щелчок в поле сообщения, 0,8 с'; chat=$to; element=$el; focus_after_click=$focus
+      start_fixed=$st.fixed; expected_layout=$Klid[$to]; layout_before=$f1.layout; layout_on_control=$f2.layout; layout_back_in_field=$f3.layout; journal_switch=$switched
+      valid=(-not $bad); invalid_why=$bad; ok=$ok; context=@($dg.ctx); context_back=@($dg2.ctx); diag=@(@($dg.other) + @($dg2.other))
+      verified_by='раскладка — ls-spike fg; элемент с фокусом — заголовок окна страницы (focus=…); причины — журнал программы' })
+    "$br controls #$rep`: ok=$ok$(if ($bad) { " НЕДЕЙСТВИТЕЛЬНА ($bad)" }) чат $to элемент $el до $($LangOf[[string]$f1.layout]) на элементе $($LangOf[[string]$f2.layout]) в поле $($LangOf[[string]$f3.layout]) | $(Ctx-Sum $dg.ctx) || $(Ctx-Sum $dg2.ctx)"
+  }
+  End-Part @(Browser-Proc $br)
+}
+
 function Run-Immediate([string]$br) {
   $rnd = New-Object Random ($Seed + 2000 + 100 * ([array]::IndexOf(@('edge','chrome'), $br) + 1))
   Setup-Browser $br '1' "immediate-$br"
@@ -898,6 +932,7 @@ foreach ($part in $Parts) {
     'listbox'   { foreach ($b in $Browsers) { Run-Chats $b 'listbox' '1-lb-cv' } }
     'tall'      { foreach ($b in $Browsers) { Run-Chats $b 'tall' '1-cv-gp' } }
     'hidden'    { foreach ($b in $Browsers) { Run-Chats $b 'hidden' '1-sr' } }
+    'controls'  { foreach ($b in $Browsers) { Run-Controls $b } }
     'immediate' { foreach ($b in $Browsers) { Run-Immediate $b } }
     'windows'   { Run-Windows }
     'manual'    { foreach ($b in $Browsers) { Run-Manual $b } }
@@ -905,7 +940,7 @@ foreach ($part in $Parts) {
     'editor'    { Run-Editor }
     'load'      { foreach ($b in $Browsers) { Run-Load $b } }
     'word'      { Run-Word }
-    default     { throw "стенд: неизвестная часть '$part' (есть: chats, canvas, listbox, tall, hidden, immediate, windows, manual, password, editor, load, word)" }
+    default     { throw "стенд: неизвестная часть '$part' (есть: chats, canvas, listbox, tall, hidden, controls, immediate, windows, manual, password, editor, load, word)" }
   }
   "часть {0}: готово за {1:n1} мин" -f $part, ((Get-Date) - $tp).TotalMinutes
 }

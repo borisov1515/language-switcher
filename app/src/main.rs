@@ -32,6 +32,13 @@ fn main() {
         std::process::exit(code);
     }
     model.repair_autostart();
+    // Журнал работы и запись о сбоях (ADR-016). Чем кончился прошлый запуск, читается до того,
+    // как в журнал начнёт писать этот.
+    let journal = platform::journal_plan(model.store().get().journal);
+    if platform::previous_end(journal.as_ref()) == platform::PrevEnd::Crash {
+        ui::remember_crash();
+    }
+    platform::record_crashes(journal.as_ref());
     let background = std::env::args().any(|a| a == ls_settings::autostart::BACKGROUND_ARG);
 
     let app = tauri::Builder::default()
@@ -52,7 +59,7 @@ fn main() {
         ])
         .setup(move |app| {
             let tray = tray::build(app.handle(), &model)?;
-            coordinator::start(app.handle().clone(), model.clone(), tray);
+            coordinator::start(app.handle().clone(), model.clone(), tray, journal.clone());
             if let ls_settings::store::LoadNote::Recovered(why) = &note {
                 ui::remember_load_problem(why);
             }
@@ -65,12 +72,16 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("не удалось запустить Tauri");
 
-    app.run(|_app, event| {
+    app.run(|_app, event| match event {
         // Без окон программа продолжает работать: плашка и горячие клавиши живут в фоне.
-        if let RunEvent::ExitRequested { api, code, .. } = event {
+        RunEvent::ExitRequested { api, code, .. } => {
             if code.is_none() {
                 api.prevent_exit();
             }
         }
+        // Программа закрывается: в журнале должна остаться строка о завершении. Если причину
+        // уже записали («Выход» в меню, завершение сеанса Windows), остаётся она.
+        RunEvent::Exit => coordinator::shutdown("exit"),
+        _ => {}
     });
 }

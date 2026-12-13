@@ -209,11 +209,16 @@ Var TgBackButton
     ; Отметка «выключено в диспетчере задач» для записи автозапуска.
     DeleteRegValue HKCU "${TG_STARTUP_APPROVED}" "${PRODUCTNAME}"
     ${If} $DeleteAppDataCheckboxState = 1
-      ; «Удалить данные приложения»: настройки. Папку WebView2 шаблон удаляет сам.
+      ; «Удалить данные приложения»: настройки и журнал работы. Папку WebView2 шаблон удаляет сам.
       SetShellVarContext current
       Delete "$LOCALAPPDATA\${TG_DATA_DIR}\settings.json"
       Delete "$LOCALAPPDATA\${TG_DATA_DIR}\settings.json.tmp"
       Delete "$LOCALAPPDATA\${TG_DATA_DIR}\settings.json.bad"
+      ; Журнал работы и запись о сбое (ADR-016): в них только коды и числа, но это тоже данные.
+      Delete "$LOCALAPPDATA\${TG_DATA_DIR}\journal\typoglot.jsonl"
+      Delete "$LOCALAPPDATA\${TG_DATA_DIR}\journal\typoglot.jsonl.1"
+      Delete "$LOCALAPPDATA\${TG_DATA_DIR}\journal\crash.jsonl"
+      RMDir "$LOCALAPPDATA\${TG_DATA_DIR}\journal"
       RMDir "$LOCALAPPDATA\${TG_DATA_DIR}"
       Delete "$LOCALAPPDATA\${TG_LEGACY_DATA_DIR}\settings.json"
       RMDir "$LOCALAPPDATA\${TG_LEGACY_DATA_DIR}"

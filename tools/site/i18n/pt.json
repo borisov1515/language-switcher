@@ -136,7 +136,7 @@
   "priv1_h": "O que o Typoglot lê",
   "priv1": "As teclas que você pressiona, para verificar a palavra que está digitando. O texto visível na conversa que você acabou de abrir, para descobrir o idioma. As duas coisas acontecem no seu computador.",
   "priv2_h": "O que ele guarda",
-  "priv2": "Suas configurações: quais idiomas usar, quais aplicativos ignorar, seus atalhos. Nada do que você digita e nada da sua tela é gravado em disco.",
+  "priv2": "Suas configurações: quais idiomas usar, quais aplicativos ignorar, seus atalhos. E um registro de atividade sem texto: qual aplicativo estava aberto, o que o Typoglot decidiu e quanto tempo levou. O registro fica no seu computador e você pode desativá-lo nas configurações. Nada do que você digita e nada da sua tela é gravado em disco.",
   "priv3_h": "O que ele envia",
   "priv3": "Só o necessário para ativar a sua cópia e confirmar a licença. Nunca o que você digita, nem o que está na tela.",
   "priv4_h": "Relatórios de problemas",

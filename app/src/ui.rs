@@ -10,6 +10,44 @@ type Shared<'a> = State<'a, Arc<Model>>;
 
 static LOAD_PROBLEM: Mutex<Option<String>> = Mutex::new(None);
 
+/// То, что окно показывает о самой программе: что не запустилось и чем кончился прошлый запуск.
+#[derive(Clone, Default, serde::Serialize)]
+pub struct Health {
+    /// Части программы, которые не запустились: готовые фразы для человека.
+    pub problems: Vec<String>,
+    /// Прошлый запуск закончился сбоем (запись о нём перенесена в журнал).
+    pub crashed_last_time: bool,
+    /// Файл журнала работы; `None` — журнал не ведётся.
+    pub journal_path: Option<String>,
+}
+
+static HEALTH: Mutex<Health> = Mutex::new(Health {
+    problems: Vec::new(),
+    crashed_last_time: false,
+    journal_path: None,
+});
+
+fn health() -> std::sync::MutexGuard<'static, Health> {
+    HEALTH.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Часть программы не запустилась: окно и значок в трее скажут об этом.
+pub fn report_problem(text: String) {
+    health().problems.push(text);
+}
+
+pub fn problems() -> Vec<String> {
+    health().problems.clone()
+}
+
+pub fn remember_crash() {
+    health().crashed_last_time = true;
+}
+
+pub fn remember_journal(path: Option<&std::path::Path>) {
+    health().journal_path = path.map(|p| p.display().to_string());
+}
+
 /// Файл настроек не прочитан и заменён значениями по умолчанию: сказать об этом в окне.
 pub fn remember_load_problem(why: &str) {
     *LOAD_PROBLEM.lock().unwrap_or_else(|e| e.into_inner()) = Some(why.to_string());
@@ -46,6 +84,8 @@ pub struct Snapshot {
     state: UiState,
     /// Если не пусто — файл настроек был испорчен: окно предупреждает и объясняет.
     load_problem: Option<String>,
+    #[serde(flatten)]
+    health: Health,
 }
 
 pub fn snapshot(model: &Model) -> Snapshot {
@@ -55,6 +95,7 @@ pub fn snapshot(model: &Model) -> Snapshot {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone(),
+        health: health().clone(),
     }
 }
 

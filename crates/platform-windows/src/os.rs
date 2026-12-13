@@ -124,6 +124,11 @@ impl WinOs {
         }
     }
 
+    /// Журнал включён, выключен или перенесён настройкой.
+    pub fn set_diag(&mut self, diag: Option<DiagFile>) {
+        self.diag = diag;
+    }
+
     /// Самая долгая запись в журнал диагностики с прошлого вызова, мс.
     pub fn take_log_max_ms(&mut self) -> u64 {
         std::mem::take(&mut self.log_max_ms)
