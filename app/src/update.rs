@@ -14,7 +14,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_notification::NotificationExt;
-use tauri_plugin_updater::{Update, Updater, UpdaterExt};
+use tauri_plugin_updater::{Error, Update, Updater, UpdaterExt};
 
 /// Сколько ждать ответа о версии. Файл маленький: дольше ждать незачем.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
@@ -87,6 +87,32 @@ fn changed(app: &AppHandle) {
     let _ = app.emit("state-changed", ui::snapshot(&model));
 }
 
+/// Причина неудачи словами для окна настроек. Библиотека отвечает по-английски и для
+/// разработчика; человеку нужно знать, что случилось и что файл не был запущен.
+fn explain(e: &Error) -> String {
+    match e {
+        Error::Minisign(_)
+        | Error::Base64(_)
+        | Error::SignatureUtf8(_)
+        | Error::MissingSignedVersion => "Подпись файла не подтвердилась: он выпущен не \
+            разработчиком Typoglot или повреждён при загрузке. Файл не запущен."
+            .into(),
+        Error::SignedVersionMismatch { .. } => "Файл подписан для другой версии, не для той, \
+            что объявлена на сайте. Файл не запущен."
+            .into(),
+        Error::Reqwest(_) | Error::Network(_) => "Не удалось связаться с сайтом обновлений. \
+            Проверьте подключение к интернету."
+            .into(),
+        Error::ReleaseNotFound
+        | Error::Serialization(_)
+        | Error::Semver(_)
+        | Error::TargetNotFound(_)
+        | Error::TargetsNotFound(_) => "Сайт обновлений ответил не так, как ждёт программа.".into(),
+        Error::Io(e) => format!("Не удалось сохранить или запустить установщик: {e}"),
+        other => format!("Ошибка обновления: {other}"),
+    }
+}
+
 fn updater(app: &AppHandle) -> tauri_plugin_updater::Result<Updater> {
     let on_exit = app.clone();
     app.updater_builder()
@@ -124,7 +150,7 @@ pub async fn check(app: &AppHandle, by_person: bool) {
             None
         }
         Err(e) => {
-            updates().check_failed(&e.to_string());
+            updates().check_failed(&explain(&e));
             None
         }
     };
@@ -170,7 +196,7 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
         )
         .await;
     if let Err(e) = result {
-        let why = e.to_string();
+        let why = explain(&e);
         updates().install_failed(&why);
         changed(app);
         return Err(format!("Обновление не установлено: {why}"));

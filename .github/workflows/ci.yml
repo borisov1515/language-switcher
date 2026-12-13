@@ -76,3 +76,9 @@ jobs:
             target/release/bundle/nsis/Typoglot_*_x64-setup.exe
             !target/release/bundle/nsis/Typoglot_999.*
           if-no-files-found: error
+      # Обновление по воздуху (ADR-045). Идёт после выгрузки артефактов: шаг пересобирает
+      # программу с пробным ключом и адресом на этой же машине, такая сборка наружу не уходит.
+      - name: Сборка для проверки обновления
+        run: ./tools/installer/build-update-test.ps1 -Out target/update-test
+      - name: "Обновление по воздуху: чужая подпись отвергнута, верная ставится по кнопке"
+        run: ./tools/installer/test-update.ps1 -BundleDir target/update-test -Report $env:GITHUB_STEP_SUMMARY
