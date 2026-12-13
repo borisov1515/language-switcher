@@ -76,7 +76,7 @@
       "network_use": "The program goes online only to activate a copy and confirm the licence. What you type and what is on your screen is never sent.",
       "not_designed_yet": "Licence server, what exactly is sent, how long the program works between checks, how the free month from the waitlist is delivered.",
       "rule": "Do not describe how activation works until it is designed. Never say 'works offline', 'no network code', 'no internet needed', 'no account', 'no sign-up' or 'no login'.",
-      "if_asked_about_internet": "Only to activate your copy and confirm your licence. Words are checked on your computer, not on a server. What you type is never sent anywhere."
+      "if_asked_about_internet": "Only to activate your copy, confirm your licence and check for a new version. Words are checked on your computer, not on a server. What you type is never sent anywhere."
     }
   },
   "positioning": {

@@ -1,8 +1,9 @@
 //! Значок в области уведомлений: настройки, пауза, выход.
 
 use crate::ui;
+use ls_settings::update::Phase;
 use ls_settings::Model;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Wry};
@@ -16,6 +17,33 @@ pub struct Tray {
 }
 
 const WORKS: &str = "Typoglot работает";
+const UPDATES: &str = "Обновления…";
+
+/// Строка меню про обновления. Её меняет модуль обновлений из своего потока, поэтому она
+/// лежит отдельно от остального значка, которым владеет поток координатора.
+static UPDATE_ITEM: Mutex<Option<MenuItem<Wry>>> = Mutex::new(None);
+
+/// Подпись строки про обновления: по ней видно, что вышла новая версия. Нажатие всегда
+/// открывает окно настроек: ставит обновление только кнопка в окне (ADR-045).
+pub fn update_text(phase: &Phase) -> String {
+    match phase {
+        Phase::Available { version, .. } => format!("Установить версию {version}…"),
+        Phase::Downloading { version, .. } | Phase::Installing { version } => {
+            format!("Ставится версия {version}…")
+        }
+        _ => UPDATES.to_string(),
+    }
+}
+
+pub fn show_update(phase: &Phase) {
+    if let Some(item) = UPDATE_ITEM
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+    {
+        let _ = item.set_text(update_text(phase));
+    }
+}
 
 /// Подпись для меню и подсказки значка: что не запустилось. Windows обрезает подсказку
 /// значка на 127 знаках, поэтому подпись короткая, а подробности в окне настроек.
@@ -40,7 +68,7 @@ impl Tray {
     }
 }
 
-pub fn build(app: &AppHandle, model: &Arc<Model>) -> tauri::Result<Tray> {
+pub fn build(app: &AppHandle, model: &Arc<Model>, updates: bool) -> tauri::Result<Tray> {
     let status_item = MenuItem::with_id(app, "status", WORKS, false, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Настройки…", true, None::<&str>)?;
     let auto_item = CheckMenuItem::with_id(
@@ -59,17 +87,23 @@ pub fn build(app: &AppHandle, model: &Arc<Model>) -> tauri::Result<Tray> {
             &PredefinedMenuItem::separator(app)?,
             &settings,
             &auto_item,
-            &PredefinedMenuItem::separator(app)?,
-            &quit,
         ],
     )?;
+    // В сборке без адреса обновлений строки про них нет.
+    if updates {
+        let item = MenuItem::with_id(app, "update", UPDATES, true, None::<&str>)?;
+        menu.append(&item)?;
+        *UPDATE_ITEM.lock().unwrap_or_else(|e| e.into_inner()) = Some(item);
+    }
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&quit)?;
     let model = model.clone();
     let mut builder = TrayIconBuilder::with_id("main")
         .tooltip(WORKS)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id().as_ref() {
-            "settings" => ui::open_settings(app),
+            "settings" | "update" => ui::open_settings(app),
             // Само переключение произойдёт в `Model`, галочку и плашку обновит координатор.
             "auto" => {
                 let _ = model.toggle_pause();

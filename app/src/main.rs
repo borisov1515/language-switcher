@@ -8,6 +8,7 @@ mod coordinator;
 mod platform;
 mod tray;
 mod ui;
+mod update;
 
 use ls_settings::{Model, SettingsStore};
 use std::sync::Arc;
@@ -45,6 +46,9 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             ui::open_settings(app);
         }))
+        // Обновления (ADR-045): проверка версии и подписи; уведомление Windows о новой версии.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_notification::init())
         .manage(model.clone())
         .invoke_handler(tauri::generate_handler![
             ui::get_state,
@@ -56,10 +60,14 @@ fn main() {
             ui::remove_excluded_app,
             ui::set_autostart,
             ui::running_apps,
+            update::check_update,
+            update::install_update,
         ])
         .setup(move |app| {
-            let tray = tray::build(app.handle(), &model)?;
+            let updates = update::init(app.handle());
+            let tray = tray::build(app.handle(), &model, updates)?;
             coordinator::start(app.handle().clone(), model.clone(), tray, journal.clone());
+            update::start(app.handle().clone(), model.clone());
             if let ls_settings::store::LoadNote::Recovered(why) = &note {
                 ui::remember_load_problem(why);
             }

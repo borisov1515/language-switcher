@@ -47,6 +47,11 @@
     }
   }
 
+  // Вызвать команду, которая не возвращает состояние: новое состояние придёт событием.
+  async function run(cmd, args) {
+    try { await invoke(cmd, args); } catch (e) { showError(e); }
+  }
+
   function toggle(key, label, note, checked, onchange, disabled) {
     const input = h("input", { type: "checkbox", role: "switch", "data-k": key, checked, disabled, onchange: (e) => onchange(e.target.checked) });
     return h("label", { class: "row" },
@@ -96,6 +101,52 @@
       toggle("flag:paused", "Пауза автоматики", "Плашка и список языков продолжают работать", state.paused, set("paused")),
       toggle("flag:journal", "Вести журнал работы", "Когда программа запущена, что она решила и почему остановилась. Только коды, числа и названия программ: набранного текста и текста с экрана в журнале нет. Файл остаётся на этом компьютере",
         state.journal, set("journal")));
+  }
+
+  function when(seconds) {
+    return new Date(seconds * 1000).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  }
+
+  // Обновления (ADR-045). Программа только сообщает о новой версии; ставит её кнопка здесь.
+  function updatesCard() {
+    const u = state.update;
+    if (!u || !u.configured) return null;
+    const busy = u.phase === "checking" || u.phase === "downloading" || u.phase === "installing";
+    const checkButton = (label) => h("button", { "data-k": "update:check", disabled: busy, onclick: () => act("check_update") }, label || "Проверить сейчас");
+    const installButton = (label) => h("button", { class: "primary", "data-k": "update:install", onclick: () => run("install_update") }, label);
+    const line = (title, note, ...buttons) => h("div", { class: "row" },
+      h("span", { class: "grow" }, h("span", { class: "title" }, title), note ? h("span", { class: "note" }, note) : null), ...buttons);
+    let status;
+    switch (u.phase) {
+      case "checking":
+        status = line("Проверяю, нет ли новой версии…"); break;
+      case "up_to_date":
+        status = line("У вас последняя версия", u.checked_at ? "Проверено " + when(u.checked_at) : null, checkButton()); break;
+      case "available":
+        status = [
+          line("Доступна версия " + u.version, "Программа закроется на время установки и запустится снова. Настройки сохранятся.",
+            installButton("Установить и перезапустить")),
+          // Описание версии приходит из сети: показывается как текст, не как разметка.
+          u.notes ? h("div", { class: "notes", "data-k": "update:notes" }, u.notes) : null];
+        break;
+      case "downloading":
+        status = line("Загружается версия " + u.version + (u.percent == null ? "…" : ": " + u.percent + " %")); break;
+      case "installing":
+        status = line("Запускается установщик", "Программа сейчас закроется и запустится уже новой версии."); break;
+      case "failed":
+        status = u.step === "install"
+          ? line("Версия " + (u.version || "") + " не установлена", u.why, installButton("Повторить"), checkButton())
+          : line("Не удалось проверить обновления", u.why, checkButton("Проверить ещё раз"));
+        break;
+      default:
+        status = line("Проверки в этом запуске ещё не было", null, checkButton());
+    }
+    return h("section", { class: "card", "data-k": "update:card" },
+      h("h2", null, "Обновления"),
+      h("p", { class: "lead small" }, "Установлена версия " + u.current + "."),
+      status,
+      toggle("flag:updates", "Проверять обновления", "Раз в сутки программа читает с сайта typoglot.com один файл с номером версии. О вас и вашем компьютере она при этом ничего не сообщает. Обновление ставится только после вашего нажатия.",
+        state.updates, (value) => act("set_flag", { flag: "updates", value })));
   }
 
   function badgeCard() {
@@ -225,7 +276,10 @@
         text + ". Попробуйте выйти из программы через значок у часов и запустить её снова.")),
       state.crashed_last_time ? h("div", { class: "banner small" },
         "В прошлый раз программа закрылась из-за сбоя. Запись о нём без набранного текста сохранена в журнале работы.") : null,
-      languagesCard(), behaviourCard(), badgeCard(), hotkeysCard(), autostartCard(), appsCard(),
+      state.update && state.update.configured && state.update.phase === "available" ? h("div", { class: "banner row", role: "status", "data-k": "update:banner" },
+        h("span", { class: "grow" }, "Доступна версия " + state.update.version + ". Программа закроется на время установки и запустится снова."),
+        h("button", { class: "primary", "data-k": "update:install-top", onclick: () => run("install_update") }, "Установить")) : null,
+      languagesCard(), behaviourCard(), badgeCard(), hotkeysCard(), autostartCard(), updatesCard(), appsCard(),
       h("p", { class: "footer" }, "Файл настроек: " + state.settings_path,
         state.journal_path ? h("br") : null, state.journal_path ? "Журнал работы: " + state.journal_path : null)].filter(Boolean));
     const again = document.getElementById("app-name");

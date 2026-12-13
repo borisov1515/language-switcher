@@ -10,6 +10,7 @@ pub mod layouts;
 pub mod model;
 pub mod service;
 pub mod store;
+pub mod update;
 
 pub use autostart::{Autostart, AutostartState};
 pub use hotkey::{Hotkey, Key};

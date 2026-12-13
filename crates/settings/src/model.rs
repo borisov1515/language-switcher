@@ -142,6 +142,9 @@ pub struct Settings {
     /// Вести журнал работы без текста (ADR-016): когда запущена, какие решения приняла, почему
     /// остановилась. По умолчанию включён; файл лежит рядом с настройками.
     pub journal: bool,
+    /// Проверять, не вышла ли новая версия (ADR-045). Раз в сутки программа читает с сайта один
+    /// файл с номером версии; ставит обновление только сам человек.
+    pub updates: bool,
     pub autostart: bool,
     pub hotkeys: Hotkeys,
     /// Программы без автоматики: имя файла без «.exe», строчными.
@@ -161,6 +164,7 @@ impl Default for Settings {
             paused: false,
             hide_badge: false,
             journal: true,
+            updates: true,
             autostart: false,
             hotkeys: Hotkeys::default(),
             excluded_apps: Vec::new(),
@@ -268,6 +272,10 @@ mod tests {
         let s = Settings::from_json(r#"{"hide_badge": true, "future_option": 5}"#).unwrap();
         assert!(s.hide_badge && s.fix_typing && s.chat_language);
         assert!(s.journal, "в старом файле настроек журнала нет: он включён");
+        assert!(
+            s.updates,
+            "проверки обновлений в старом файле нет: она включена"
+        );
         assert_eq!(s.hotkeys, Hotkeys::default());
     }
 

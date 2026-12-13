@@ -86,6 +86,8 @@ pub struct Snapshot {
     load_problem: Option<String>,
     #[serde(flatten)]
     health: Health,
+    /// Обновления: версия программы и что известно о новой (ADR-045).
+    update: ls_settings::update::UpdateView,
 }
 
 pub fn snapshot(model: &Model) -> Snapshot {
@@ -96,6 +98,7 @@ pub fn snapshot(model: &Model) -> Snapshot {
             .unwrap_or_else(|e| e.into_inner())
             .clone(),
         health: health().clone(),
+        update: crate::update::view(),
     }
 }
 

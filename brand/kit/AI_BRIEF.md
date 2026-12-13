@@ -59,7 +59,7 @@ Never say:
 
 - "We don't use AI", "made without AI", "AI-free company": the claim is about what is inside the program, not about how it is made or promoted.
 - "No machine learning anywhere", "no algorithms", "100% human": not what the owner claims.
-- "Works offline", "no network code", "no internet needed", "it can't send anything": the program goes online to activate a copy and confirm the licence. "No cloud" means your typing is never sent to or processed on a server. If someone asks whether it needs the internet, answer: "Only to activate your copy and confirm your licence. What you type is never sent anywhere."
+- "Works offline", "no network code", "no internet needed", "it can't send anything": the program goes online to activate a copy, confirm the licence and check for a new version (ADR-045). "No cloud" means your typing is never sent to or processed on a server. If someone asks whether it needs the internet, answer: "Only to activate your copy, confirm your licence and check for a new version. What you type is never sent anywhere."
 - Anything against AI or other products. No mockery, no fear. State the fact and move on.
 - `#AI`, `#NoAI` and other AI hashtags.
 
