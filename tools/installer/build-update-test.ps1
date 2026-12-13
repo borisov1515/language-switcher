@@ -43,8 +43,9 @@ function Tauri([string[]]$arguments) {
     & npx --yes $Cli @arguments
     if ($LASTEXITCODE -ne 0) { throw "tauri $($arguments -join ' '): код $LASTEXITCODE" }
 }
-function Cargo([string[]]$arguments) {
-    & cargo @arguments
+# Имя не «Cargo»: PowerShell не различает регистр, и функция вызвала бы саму себя.
+function CargoRun([string[]]$arguments) {
+    & cargo.exe @arguments
     if ($LASTEXITCODE -ne 0) { throw "cargo $($arguments -join ' '): код $LASTEXITCODE" }
 }
 
@@ -67,7 +68,7 @@ try {
         if ($version) { $config.version = $version }
         $env:TAURI_CONFIG = $config | ConvertTo-Json -Depth 5 -Compress
         try {
-            Cargo @('build', '--release', '-p', 'typoglot')
+            CargoRun @('build', '--release', '-p', 'typoglot')
         } finally {
             Remove-Item Env:TAURI_CONFIG
         }
