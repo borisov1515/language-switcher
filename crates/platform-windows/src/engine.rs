@@ -448,7 +448,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             self.app = self.os.app(&f);
             self.request_probe(&f, at);
             self.sync_layout(at, true);
-            self.chat_entered(at);
+            self.chat_entered(at, false);
         } else {
             self.chat_cancel();
         }
@@ -508,7 +508,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         } else {
             let carried = self.sync_layout(at, false) == Some(false);
             if carried {
-                self.chat_entered(at);
+                self.chat_entered(at, false);
             }
             carried
         };
@@ -624,7 +624,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
                     true,
                 );
                 self.sync_layout(at, true);
-                self.chat_entered(at);
+                self.chat_entered(at, true);
             }
         } else if let Some(since) = self.moved.take() {
             // Фокус вернулся на прежний элемент: слово продолжается.

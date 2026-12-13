@@ -190,6 +190,11 @@ const BUSY_RETRY_MS: Millis = 100;
 /// программа могла не успеть показать другой чат.
 const SECOND_LOOK_MS: Millis = 600;
 
+/// Сколько мс после входа в окно переход фокуса на другой его элемент считается тем же входом
+/// в окно, если решения по входу ещё не было. В журнале владельца браузер называл поле через
+/// 150 мс после кнопки, на которую фокус попал при входе.
+const WINDOW_SETTLE_MS: Millis = 1000;
+
 /// Запрос, на который ждём ответа.
 struct Pending {
     token: u64,
@@ -210,6 +215,12 @@ pub(super) struct ChatState {
     /// Человек вошёл в окно или поле, а решения для этого входа ещё не было: следующее чтение
     /// считается входом, даже если его вызвал щелчок.
     entry: bool,
+    /// Этот вход — переход на другой элемент того же окна, а не вход в окно из другого
+    /// (`Cause::Moved`).
+    inside: bool,
+    /// Когда человек вошёл в окно, если по этому входу ещё ничего не решено. Пока так и прошло
+    /// не больше `WINDOW_SETTLE_MS`, переход фокуса внутри окна считается тем же входом в окно.
+    window_at: Option<Millis>,
     /// Сколько повторов чтения осталось.
     retries: u8,
     /// Повтор после щелчка в том же чате ещё возможен.
@@ -271,13 +282,23 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
     }
 
     /// Человек вошёл в окно или в другое поле: прочитать текст и решить (правило 1 в
-    /// `ls_core::chat`).
-    pub(super) fn chat_entered(&mut self, at: Millis) {
+    /// `ls_core::chat`). `inside`: окно то же, фокус перешёл на другой его элемент.
+    pub(super) fn chat_entered(&mut self, at: Millis, inside: bool) {
         self.chat.waiting = None;
         if !self.chat_on() {
             self.chat.due = None;
             return;
         }
+        if !inside {
+            self.chat.window_at = Some(at);
+        }
+        // Вход в окно ещё не разобран, а фокус внутри него уже перешёл дальше (браузер сначала
+        // называет кнопку или страницу, потом поле): это всё тот же вход в окно.
+        let settling = self
+            .chat
+            .window_at
+            .is_some_and(|t| at.saturating_sub(t) <= WINDOW_SETTLE_MS);
+        self.chat.inside = inside && !settling;
         self.chat.entry = true;
         self.chat.retries = self.cfg.chat.retries;
         self.chat.second_look = false;
@@ -290,6 +311,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         self.chat.waiting = None;
         self.chat.due = None;
         self.chat.entry = false;
+        self.chat.window_at = None;
     }
 
     /// Человек щёлкнул мышью или нажал клавишу перехода: возможно, открыт другой чат.
@@ -321,6 +343,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             // Ответ на уже отправленный запрос ещё пригодится: по нему запоминается чат.
             self.chat.due = None;
             self.chat.entry = false;
+            self.chat.window_at = None;
         } else if opens_another_chat(ev) {
             self.chat_recheck(at);
         }
@@ -337,6 +360,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         self.chat.waiting = None;
         self.chat.due = None;
         self.chat.entry = false;
+        self.chat.window_at = None;
     }
 
     /// Программа исправила слово в окне `top` и включила раскладку `layout`. Если человек
@@ -444,10 +468,10 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             return;
         }
         self.chat.due = None;
-        let cause = if self.chat.entry {
-            Cause::Entered
-        } else {
-            Cause::Recheck
+        let cause = match (self.chat.entry, self.chat.inside) {
+            (true, false) => Cause::Entered,
+            (true, true) => Cause::Moved,
+            (false, _) => Cause::Recheck,
         };
         let Some(focus) = self.focus.filter(|_| self.chat_on()) else {
             self.chat.entry = false;
@@ -577,7 +601,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         let read_lang = answer.reading.lang.clone().unwrap_or_default();
         if answer.reading.source == Some(Source::Screen) && answer.reading.print.is_empty() {
             self.chat.screen_doc = Some(p.focus.top);
-        } else if p.cause == Cause::Entered {
+        } else if p.cause != Cause::Recheck {
             self.chat.screen_doc = None;
         }
         if !fresh {
@@ -607,6 +631,8 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             return;
         }
         self.chat.entry = false;
+        // По входу в окно есть прочитанный текст и решение: дальше переходы внутри окна.
+        self.chat.window_at = None;
         let typed = self.ctl.window_languages(Some(&FieldInfo {
             app: self.app.name.clone(),
             window: p.focus.top,

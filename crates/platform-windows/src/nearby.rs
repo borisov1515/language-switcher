@@ -119,6 +119,44 @@ pub enum Place {
     NotText,
 }
 
+/// Элемент управления, в который текст не набирают никогда, что бы программа ни заявляла о его
+/// значении: флажок, переключатель, ползунок, кнопка, меню, вкладка. Значение ползунка и
+/// флажка тоже «изменяемое», и браузер отдаёт его как текст («2 minutes 5 seconds of 10
+/// minutes» у ползунка проигрывателя). В журнале владельца 12 декабря раскладка в браузере
+/// менялась по такой подписи: 5 раз на ползунке и 2 раза на флажке за полтора часа.
+///
+/// Списки, деревья и таблицы сюда не входят: их строка бывает местом набора (ячейка таблицы),
+/// а в программах на Qt изменяемое значение заявляет каждая строка списка.
+fn never_takes_text(kind: u32) -> bool {
+    use kind::*;
+    matches!(
+        kind,
+        BUTTON
+            | CALENDAR
+            | CHECK_BOX
+            | HYPERLINK
+            | IMAGE
+            | MENU
+            | MENU_BAR
+            | MENU_ITEM
+            | PROGRESS_BAR
+            | RADIO_BUTTON
+            | SCROLL_BAR
+            | SLIDER
+            | STATUS_BAR
+            | TAB
+            | TAB_ITEM
+            | TOOL_BAR
+            | TOOL_TIP
+            | THUMB
+            | SPLIT_BUTTON
+            | HEADER
+            | HEADER_ITEM
+            | TITLE_BAR
+            | SEPARATOR
+    )
+}
+
 /// Место набора по типу элемента. `editable_value` спрашивается, только когда по типу решить
 /// нельзя: это лишнее обращение к чужой программе.
 pub fn place(kind: u32, editable_value: impl FnOnce() -> bool) -> Place {
@@ -126,14 +164,14 @@ pub fn place(kind: u32, editable_value: impl FnOnce() -> bool) -> Place {
     if matches!(kind, EDIT | DOCUMENT | COMBO_BOX) {
         return Place::Text;
     }
+    if never_takes_text(kind) {
+        return Place::NotText;
+    }
     if editable_value() {
         return Place::Text;
     }
     match kind {
-        BUTTON | CALENDAR | CHECK_BOX | HYPERLINK | IMAGE | LIST_ITEM | LIST | MENU | MENU_BAR
-        | MENU_ITEM | PROGRESS_BAR | RADIO_BUTTON | SCROLL_BAR | SLIDER | STATUS_BAR | TAB
-        | TAB_ITEM | TOOL_BAR | TOOL_TIP | TREE | TREE_ITEM | THUMB | DATA_GRID | DATA_ITEM
-        | SPLIT_BUTTON | HEADER | HEADER_ITEM | TABLE | TITLE_BAR | SEPARATOR => Place::NotText,
+        LIST_ITEM | LIST | TREE | TREE_ITEM | DATA_GRID | DATA_ITEM | TABLE => Place::NotText,
         _ => Place::Generic,
     }
 }
@@ -704,6 +742,39 @@ mod tests {
             false
         });
         assert!(!asked);
+    }
+
+    #[test]
+    fn control_with_an_editable_value_is_still_not_a_place_to_type() {
+        // Ползунок проигрывателя, флажок и переключатель в браузере заявляют изменяемое
+        // значение; набирать в них нельзя, и их подпись раскладку не меняет.
+        for control in [
+            kind::SLIDER,
+            kind::CHECK_BOX,
+            kind::RADIO_BUTTON,
+            kind::BUTTON,
+            kind::HYPERLINK,
+            kind::MENU_ITEM,
+            kind::TAB_ITEM,
+            kind::SCROLL_BAR,
+            kind::PROGRESS_BAR,
+        ] {
+            assert_eq!(
+                place(control, || panic!("лишнее обращение")),
+                Place::NotText,
+                "{control}"
+            );
+        }
+        // Строка списка в программе на Qt и ячейка таблицы остаются местом набора.
+        for row in [
+            kind::LIST_ITEM,
+            kind::LIST,
+            kind::TREE_ITEM,
+            kind::DATA_ITEM,
+        ] {
+            assert_eq!(place(row, || true), Place::Text, "{row}");
+            assert_eq!(place(row, || false), Place::NotText, "{row}");
+        }
     }
 
     #[test]
