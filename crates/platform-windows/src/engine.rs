@@ -390,7 +390,18 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         } else {
             None
         };
+        let (noted, forgot) = self.ctl.word_marks();
         let act = self.ctl.handle(ev, field);
+        // Память чата (функция 2): слова, только что набранные или отменённые в этом окне.
+        let (noted_now, forgot_now) = self.ctl.word_marks();
+        if let Some(top) = field.map(|f| f.window) {
+            let fresh = (noted_now - noted) as usize;
+            if fresh > 0 || forgot_now > forgot {
+                let words = self.ctl.window_languages(field);
+                let fresh = &words[words.len().saturating_sub(fresh)..];
+                self.chat.words(top, forgot_now - forgot, fresh);
+            }
+        }
         for r in self.ctl.diag().since(seen) {
             self.os.log(&DiagEvent {
                 what: "decision",

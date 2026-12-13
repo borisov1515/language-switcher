@@ -768,6 +768,39 @@ fn last_line(r: &Rig) -> String {
 }
 
 #[test]
+fn language_typed_in_a_chat_beats_its_text_on_return() {
+    // Решение владельца 13 декабря: там, где человек уже печатал, включается его язык, а
+    // текст переписки решает только в чатах, где он ещё не печатал.
+    let mut r = Rig::new("ru");
+    r.enter(CHAT, "chat");
+    r.answer(text("ru", RU_CHAT));
+    type_three_russian_words(&mut r);
+    r.wait(5000);
+    r.enter(EDITOR, "editor");
+    r.answer(text("en", EN_CHAT));
+    assert_eq!(r.layout(), "en");
+    // За это время в чат пришло сообщение на английском: ближайший к полю текст английский.
+    r.enter(CHAT, "chat");
+    r.answer(text("en", &format!("Please send the invoice\n{RU_CHAT}")));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("ru", "switch"));
+    assert!(last_line(&r).contains("\"src\":\"chat_memory\""));
+    // Другой чат того же окна, в котором он не печатал: решает текст.
+    r.wait(3000);
+    r.click();
+    r.wait(300);
+    r.answer(text("en", EN_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("en", "switch"));
+    assert!(last_line(&r).contains("\"src\":\"near\""));
+    // Возврат в первый чат: снова его язык.
+    r.wait(3000);
+    r.click();
+    r.wait(300);
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("ru", "switch"));
+    assert!(last_line(&r).contains("\"src\":\"chat_memory\""));
+}
+
+#[test]
 fn element_without_text_in_the_same_window_keeps_the_layout() {
     // Журнал владельца 12 декабря: в браузере он набирал по-русски, потом открыл английскую
     // страницу. Каждый переход на элемент без текста возвращал русскую раскладку по памяти

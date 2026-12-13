@@ -248,6 +248,19 @@ pub(super) struct ChatState {
     pub reads: u32,
 }
 
+impl ChatState {
+    /// Слова, только что отменённые (`forgot`, сколько) и набранные (`fresh`, их языки) в окне
+    /// `top`: память чата узнаёт, на каком языке человек печатает в открытом сейчас чате.
+    pub(super) fn words(&mut self, top: u64, forgot: u64, fresh: &[String]) {
+        for _ in 0..forgot {
+            self.memory.forget_word(top);
+        }
+        for lang in fresh {
+            self.memory.note_word(top, lang);
+        }
+    }
+}
+
 /// Клавиша, которой в программах переходят в другой чат, вкладку или документ.
 fn opens_another_chat(ev: &RawEvent) -> bool {
     const PAGE_UP: u16 = 0x49;
