@@ -1105,6 +1105,9 @@ G { New-Item -ItemType Directory -Force C:\ls\pages | Out-Null }
 Copy-Item -ToSession (Sess) -Path (Join-Path $Repo 'spikes\pages\chat.html') -Destination 'C:\ls\pages\chat.html' -Force
 "chat-vm: прогон $RunId, метка $Tag, части $($Parts -join ','); $(if ($App) { "программа $App" } else { 'агент' }): коммит $Commit, sha256 $AgentSha"
 "программы в ВМ: Edge $($AppVer['edge']), Chrome $($AppVer['chrome']), Firefox $($AppVer['firefox']), VS Code $($AppVer['vscode']), Блокнот $($AppVer['notepad']); $($AppVer['windows'])"
+# Уведомление Windows с вопросом из снимка (в m4-apps висит вопрос о закреплении Firefox) закрывает поле сообщения и
+# в Edge, и в Chrome: его убирают один раз до частей, а не только перед запуском Firefox.
+if (Close-ConsentToast) { 'уведомление Windows с вопросом закрыто перед прогоном' }
 foreach ($part in $Parts) {
   $tp = Get-Date
   switch ($part) {
