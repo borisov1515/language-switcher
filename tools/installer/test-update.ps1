@@ -195,6 +195,7 @@ try {
     $asked = @(Requests)
     $strange = @($asked | Where-Object { $_.method -ne 'GET' -or $_.url -notin '/latest.json', '/setup.exe' })
     Check 'только чтение двух файлов, без параметров в адресе' ($strange.Count -eq 0) (($strange | ForEach-Object { "$($_.method) $($_.url)" }) -join ' ')
+    Write-Host "   запросов всего: $($asked.Count), файл версии: $(Asked '/latest.json'), установщик: $(Asked '/setup.exe')"
     Check 'установщик скачивался только по нажатию: три раза' ((Asked '/setup.exe') -eq 3) "запросов: $(Asked '/setup.exe')"
     $headers = @($asked | ForEach-Object { $_.headers.PSObject.Properties.Name } | Sort-Object -Unique)
     $extra = @($headers | Where-Object { $_ -notin 'host', 'accept', 'user-agent', 'accept-encoding', 'connection' })
