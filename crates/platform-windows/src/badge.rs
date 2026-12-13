@@ -29,9 +29,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowLongPtrW, KillTimer, PostMessageW, PostQuitMessage, RegisterClassExW, SetTimer,
     SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, UpdateLayeredWindow,
     GWLP_USERDATA, HTTRANSPARENT, HWND_TOPMOST, MA_NOACTIVATE, MSG, SWP_NOACTIVATE,
-    SWP_NOOWNERZORDER, SWP_SHOWWINDOW, SW_HIDE, ULW_ALPHA, WM_APP, WM_DESTROY, WM_MOUSEACTIVATE,
-    WM_NCDESTROY, WM_NCHITTEST, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    SWP_NOOWNERZORDER, SWP_SHOWWINDOW, SW_HIDE, ULW_ALPHA, WM_APP, WM_DESTROY, WM_ENDSESSION,
+    WM_MOUSEACTIVATE, WM_NCDESTROY, WM_NCHITTEST, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 const CLASS_NAME: &str = "TypoglotBadge";
@@ -44,7 +44,11 @@ struct Shared {
     content: Mutex<BadgeContent>,
     style: Mutex<BadgeStyle>,
     hwnd: AtomicIsize,
+    /// Что сделать, когда Windows завершает сеанс (см. `BadgeWindow::on_session_end`).
+    session_end: Mutex<Option<SessionEnd>>,
 }
+
+type SessionEnd = Box<dyn Fn() + Send>;
 
 /// Управление окном плашки из других потоков.
 pub struct BadgeWindow {
@@ -59,6 +63,7 @@ impl BadgeWindow {
             content: Mutex::new(BadgeContent::Hidden),
             style: Mutex::new(style),
             hwnd: AtomicIsize::new(0),
+            session_end: Mutex::new(None),
         });
         let (ready_tx, ready_rx) = channel::<Result<(), String>>();
         let thread_shared = shared.clone();
@@ -84,6 +89,17 @@ impl BadgeWindow {
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = content;
         self.wake();
+    }
+
+    /// Windows завершает сеанс (выключение, перезагрузка, выход из системы): окно плашки узнаёт
+    /// об этом как любое окно верхнего уровня и зовёт `f` в своём потоке, пока процесс ещё жив.
+    /// Программа успевает записать в журнал, что закрылась вместе с Windows, а не пропала.
+    pub fn on_session_end(&self, f: impl Fn() + Send + 'static) {
+        *self
+            .shared
+            .session_end
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(Box::new(f));
     }
 
     /// Дескриптор окна (для проверок в тестах).
@@ -197,6 +213,20 @@ unsafe extern "system" fn wnd_proc(
         WM_TIMER | WM_APP => {
             if let Some(inner) = ptr.as_mut() {
                 tick(hwnd, inner);
+            }
+            LRESULT(0)
+        }
+        // Сеанс действительно завершается (wParam не ноль): после ответа процесс будет снят.
+        WM_ENDSESSION if wparam.0 != 0 => {
+            if let Some(inner) = ptr.as_ref() {
+                let f = inner
+                    .shared
+                    .session_end
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                if let Some(f) = f.as_ref() {
+                    f();
+                }
             }
             LRESULT(0)
         }

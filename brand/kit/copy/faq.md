@@ -53,7 +53,7 @@ Only the chat you just opened, and only to work out its language. Most apps hand
 Leave your email at typoglot.com and get a month of Typoglot free at launch. One email on launch day, with your code. No newsletter.
 
 **What does it keep?**
-Your settings: which languages to use, which apps to skip, your shortcuts. Nothing you type and nothing from your screen is written to disk.
+Your settings: which languages to use, which apps to skip, your shortcuts. And a work log with no text in it: which app was in front, what Typoglot decided and how long it took. The log stays on your computer, and you can turn it off in the settings. Nothing you type and nothing from your screen is written to disk.
 
 **Problem reports?**
 If you choose to report a problem, Typoglot saves a report file for you to send. It contains nothing you typed. Open it to check before you share it.

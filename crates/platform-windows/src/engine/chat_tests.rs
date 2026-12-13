@@ -744,6 +744,88 @@ fn another_field_of_the_same_window_is_an_entry() {
     assert_eq!((r.layout().as_str(), r.why().as_str()), ("en", "switch"));
 }
 
+/// Три русских слова в окне с фокусом: язык последних слов окна становится русским.
+fn type_three_russian_words(r: &mut Rig) {
+    for word in [[0x22u16, 0x23, 0x30, 0x20, 0x14, 0x31]; 3] {
+        for scan in word {
+            r.key(scan);
+        }
+        r.key(scan::SPACE);
+    }
+    assert_eq!(r.typed(), "привет привет привет ");
+}
+
+/// Фокус перешёл на другой элемент того же окна; запрос на чтение отправлен.
+fn move_inside(r: &mut Rig, element: u32) {
+    r.element = element;
+    r.e.on_focus_hint();
+    r.answer_probes();
+    r.wait(60);
+}
+
+fn last_line(r: &Rig) -> String {
+    r.w.borrow().lines.last().cloned().unwrap_or_default()
+}
+
+#[test]
+fn element_without_text_in_the_same_window_keeps_the_layout() {
+    // Журнал владельца 12 декабря: в браузере он набирал по-русски, потом открыл английскую
+    // страницу. Каждый переход на элемент без текста возвращал русскую раскладку по памяти
+    // окна, а следующий переход на страницу снова включал английскую.
+    let mut r = Rig::new("ru");
+    r.enter(CHAT, "chrome");
+    r.answer(Reading::empty());
+    type_three_russian_words(&mut r);
+    r.wait(5000);
+    // Другая вкладка того же окна: страница на английском.
+    r.click();
+    move_inside(&mut r, 2);
+    r.answer(text("en", EN_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("en", "switch"));
+    assert!(last_line(&r).contains("\"cause\":\"moved\""));
+    // Поле без текста рядом (адресная строка): раскладка остаётся английской.
+    r.wait(3000);
+    r.click();
+    move_inside(&mut r, 3);
+    r.answer(Reading::empty());
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("en", "unknown"));
+    assert!(last_line(&r).contains("\"cause\":\"moved\""));
+    // Повторы чтения пустого места раскладку тоже не трогают.
+    while r.pending() > 0 {
+        r.answer(Reading::empty());
+        r.wait(400);
+    }
+    r.wait(2000);
+    assert_eq!(r.layout(), "en");
+}
+
+#[test]
+fn focus_that_settles_right_after_entering_a_window_is_the_same_entry() {
+    // Браузер при входе в окно сначала называет кнопку, через 150 мс поле: это вход в окно,
+    // и язык последних набранных в нём слов действует, если текста рядом нет.
+    let mut r = Rig::new("ru");
+    r.enter(CHAT, "chrome");
+    r.answer(Reading::empty());
+    type_three_russian_words(&mut r);
+    r.wait(5000);
+    r.enter(EDITOR, "editor");
+    r.answer(text("en", EN_CHAT));
+    assert_eq!(r.layout(), "en");
+    // Возврат в браузер: фокус сначала на кнопке.
+    r.kind = BUTTON;
+    r.element = 7;
+    r.enter(CHAT, "chrome");
+    assert_eq!(r.why(), "not_text");
+    // Через 150 мс фокус на поле без текста.
+    r.kind = EDIT;
+    r.wait(90);
+    move_inside(&mut r, 8);
+    r.answer(Reading::empty());
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("ru", "switch"));
+    let line = last_line(&r);
+    assert!(line.contains("\"src\":\"memory\"") && line.contains("\"cause\":\"entered\""));
+}
+
 #[test]
 fn switch_that_was_not_confirmed_is_reported() {
     let mut r = Rig::new("en");

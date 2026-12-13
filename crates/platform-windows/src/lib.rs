@@ -1,12 +1,13 @@
 //! Платформенный слой Windows: перехват клавиатуры, контроллер и исполнитель ввода (веха M3),
 //! плашка раскладки, каталог клавиатур, автозапуск и глобальные горячие клавиши.
 //!
-//! Модули без вызовов ОС (`gate`, `engine`, `diaglog`, `klid`, `raster`, `nearby`) собираются и
+//! Модули без вызовов ОС (`gate`, `engine`, `diaglog`, `crash` без перехвата исключений, `klid`, `raster`, `nearby`) собираются и
 //! проверяются на любой системе; остальное — только в Windows.
 #![cfg_attr(not(windows), allow(unused))]
 pub use ls_core;
 pub use ls_settings;
 
+pub mod crash;
 pub mod diaglog;
 pub mod engine;
 pub mod gate;

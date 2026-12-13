@@ -19,20 +19,27 @@ pub enum HotkeyAction {
     Undo,
     /// Исправить слово у каретки принудительно.
     ForceFix,
+    /// Отметить в журнале работы момент «сейчас программа сработала неправильно» (ADR-016):
+    /// по отметке находят соседние записи о решениях. Текста в отметке нет.
+    Mark,
 }
 
 impl HotkeyAction {
-    pub const ALL: [HotkeyAction; 3] = [
+    pub const ALL: [HotkeyAction; 4] = [
         HotkeyAction::TogglePause,
         HotkeyAction::Undo,
         HotkeyAction::ForceFix,
+        HotkeyAction::Mark,
     ];
 
-    /// Подключено ли действие к работе программы. Пауза и отмена работают (веха M3);
+    /// Подключено ли действие к работе программы. Пауза, отмена и отметка в журнале работают;
     /// принудительное исправление сохраняется, но не регистрируется в системе, чтобы не отнимать
     /// у программ клавишу без пользы.
     pub fn wired(self) -> bool {
-        matches!(self, HotkeyAction::TogglePause | HotkeyAction::Undo)
+        matches!(
+            self,
+            HotkeyAction::TogglePause | HotkeyAction::Undo | HotkeyAction::Mark
+        )
     }
 
     pub fn title(self) -> &'static str {
@@ -40,6 +47,7 @@ impl HotkeyAction {
             HotkeyAction::TogglePause => "Пауза автоматики",
             HotkeyAction::Undo => "Отменить исправление",
             HotkeyAction::ForceFix => "Исправить принудительно",
+            HotkeyAction::Mark => "Отметить: сейчас сработало неправильно",
         }
     }
 }
@@ -60,6 +68,8 @@ pub struct Hotkeys {
     pub undo: Option<Hotkey>,
     #[serde(deserialize_with = "lenient_hotkey")]
     pub force_fix: Option<Hotkey>,
+    #[serde(deserialize_with = "lenient_hotkey")]
+    pub mark: Option<Hotkey>,
 }
 
 impl Default for Hotkeys {
@@ -77,6 +87,7 @@ impl Default for Hotkeys {
             toggle_pause: Some(ctrl_alt_shift('P')),
             undo: Some(Hotkey::new(Key::Pause)),
             force_fix: Some(ctrl_alt_shift('F')),
+            mark: Some(ctrl_alt_shift('M')),
         }
     }
 }
@@ -87,6 +98,7 @@ impl Hotkeys {
             HotkeyAction::TogglePause => self.toggle_pause,
             HotkeyAction::Undo => self.undo,
             HotkeyAction::ForceFix => self.force_fix,
+            HotkeyAction::Mark => self.mark,
         }
     }
 
@@ -95,6 +107,7 @@ impl Hotkeys {
             HotkeyAction::TogglePause => self.toggle_pause = hk,
             HotkeyAction::Undo => self.undo = hk,
             HotkeyAction::ForceFix => self.force_fix = hk,
+            HotkeyAction::Mark => self.mark = hk,
         }
     }
 
@@ -126,6 +139,9 @@ pub struct Settings {
     pub fix_obvious_when_locked: bool,
     pub paused: bool,
     pub hide_badge: bool,
+    /// Вести журнал работы без текста (ADR-016): когда запущена, какие решения приняла, почему
+    /// остановилась. По умолчанию включён; файл лежит рядом с настройками.
+    pub journal: bool,
     pub autostart: bool,
     pub hotkeys: Hotkeys,
     /// Программы без автоматики: имя файла без «.exe», строчными.
@@ -144,6 +160,7 @@ impl Default for Settings {
             fix_obvious_when_locked: false,
             paused: false,
             hide_badge: false,
+            journal: true,
             autostart: false,
             hotkeys: Hotkeys::default(),
             excluded_apps: Vec::new(),
@@ -250,6 +267,7 @@ mod tests {
     fn missing_fields_take_defaults_and_unknown_are_ignored() {
         let s = Settings::from_json(r#"{"hide_badge": true, "future_option": 5}"#).unwrap();
         assert!(s.hide_badge && s.fix_typing && s.chat_language);
+        assert!(s.journal, "в старом файле настроек журнала нет: он включён");
         assert_eq!(s.hotkeys, Hotkeys::default());
     }
 
@@ -263,6 +281,9 @@ mod tests {
         assert_eq!(s.hotkeys.undo, None);
         assert_eq!(s.hotkeys.toggle_pause, Hotkey::parse("Ctrl+Alt+F9").ok());
         assert_eq!(s.hotkeys.force_fix, Hotkeys::default().force_fix);
+        // Файл настроек старше отметки «сработало неправильно»: клавиша берётся по умолчанию.
+        assert_eq!(s.hotkeys.mark, Hotkey::parse("Ctrl+Alt+Shift+M").ok());
+        assert!(HotkeyAction::Mark.wired());
     }
 
     #[test]

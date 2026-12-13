@@ -136,7 +136,7 @@
   "priv1_h": "Qué lee Typoglot",
   "priv1": "Las teclas que pulsas, para comprobar la palabra que estás escribiendo. El texto visible en el chat que acabas de abrir, para deducir su idioma. Las dos cosas ocurren en tu ordenador.",
   "priv2_h": "Qué guarda",
-  "priv2": "Tus ajustes: qué idiomas usar, qué aplicaciones saltarse, tus atajos. Nada de lo que escribes y nada de tu pantalla se guarda en disco.",
+  "priv2": "Tus ajustes: qué idiomas usar, qué aplicaciones saltarse, tus atajos. Y un registro de actividad sin texto: qué aplicación estaba abierta, qué decidió Typoglot y cuánto tardó. El registro se queda en tu ordenador y puedes desactivarlo en los ajustes. Nada de lo que escribes y nada de tu pantalla se guarda en disco.",
   "priv3_h": "Qué envía",
   "priv3": "Solo lo necesario para activar tu copia y confirmar la licencia. Nunca lo que escribes ni lo que hay en tu pantalla.",
   "priv4_h": "Informes de problemas",

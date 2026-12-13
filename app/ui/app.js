@@ -93,7 +93,9 @@
       toggle("flag:undo_with_backspace", "Backspace сразу после исправления отменяет его", null, state.undo_with_backspace, set("undo_with_backspace")),
       toggle("flag:fix_obvious", "Исправлять очевидное, даже если раскладку выбрали вручную", "По умолчанию выбор человека сильнее автоматики",
         state.fix_obvious_when_locked, set("fix_obvious_when_locked")),
-      toggle("flag:paused", "Пауза автоматики", "Плашка и список языков продолжают работать", state.paused, set("paused")));
+      toggle("flag:paused", "Пауза автоматики", "Плашка и список языков продолжают работать", state.paused, set("paused")),
+      toggle("flag:journal", "Вести журнал работы", "Когда программа запущена, что она решила и почему остановилась. Только коды, числа и названия программ: набранного текста и текста с экрана в журнале нет. Файл остаётся на этом компьютере",
+        state.journal, set("journal")));
   }
 
   function badgeCard() {
@@ -219,10 +221,13 @@
       h("p", { class: "lead" }, "Настройки применяются сразу и сохраняются сами."),
       state.load_problem ? h("div", { class: "banner error", role: "alert" },
         "Файл настроек не удалось прочитать, поэтому взяты значения по умолчанию. Испорченный файл сохранён рядом с расширением .bad. Причина: " + state.load_problem) : null,
-      h("div", { class: "banner small" },
-        "Исправление слов и выбор языка чата подключаются на следующих этапах разработки. Эти настройки уже сохраняются и начнут действовать без изменений."),
+      ...(state.problems || []).map((text) => h("div", { class: "banner error", role: "alert" },
+        text + ". Попробуйте выйти из программы через значок у часов и запустить её снова.")),
+      state.crashed_last_time ? h("div", { class: "banner small" },
+        "В прошлый раз программа закрылась из-за сбоя. Запись о нём без набранного текста сохранена в журнале работы.") : null,
       languagesCard(), behaviourCard(), badgeCard(), hotkeysCard(), autostartCard(), appsCard(),
-      h("p", { class: "footer" }, "Файл настроек: " + state.settings_path)].filter(Boolean));
+      h("p", { class: "footer" }, "Файл настроек: " + state.settings_path,
+        state.journal_path ? h("br") : null, state.journal_path ? "Журнал работы: " + state.journal_path : null)].filter(Boolean));
     const again = document.getElementById("app-name");
     if (again) again.value = typedValue;
     if (focusedId === "app-name" && again) again.focus();

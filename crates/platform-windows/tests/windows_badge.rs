@@ -202,3 +202,41 @@ fn badge_is_really_drawn_on_the_screen() {
         );
     }
 }
+
+#[test]
+fn session_end_is_reported_once_windows_really_ends_the_session() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::Arc;
+    use windows::Win32::UI::WindowsAndMessaging::{WM_ENDSESSION, WM_QUERYENDSESSION};
+    let badge = visible_badge();
+    let calls = Arc::new(AtomicU32::new(0));
+    let seen = calls.clone();
+    badge.on_session_end(move || {
+        seen.fetch_add(1, Ordering::SeqCst);
+    });
+    unsafe {
+        // Вопрос «можно ли завершать» программа не задерживает.
+        let may = SendMessageW(
+            badge.hwnd(),
+            WM_QUERYENDSESSION,
+            Some(WPARAM(0)),
+            Some(LPARAM(0)),
+        );
+        assert_ne!(may.0, 0, "программа не должна мешать выключению");
+        // Завершение отменено (wParam = 0): записи не будет.
+        SendMessageW(
+            badge.hwnd(),
+            WM_ENDSESSION,
+            Some(WPARAM(0)),
+            Some(LPARAM(0)),
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        SendMessageW(
+            badge.hwnd(),
+            WM_ENDSESSION,
+            Some(WPARAM(1)),
+            Some(LPARAM(0)),
+        );
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}

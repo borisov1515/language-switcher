@@ -25,6 +25,7 @@ pub enum Flag {
     FixObviousWhenLocked,
     Paused,
     HideBadge,
+    Journal,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -50,6 +51,7 @@ pub struct UiState {
     pub fix_obvious_when_locked: bool,
     pub paused: bool,
     pub hide_badge: bool,
+    pub journal: bool,
     pub hotkeys: Vec<HotkeyView>,
     pub excluded_apps: Vec<String>,
     pub autostart: AutostartState,
@@ -163,6 +165,7 @@ impl Model {
             fix_obvious_when_locked: s.fix_obvious_when_locked,
             paused: s.paused,
             hide_badge: s.hide_badge,
+            journal: s.journal,
             hotkeys: HotkeyAction::ALL
                 .iter()
                 .map(|a| HotkeyView {
@@ -229,6 +232,7 @@ impl Model {
                 Flag::FixObviousWhenLocked => s.fix_obvious_when_locked = value,
                 Flag::Paused => s.paused = value,
                 Flag::HideBadge => s.hide_badge = value,
+                Flag::Journal => s.journal = value,
             }
             Ok::<_, String>(())
         })?;

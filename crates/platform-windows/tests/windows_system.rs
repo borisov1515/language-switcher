@@ -118,6 +118,7 @@ fn only(action: HotkeyAction, text: &str) -> Hotkeys {
         toggle_pause: None,
         undo: None,
         force_fix: None,
+        mark: None,
     };
     h.set(action, Some(hk(text)));
     h
