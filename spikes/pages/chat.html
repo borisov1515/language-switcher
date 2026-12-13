@@ -20,9 +20,9 @@ uk:['Привіт! Завтра зустрічаємося в офісі, як �
 // cv — сообщения рисуются на холсте и прижаты к полю ввода (как в Telegram Desktop: программа их текст не отдаёт, виден он только на экране);
 // gp — вместе с cv: под текстом сообщений нарисован пустой блок высотой 392 точки («фото» без подписи), так что в 400 точках над полем
 // нет ни буквы, а текст лежит выше (Telegram владельца 11 декабря: последние сообщения без текста);
-// sr — у каждого сообщения есть невидимая служебная подпись на английском для программ чтения с экрана (приём sr-only), сообщения
-// показаны дважды и прижаты к полю ввода: программа отдаёт над полем больше 250 букв, из ближайших 80 больше половины латинские,
-// а на экране только переписка (окно Claude владельца 11 декабря: ближайший к полю элемент целиком из такого текста);
+// sr — у последнего сообщения есть невидимая служебная подпись на английском для программ чтения с экрана (приём sr-only), сообщения
+// показаны дважды и прижаты к полю ввода: из ближайших к полю 80 букв, отданных программой, больше половины латинские, остальной текст
+// на языке чата, а на экране только переписка (окно Claude владельца 11 декабря: ближайший к полю элемент целиком из такого текста);
 // lb — область сообщений объявлена списком (role=listbox), при открытии чата фокус идёт на неё, а не в поле; первая же буква
 // переносит фокус в поле сообщения и попадает в него (как в Telegram Desktop после выбора чата: фокус на списке сообщений).
 // Без параметра stand страница ведёт себя как раньше (ею пользуются опыты S4, B5, B6), заголовок тот же: LS-Spike Chat|inp=<json>.
@@ -31,7 +31,7 @@ uk:['Привіт! Завтра зустрічаємося в офісі, як �
 // координаты этого щелчка и центров кнопок в единицах страницы (по двум таким щелчкам стенд пересчитывает их в точки мыши Hyper-V).
 const S=(new URLSearchParams(location.search).get('stand')||'').split('-').filter(Boolean),stand=S.length>0,pwMode=S.includes('pw'),cvMode=S.includes('cv'),lbMode=S.includes('lb'),gpMode=S.includes('gp'),srMode=S.includes('sr');
 let cur='',geo='',clicks=0,pwEl=null;
-function openChat(l){hdr.textContent={en:'Alice Johnson',ru:'Борис',uk:'Оксана'}[l];msgs.innerHTML='';if(cvMode)draw(T[l]);else for(const t of srMode?T[l].concat(T[l]):T[l]){const d=document.createElement('div');d.className='m';d.textContent=t;if(srMode){const h=document.createElement('span');h.className='sr';h.textContent='Message actions: copy text, retry, edit, give feedback, open menu';d.appendChild(h);}msgs.appendChild(d);}inp.value='';cur=l;geo='';(pwEl||(lbMode?msgs:inp)).focus();upd();}
+function openChat(l){hdr.textContent={en:'Alice Johnson',ru:'Борис',uk:'Оксана'}[l];msgs.innerHTML='';if(cvMode)draw(T[l]);else{const rows=srMode?T[l].concat(T[l]):T[l];rows.forEach((t,i)=>{const d=document.createElement('div');d.className='m';d.textContent=t;if(srMode&&i===rows.length-1){const h=document.createElement('span');h.className='sr';h.textContent='Message actions: copy text, retry, edit, give feedback, open menu';d.appendChild(h);}msgs.appendChild(d);});}inp.value='';cur=l;geo='';(pwEl||(lbMode?msgs:inp)).focus();upd();}
 function draw(lines){msgs.style.display='flex';msgs.style.flexDirection='column';msgs.style.justifyContent='flex-end';
 const gap=gpMode?392:0,pitch=gpMode?Math.max(20,Math.min(44,Math.floor((msgs.clientHeight-30-gap)/lines.length))):44,fs=Math.min(15,pitch-8);
 const c=document.createElement('canvas'),r=window.devicePixelRatio||1,w=Math.max(300,msgs.clientWidth-20),h=lines.length*pitch+10+gap;

@@ -410,7 +410,7 @@ function Chat-Trial([string]$br, [string]$to, [int]$pause, [string]$id, [bool]$c
   $bad = if ($now -ne $to) { 'щелчок не открыл нужный чат' } elseif ($f0.layout -eq $Klid[$to]) { 'начальная раскладка совпала с ожидаемой' } else { '' }
   $ok = (-not $bad) -and ($r.fg.layout -eq $Klid[$to]) -and ($r.text -ceq $Probe[$to])
   $cp = if ($script:ChatPart) { $script:ChatPart } else { 'chats' }
-  $fieldNote = if ($cp -eq 'listbox') { 'textarea #inp, фокус после щелчка на списке сообщений role=listbox (chat.html?stand=1-lb-cv: сообщения нарисованы на холсте, интерфейс английский)' } elseif ($cp -eq 'tall') { 'textarea #inp (chat.html?stand=1-cv-gp: сообщения нарисованы на холсте, между ними и полем пустой блок 392 точки, интерфейс английский)' } elseif ($cp -eq 'hidden') { 'textarea #inp (chat.html?stand=1-sr: у каждого сообщения невидимая английская подпись sr-only, сообщения прижаты к полю, интерфейс английский)' } elseif ($cp -eq 'canvas') { 'textarea #inp (chat.html?stand=1-cv: сообщения нарисованы на холсте, интерфейс английский)' } else { 'textarea #inp (chat.html, режим стенда, интерфейс английский)' }
+  $fieldNote = if ($cp -eq 'listbox') { 'textarea #inp, фокус после щелчка на списке сообщений role=listbox (chat.html?stand=1-lb-cv: сообщения нарисованы на холсте, интерфейс английский)' } elseif ($cp -eq 'tall') { 'textarea #inp (chat.html?stand=1-cv-gp: сообщения нарисованы на холсте, между ними и полем пустой блок 392 точки, интерфейс английский)' } elseif ($cp -eq 'hidden') { 'textarea #inp (chat.html?stand=1-sr: у последнего сообщения невидимая английская подпись sr-only, сообщения прижаты к полю, интерфейс английский)' } elseif ($cp -eq 'canvas') { 'textarea #inp (chat.html?stand=1-cv: сообщения нарисованы на холсте, интерфейс английский)' } else { 'textarea #inp (chat.html, режим стенда, интерфейс английский)' }
   Rec $cp ([ordered]@{ part=$cp; id=$id; app=$AppName[$br]; exe=$r.fg.exe; version=$AppVer[$br]; field=$fieldNote
     action='щелчок мышью по кнопке чата, пауза, клавиша 0x1F'; from_chat=$prev; to_chat=$to; cold=$cold; pause_ms=$pause; pause_real_ms=$real; idle_ms=$idle
     start_layout=$f0.layout; start_fixed=$st.fixed; expected_lang=$to; expected_layout=$Klid[$to]; observed_layout=$r.fg.layout; expected_char=$Probe[$to]; observed_char=$r.text
@@ -597,10 +597,10 @@ function Browser-Proc([string]$br) { if ($br -eq 'edge') { 'msedge' } else { 'ch
 # Часть tall — страница с ?stand=1-cv-gp: сообщения на холсте, под ними пустой блок 392 точки, так что в обычной области
 # распознавания (400 точек над полем) букв нет и программа должна распознать область повыше (признак 67108864 в trace).
 # Третья проба владельца 11 декабря: в Telegram над полем 6–19 букв. Записи идут с part=tall.
-# Часть hidden — страница с ?stand=1-sr: сообщения обычным текстом, у каждого невидимая английская подпись для программ чтения
-# с экрана. Программа отдаёт над полем больше 250 букв, ближайшие в основном латинские, и для русского и украинского чатов язык
-# по ним не называется (смесь); программа должна спросить экран (признак 134217728 в trace, src=screen). Окно Claude владельца
-# 11 декабря. Записи идут с part=hidden.
+# Часть hidden — страница с ?stand=1-sr: сообщения обычным текстом, у последнего невидимая английская подпись для программ чтения
+# с экрана. Ближайшие к полю буквы, отданные программой, в основном латинские, остальной текст на языке чата, и для русского и
+# украинского чатов язык по ним не называется (смесь); программа должна спросить экран (признак 134217728 в trace, src=screen) и
+# принять его ответ, потому что он совпадает с языком остального текста. Окно Claude владельца 11 декабря. Записи идут с part=hidden.
 function Run-Chats([string]$br, [string]$part = 'chats', [string]$mode = '1') {
   $script:ChatPart = $part
   $rnd = New-Object Random ($Seed + 1000 * ([array]::IndexOf(@('edge','chrome'), $br) + 1))

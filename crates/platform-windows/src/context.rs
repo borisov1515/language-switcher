@@ -921,6 +921,9 @@ impl Uia {
         let mixed_above = source == Source::Near
             && found.outcome == Outcome::Mixed
             && above_letters >= NEAR_LETTERS;
+        // Язык, на который указывает основная часть текста программы: спор решается только в
+        // его пользу.
+        let leaning = found.leaning.clone().filter(|_| mixed_above);
         if req.screen {
             // Поле без прямоугольника (VS Code): ищем панель, в которой оно лежит.
             let holder = match (place, input, window.as_ref()) {
@@ -991,9 +994,19 @@ impl Uia {
                         }
                     }
                     *screen_ms = millis(started).max(1);
-                    // Спор в тексте программы решает только язык, названный по экрану: без
-                    // него остаётся ответ программы с её числами.
-                    let got = got.filter(|(seen_lang, _)| !mixed_above || seen_lang.lang.is_some());
+                    // Спор в тексте программы экран решает только в пользу языка, на который
+                    // указывает основная часть этого текста: значит, спорившие с ним ближайшие
+                    // буквы человеку не видны. Если экран называет другой язык или не называет
+                    // никакого, ближайшие строки и правда на другом языке, и остаётся ответ
+                    // программы «смешанный текст» (ChatGPT владельца 12 декабря: над полем на
+                    // экране английский текст, переписка русская, экран дал английский).
+                    let settled = |seen_lang: &Detection| {
+                        nearby::screen_settles(leaning.as_deref(), seen_lang.lang.as_deref())
+                    };
+                    if mixed_above && got.as_ref().is_some_and(|(s, _)| !settled(s)) {
+                        self.mark(trace::SCREEN_OVERRULED);
+                    }
+                    let got = got.filter(|(seen_lang, _)| !mixed_above || settled(seen_lang));
                     if let Some((seen_lang, lines)) = got {
                         document = shot.document;
                         found = seen_lang;

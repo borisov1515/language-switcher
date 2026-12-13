@@ -244,6 +244,40 @@ fn texts_of_the_windows_test_keep_their_answers() {
     assert_eq!((few.lang, few.outcome), (None, Outcome::FewLetters));
 }
 
+/// Страница стенда `chat.html?stand=1-sr` (часть hidden): у последнего сообщения невидимая
+/// английская подпись, сообщения показаны дважды. По тексту программы ответа нет, но основная
+/// часть указывает на язык чата; по экрану (те же сообщения без подписи) язык назван, и это
+/// тот же язык. Порядок строк — от ближайшей к полю.
+#[test]
+fn hidden_label_page_of_the_stand_is_mixed_and_leans_to_the_chat() {
+    const LABEL: &str = "Message actions: copy text, retry, edit, give feedback, open menu";
+    const RU: [&str; 3] = [
+        "Привет! Завтра встречаемся в офисе, как договаривались?",
+        "Да, я принесу документы и ноутбук, обсудим всё подробно.",
+        "Отлично, тогда увидимся около десяти.",
+    ];
+    const UK: [&str; 3] = [
+        "Привіт! Завтра зустрічаємося в офісі, як домовлялися?",
+        "Так, я принесу документи й ноутбук, обговоримо все докладніше.",
+        "Чудово, тоді побачимося близько десятої.",
+    ];
+    let c = classifier();
+    let langs: Vec<String> = LANGS.iter().map(|s| s.to_string()).collect();
+    for (chat, lang) in [(&RU, "ru"), (&UK, "uk")] {
+        let shown: Vec<&str> = chat.iter().chain(chat.iter()).rev().copied().collect();
+        // Подпись может оказаться и перед текстом последнего сообщения, и после него.
+        for at in [0, 1] {
+            let mut given = shown.clone();
+            given.insert(at, LABEL);
+            let d = detect(given.iter().copied(), &langs, &c, 40);
+            assert_eq!((d.lang.as_deref(), d.outcome), (None, Outcome::Mixed));
+            assert_eq!(d.leaning.as_deref(), Some(lang), "{given:?}");
+        }
+        let screen = detect_screen(shown.iter().copied(), &langs, &c, 40);
+        assert_eq!(screen.lang.as_deref(), Some(lang));
+    }
+}
+
 /// Списки `own_words` собраны из словарей: после пересборки словарей их нужно собрать заново
 /// (`cargo run --release -p ls-sim --example langwords`).
 #[test]

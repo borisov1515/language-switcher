@@ -579,6 +579,17 @@ pub fn screen_shot(seen: &Seen, scale_pct: u32) -> Option<Shot> {
     }
 }
 
+/// Решает ли экран спор в тексте программы над полем (`Seen::mixed_above`). `leaning` — язык,
+/// на который указывает основная часть текста программы (`Detection::leaning`), `screen` —
+/// язык, названный по экрану. Спор решён, только если это один и тот же язык: тогда ближайшие
+/// к полю буквы, которые спорили с остальными, на экране не видны (служебные подписи). Если
+/// экран называет другой язык, ближайшие строки на самом деле на нём, и ответа нет, как и
+/// задумано для смеси: в переписке с ChatGPT над полем часто стоит английский текст или код,
+/// а человек пишет по-русски.
+pub fn screen_settles(leaning: Option<&str>, screen: Option<&str>) -> bool {
+    matches!((leaning, screen), (Some(a), Some(b)) if a == b)
+}
+
 /// Каким распознавателем читать экран.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Recognizer {
@@ -902,6 +913,19 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn screen_settles_a_dispute_only_for_the_language_of_the_rest() {
+        // Основная часть текста русская, ближайшие буквы латинские и невидимые: экран русский.
+        assert!(screen_settles(Some("ru"), Some("ru")));
+        // На экране над полем и правда английский: смесь остаётся смесью.
+        assert!(!screen_settles(Some("ru"), Some("en")));
+        // Украинский вместо русского тоже другой язык.
+        assert!(!screen_settles(Some("ru"), Some("uk")));
+        // Экран язык не назвал или основная часть ни на что не указывает.
+        assert!(!screen_settles(Some("ru"), None));
+        assert!(!screen_settles(None, Some("ru")));
     }
 
     #[test]
