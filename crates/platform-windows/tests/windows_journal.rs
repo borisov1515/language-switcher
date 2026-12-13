@@ -54,49 +54,65 @@ fn journal_tells_how_each_run_ended() {
     let path = dir.join("journal").join("typoglot.jsonl");
     assert_eq!(previous_end(&path), PrevEnd::First);
 
-    // Первый запуск: человек выбрал «Выход».
-    let first = service(&path);
-    wait_for_line(&path, "\"ev\":\"start\"");
+    // Прошлый запуск (перехват в процессе один, поэтому он записан заранее): Windows
+    // завершала сеанс.
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        "{\"ev\":\"start\",\"version\":\"0.0.1\",\"at\":1,\"prev\":\"first\"}\n{\"ev\":\"stop\",\"why\":\"session_end\",\"at\":2}\n",
+    )
+    .unwrap();
+    assert_eq!(previous_end(&path), PrevEnd::SessionEnd);
+
+    // Этот запуск знает, чем кончился прошлый, и пишет время по календарю.
+    let run = service(&path);
+    wait_for_line(&path, "\"prev\":\"session_end\"");
+    let start = lines(&path)
+        .into_iter()
+        .find(|l| l.contains("\"prev\":\"session_end\""))
+        .unwrap();
+    assert!(
+        start.contains("\"ev\":\"start\"") && start.contains("\"at\":"),
+        "{start}"
+    );
     assert_eq!(
         previous_end(&path),
         PrevEnd::Lost,
         "программа работает, записи о завершении ещё нет: так выглядит снятый процесс"
     );
-    first.shutdown("quit");
-    first.shutdown("exit");
-    drop(first);
+
+    // Отметка горячей клавишей «сейчас сработало неправильно».
+    run.mark();
+    wait_for_line(&path, "\"ev\":\"mark\"");
+
+    // Журнал выключают и включают настройкой: действует сразу.
+    run.set_journal(None);
+    wait_for_line(&path, "\"why\":\"journal_off\"");
+    let quiet = lines(&path).len();
+    run.mark();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(lines(&path).len(), quiet, "выключенный журнал не растёт");
+    run.set_journal(Some(Journal::rotating(path.clone())));
+    wait_for_line(&path, "\"prev\":\"stopped\"");
+
+    // Человек выбрал «Выход»; следом приходит общее завершение программы.
+    run.shutdown("quit");
+    run.shutdown("exit");
+    drop(run);
     let all = lines(&path);
-    assert!(all[0].contains("\"prev\":\"first\""), "{}", all[0]);
-    assert!(all[0].contains("\"at\":"), "{}", all[0]);
     let last = all.last().unwrap();
     assert!(
         last.contains("\"ev\":\"stop\"") && last.contains("\"why\":\"quit\""),
         "{last}"
     );
-    assert_eq!(
-        all.iter().filter(|l| l.contains("\"ev\":\"stop\"")).count(),
-        1,
+    assert!(
+        !all.iter()
+            .any(|l| l.contains("\"why\":\"exit\"") || l.contains("\"why\":\"drop\"")),
         "повторное завершение не пишет вторую строку"
     );
     assert_eq!(previous_end(&path), PrevEnd::Quit);
 
-    // Второй запуск знает, чем кончился первый; журнал выключают и включают настройкой.
-    let second = service(&path);
-    wait_for_line(&path, "\"prev\":\"quit\"");
-    second.mark();
-    wait_for_line(&path, "\"ev\":\"mark\"");
-    second.set_journal(None);
-    wait_for_line(&path, "\"why\":\"journal_off\"");
-    let quiet = lines(&path).len();
-    std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(lines(&path).len(), quiet, "выключенный журнал не растёт");
-    second.set_journal(Some(Journal::rotating(path.clone())));
-    wait_for_line(&path, "\"prev\":\"stopped\"");
-    second.shutdown("session_end");
-    assert_eq!(previous_end(&path), PrevEnd::SessionEnd);
-    drop(second);
-
     // В журнале только латиница: ни текста, ни имён окон.
-    assert!(lines(&path).iter().all(|l| l.is_ascii()));
+    assert!(all.iter().all(|l| l.is_ascii()));
     let _ = std::fs::remove_dir_all(&dir);
 }
