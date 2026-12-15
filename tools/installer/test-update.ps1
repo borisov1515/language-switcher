@@ -18,6 +18,8 @@ param(
     # Тот же порт, что был у build-update-test.ps1: адрес сервера вшит в пробную сборку.
     [int]$Port = 8765,
     [string]$UpgradeVersion = '999.0.0',
+    # Сколько раз повторить пару «проверить сразу после неудачной установки, поставить снова».
+    [int]$Repeats = 8,
     [string]$Report
 )
 . (Join-Path $PSScriptRoot 'common.ps1')
@@ -99,16 +101,14 @@ function Press([string]$label) {
 function WaitText([string]$name, [string]$text, [int]$seconds = 60) {
     $ok = WaitUntil { Seen $text } $seconds
     Check $name $ok "ждали «$text»"
-    if (-not $ok) {
-        Write-Host '   в окне сейчас:'
-        WindowTexts | Select-Object -Unique -First 80 | ForEach-Object { Write-Host "   | $_" }
-        Evidence
-    }
+    if (-not $ok) { Evidence }
 }
 # Что видно без текста: запросы к пробному серверу и конец журнала работы программы (в журнале
 # только коды, числа и названия программ). По ним понятно, дошло ли нажатие до программы, ушёл
 # ли запрос в сеть и не сменилась ли в этот момент раскладка или окно в фокусе.
 function Evidence {
+    Write-Host '   в окне настроек сейчас:'
+    WindowTexts | Select-Object -Unique -First 80 | ForEach-Object { Write-Host "   | $_" }
     Write-Host '   окна верхнего уровня (имя, класс, процесс):'
     try {
         foreach ($w in $AE::RootElement.FindAll($Scope::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
@@ -127,10 +127,10 @@ function Evidence {
 # Нажать кнопку, после которой программа обязательно обращается к серверу, и убедиться, что
 # нажатие до неё дошло: пришёл новый запрос за файлом $url.
 #
-# Нажатие через UI Automation окно WebView2 выполняет не сразу, а отдельным сообщением; если в
-# этот момент страница перестраивается, нажатие может пропасть, и программа о нём не узнаёт
-# (так было один раз из нескольких прогонов: CI PR 26, run 49483118403). Человек нажимает мышью,
-# у него этой задержки нет. Поэтому, если за 10 секунд запроса нет, скрипт нажимает ещё раз
+# Нажатие через UI Automation окно WebView2 выполняет не сразу, а отдельным сообщением, и
+# дважды за пять прогонов CI оно до программы не дошло (PR 26, run 49483118403; PR 28 на
+# 82cb172); причина ещё не найдена, её ищет шаг «повтор» ниже по журналу программы. Поэтому в
+# остальных шагах, если за 10 секунд запроса нет, скрипт нажимает ещё раз
 # (не больше трёх раз) и оставляет в CI предупреждение с подробностями: программа при этом
 # проверяется так же строго, второе нажатие не засчитывается за первое молча.
 function PressButton([string]$label, [string]$url) {
@@ -145,6 +145,7 @@ function PressButton([string]$label, [string]$url) {
         $reached = WaitUntil { (Asked $url) -gt $before } 10
         if (-not $reached) { Evidence }
     }
+    $script:lastTries = if ($reached) { $tries } else { 0 }
     $detail = if ($reached) { "запрос $url пришёл после нажатия $tries" } else { "запроса $url нет после $tries нажатий; $pressError" }
     Check "нажата кнопка «$label», программа обратилась к серверу" $reached $detail
     if ($reached -and $tries -gt 1) {
@@ -217,6 +218,25 @@ try {
     Check 'программа работает дальше, версия прежняя' ((InstalledVersion) -eq $version -and @(AppPids) -contains $oldPid)
     Need
 
+    # Дважды из пяти прогонов CI «Проверить сейчас» сразу после неудачной установки не дошла
+    # до программы с первого раза. Этот шаг повторяет именно такую пару нажатий, чтобы сбой,
+    # если он есть, показался в каждом прогоне, а не изредка, и с журналом программы рядом.
+    # Каждое нажатие должно дойти с первого раза: повторное нажатие здесь не прощается.
+    Stage "повтор: проверка сразу после неудачной установки, $Repeats раз"
+    $lost = 0
+    for ($i = 1; $i -le $Repeats; $i++) {
+        PressButton 'Проверить сейчас' '/latest.json'
+        if ($lastTries -ne 1) { $lost++ }
+        WaitText "круг $i`: новая версия найдена снова" 'Установить и перезапустить' 60
+        PressButton 'Установить и перезапустить' '/setup.exe'
+        if ($lastTries -ne 1) { $lost++ }
+        WaitText "круг $i`: программа отказалась ставить" "Версия $UpgradeVersion не установлена" 120
+        Need
+    }
+    # Итог по нажатиям подводится в конце, чтобы сбой нажатия не отменил проверку установки.
+    Check 'программа работает дальше, версия прежняя' ((InstalledVersion) -eq $version -and @(AppPids) -contains $oldPid)
+    Need
+
     Stage "верная подпись: установка $UpgradeVersion по кнопке"
     Publish 'good.sig'
     PressButton 'Проверить сейчас' '/latest.json'
@@ -234,12 +254,16 @@ try {
     PressButton 'Проверить сейчас' '/latest.json'
     WaitText 'новая версия обновлений больше не находит' 'У вас последняя версия' 60
 
+    Stage 'нажатия в окне настроек'
+    Check 'в повторе каждое нажатие дошло до программы с первого раза' ($lost -eq 0) "дошли не с первого раза: $lost из $(2 * $Repeats)"
+
     Stage 'что программа отправила в сеть'
     $asked = @(Requests)
     $strange = @($asked | Where-Object { $_.method -ne 'GET' -or $_.url -notin '/latest.json', '/setup.exe' })
     Check 'только чтение двух файлов, без параметров в адресе' ($strange.Count -eq 0) (($strange | ForEach-Object { "$($_.method) $($_.url)" }) -join ' ')
     Write-Host "   запросов всего: $($asked.Count), файл версии: $(Asked '/latest.json'), установщик: $(Asked '/setup.exe')"
-    Check 'установщик скачивался только по нажатию: три раза' ((Asked '/setup.exe') -eq 3) "запросов: $(Asked '/setup.exe')"
+    $installs = 3 + $Repeats
+    Check "установщик скачивался только по нажатию: $installs раз" ((Asked '/setup.exe') -eq $installs) "запросов: $(Asked '/setup.exe')"
     $headers = @($asked | ForEach-Object { $_.headers.PSObject.Properties.Name } | Sort-Object -Unique)
     $extra = @($headers | Where-Object { $_ -notin 'host', 'accept', 'user-agent', 'accept-encoding', 'connection' })
     Check 'в заголовках нет ничего сверх служебных' ($extra.Count -eq 0) ($headers -join ', ')
