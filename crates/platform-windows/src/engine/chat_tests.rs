@@ -1248,3 +1248,19 @@ fn leaving_a_new_window_ends_its_quiet() {
         "конец тишины ушедшего окна ничего не запрашивает"
     );
 }
+
+#[test]
+fn windows_of_the_program_itself_are_not_read() {
+    let mut r = Rig::new("en");
+    let before = r.asked();
+    let own = Focus {
+        top: 300,
+        field: 301,
+        thread: 3,
+        pid: std::process::id(),
+    };
+    r.enter(own, "typoglot");
+    r.wait(1000);
+    assert_eq!(r.asked(), before, "окно настроек программы не читаем");
+    assert_eq!(r.why(), "own");
+}

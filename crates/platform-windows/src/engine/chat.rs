@@ -535,7 +535,11 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             .iter()
             .any(|x| x.eq_ignore_ascii_case(&self.app.name));
         let password = self.field.as_ref().is_some_and(|f| f.is_password);
-        let skip = if self.chat.not_text {
+        let skip = if focus.pid == std::process::id() {
+            // Окно самой программы (настройки): язык его текста ни к чему, а чтение через
+            // UI Automation в момент нажатия кнопки там только мешает.
+            Some("own")
+        } else if self.chat.not_text {
             // Фокус на кнопке или строке списка: текст туда не набирают.
             Some("not_text")
         } else if excluded {
