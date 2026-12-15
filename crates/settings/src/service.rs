@@ -26,6 +26,7 @@ pub enum Flag {
     Paused,
     HideBadge,
     Journal,
+    Updates,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -52,6 +53,7 @@ pub struct UiState {
     pub paused: bool,
     pub hide_badge: bool,
     pub journal: bool,
+    pub updates: bool,
     pub hotkeys: Vec<HotkeyView>,
     pub excluded_apps: Vec<String>,
     pub autostart: AutostartState,
@@ -166,6 +168,7 @@ impl Model {
             paused: s.paused,
             hide_badge: s.hide_badge,
             journal: s.journal,
+            updates: s.updates,
             hotkeys: HotkeyAction::ALL
                 .iter()
                 .map(|a| HotkeyView {
@@ -233,6 +236,7 @@ impl Model {
                 Flag::Paused => s.paused = value,
                 Flag::HideBadge => s.hide_badge = value,
                 Flag::Journal => s.journal = value,
+                Flag::Updates => s.updates = value,
             }
             Ok::<_, String>(())
         })?;

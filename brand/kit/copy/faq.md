@@ -6,7 +6,7 @@ From typoglot.com (English master). Use these answers word for word in replies a
 No. It holds the word you're typing in memory just long enough to check it, then lets it go. Nothing you type is written to disk or sent anywhere.
 
 **Does it need the internet?**
-Only to activate your copy and confirm your licence. Words are checked on your computer, not on a server. What you type is never sent anywhere.
+Only to activate your copy, confirm your licence and check for a new version. Words are checked on your computer, not on a server. What you type is never sent anywhere.
 
 **Does Typoglot use AI?**
 No. There are no AI models in Typoglot and nothing runs in a cloud. It checks each word against dictionaries and letter statistics, right on your computer.
@@ -35,7 +35,7 @@ Windows comes first. The macOS version is next.
 English, Russian and Ukrainian to start. Typoglot works with the keyboard layouts installed in Windows. More languages are on the way.
 
 **What does it need to run?**
-Windows 10 (22H2) or Windows 11. No administrator rights. Internet only to activate and confirm your licence.
+Windows 10 (22H2) or Windows 11. No administrator rights. Internet only to activate, confirm your licence and check for updates.
 
 **How does it update?**
 Typoglot does not update itself. New versions appear on this page.

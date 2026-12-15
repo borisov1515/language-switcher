@@ -53,6 +53,7 @@ h2 { font-size: 15px; margin: 0 0 2px; font-weight: 600; }
 .small { font-size: 12.5px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 10px; }
 .banner { border: 1px solid var(--warn-line); background: var(--warn-bg); border-radius: 10px; padding: 10px 14px; }
+.notes { white-space: pre-wrap; color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--line); padding-top: 8px; max-height: 180px; overflow: auto; }
 .banner.error { background: var(--err-bg); border-color: var(--err-text); color: var(--err-text); }
 
 .row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 36px; }
