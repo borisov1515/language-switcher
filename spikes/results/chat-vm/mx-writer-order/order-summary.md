@@ -62,6 +62,24 @@
 | d-focus+500-1 | none | focus через 500 мс | 178, 1, 50032 | 178, 1, 45, 50025 |
 | d-focus+500-2 | none | focus через 500 мс | 178, 1, 50032 | 178, 1, 45, 50025 |
 | d-focus+500-3 | none | focus через 500 мс | 178, 1, 50032 | 178, 1, 45, 50025 |
+| be8-a~splash-1 | before Writer, с заставкой | none | 193, 1, 50032 | 193, 1, 51, 50025 |
+| be8-a~splash-2 | before Writer, с заставкой | none | 178, 1, 50032 | 178, 1, 45, 50025 |
+| be8-a~splash-3 | before Writer, с заставкой | none | 178, 1, 50032 | 178, 1, 45, 50025 |
+| be8-a-1 | before Writer | none | 178, 1, 50032 | 178, 1, 45, 50025 |
+| be8-a-2 | before Writer | none | 178, 1, 50032 | 178, 1, 45, 50025 |
+| be8-a-3 | before Writer | none | 178, 1, 50032 | 178, 1, 45, 50025 |
+| a4-ru-a~splash-1 | before Writer, с заставкой | none | 193, 1, 50032 | 193, 1, 51, 50025 |
+| a4-ru-a~splash-2 | before Writer, с заставкой | none | 178, 1, 50032 | 178, 1, 45, 50025 |
+| a4-ru-a~splash-3 | before Writer, с заставкой | none | 178, 1, 50032 | 178, 1, 45, 50025 |
+| a4-ru-a-1 | before Writer | none | 178, 1, 50032 | 178, 1, 45, 50025 |
+| a4-ru-a-2 | before Writer | none | 178, 1, 50032 | 178, 1, 45, 50025 |
+| a4-ru-a-3 | before Writer | none | 178, 1, 50032 | 178, 1, 45, 50025 |
+| a4-en-a~splash-1 | before Writer, с заставкой | none | 178, 1, 50032 | 178, 1, 45, 50025 |
+| a4-en-a~splash-2 | before Writer, с заставкой | none | 178, 1, 50032 | 178, 1, 45, 50025 |
+| a4-en-a~splash-3 | before Writer, с заставкой | none | 178, 1, 50032 | 178, 1, 45, 50025 |
+| a4-en-a-1 | before Writer | none | 178, 1, 50032 | 178, 1, 45, 50025 |
+| a4-en-a-2 | before Writer | none | 178, 1, 50032 | 178, 1, 45, 50025 |
+| a4-en-a-3 | before Writer | none | 178, 1, 50032 | 178, 1, 45, 50025 |
 
 ## Что программа делала в первые секунды после выхода окна Writer вперёд
 
@@ -173,4 +191,167 @@
 +375 ms ev=probe app=soffice.bin reason=stale ms=0 ok=False
 +469 ms ev=probe app=soffice.bin reason=plain ms=94 ok=True
 +625 ms ev=context app=soffice.bin why=already cause=entered status=read kind=50025 trace=24576 nodes=148 ms=262 wait_ms=562
+```
+### be8-a~splash-1: окно SALFRAME вперёд в t=701968
+```
++-15 ms ev=probe app=soffice.bin reason=young ms=16 ok=True
++-15 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++-15 ms ev=probe app=soffice.bin reason=young ms=16 ok=True
++-15 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++844 ms ev=probe app=soffice.bin reason=young ms=47 ok=True
++844 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++844 ms ev=probe app=soffice.bin reason=young ms=47 ok=True
++844 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++1797 ms ev=probe app=soffice.bin reason=quiet_over ms=0 ok=True
++1860 ms ev=context app=soffice.bin why=not_text cause=entered status=not_text kind=50032 trace=33554432 nodes=1 ms=71 wait_ms=63
++1860 ms ev=probe app=soffice.bin reason=stale ms=47 ok=False
++1860 ms ev=probe app=soffice.bin reason=plain ms=47 ok=True
+```
+### be8-a~splash-2: окно SALFRAME вперёд в t=756203
+```
++-32 ms ev=probe app=soffice.bin reason=young ms=15 ok=True
++-32 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++-32 ms ev=probe app=soffice.bin reason=young ms=15 ok=True
++-32 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++953 ms ev=probe app=soffice.bin reason=quiet_over ms=0 ok=True
++968 ms ev=context app=soffice.bin why=not_text cause=entered status=not_text kind=50032 trace=33554432 nodes=1 ms=16 wait_ms=15
++968 ms ev=probe app=soffice.bin reason=plain ms=15 ok=True
+```
+### be8-a~splash-3: окно SALFRAME вперёд в t=807390
+```
++0 ms ev=probe app=soffice.bin reason=young ms=0 ok=True
++0 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++1000 ms ev=probe app=soffice.bin reason=quiet_over ms=0 ok=True
++1000 ms ev=context app=soffice.bin why=not_text cause=entered status=not_text kind=50032 trace=33554432 nodes=1 ms=14 wait_ms=0
++1000 ms ev=probe app=soffice.bin reason=plain ms=0 ok=True
+```
+### be8-a-1: окно SALFRAME вперёд в t=858843
+```
++-15 ms ev=probe app=soffice.bin reason=young ms=16 ok=True
++-15 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++985 ms ev=probe app=soffice.bin reason=quiet_over ms=0 ok=True
++985 ms ev=context app=soffice.bin why=not_text cause=entered status=not_text kind=50032 trace=33554432 nodes=1 ms=14 wait_ms=0
++985 ms ev=probe app=soffice.bin reason=plain ms=0 ok=True
+```
+### be8-a-2: окно SALFRAME вперёд в t=910140
+```
++-31 ms ev=probe app=soffice.bin reason=young ms=0 ok=True
++-31 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++969 ms ev=probe app=soffice.bin reason=quiet_over ms=0 ok=True
++985 ms ev=context app=soffice.bin why=not_text cause=entered status=not_text kind=50032 trace=33554432 nodes=1 ms=13 wait_ms=16
++985 ms ev=probe app=soffice.bin reason=plain ms=16 ok=True
+```
+### be8-a-3: окно SALFRAME вперёд в t=961234
+```
++-16 ms ev=probe app=soffice.bin reason=young ms=15 ok=True
++-16 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++969 ms ev=probe app=soffice.bin reason=quiet_over ms=0 ok=True
++969 ms ev=context app=soffice.bin why=not_text cause=entered status=not_text kind=50032 trace=33554432 nodes=1 ms=15 wait_ms=0
++969 ms ev=probe app=soffice.bin reason=plain ms=0 ok=True
+```
+### a4-ru-a~splash-1: окно SALFRAME вперёд в t=724828
+```
++-32 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++-32 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++15 ms ev=probe app=soffice.bin reason=stale ms=15 ok=False
++31 ms ev=probe app=soffice.bin reason=plain ms=31 ok=True
++31 ms ev=context app=soffice.bin why=not_text cause=entered status=not_text kind=50032 trace=33554432 nodes=1 ms=4 wait_ms=0
+```
+### a4-ru-a~splash-2: окно SALFRAME вперёд в t=771015
+```
++-15 ms ev=probe app=soffice.bin reason=young ms=0 ok=True
++-15 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++-15 ms ev=probe app=soffice.bin reason=young ms=0 ok=True
++-15 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++985 ms ev=probe app=soffice.bin reason=quiet_over ms=0 ok=True
++1000 ms ev=context app=soffice.bin why=not_text cause=entered status=not_text kind=50032 trace=33554432 nodes=1 ms=16 wait_ms=15
++1000 ms ev=probe app=soffice.bin reason=plain ms=15 ok=True
+```
+### a4-ru-a~splash-3: окно SALFRAME вперёд в t=829250
+```
++0 ms ev=probe app=soffice.bin reason=young ms=16 ok=True
++0 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++0 ms ev=probe app=soffice.bin reason=young ms=16 ok=True
++0 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++984 ms ev=probe app=soffice.bin reason=quiet_over ms=0 ok=True
++984 ms ev=context app=soffice.bin why=not_text cause=entered status=not_text kind=50032 trace=33554432 nodes=1 ms=13 wait_ms=0
++984 ms ev=probe app=soffice.bin reason=plain ms=0 ok=True
+```
+### a4-ru-a-1: окно SALFRAME вперёд в t=886828
+```
++-16 ms ev=probe app=soffice.bin reason=young ms=16 ok=True
++-16 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++968 ms ev=probe app=soffice.bin reason=quiet_over ms=0 ok=True
++984 ms ev=context app=soffice.bin why=not_text cause=entered status=not_text kind=50032 trace=33554432 nodes=1 ms=15 wait_ms=16
++984 ms ev=probe app=soffice.bin reason=plain ms=16 ok=True
+```
+### a4-ru-a-2: окно SALFRAME вперёд в t=945171
+```
++-15 ms ev=probe app=soffice.bin reason=young ms=0 ok=True
++-15 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++1000 ms ev=probe app=soffice.bin reason=quiet_over ms=0 ok=True
++1000 ms ev=context app=soffice.bin why=not_text cause=entered status=not_text kind=50032 trace=33554432 nodes=1 ms=14 wait_ms=0
++1000 ms ev=probe app=soffice.bin reason=plain ms=0 ok=True
+```
+### a4-ru-a-3: окно SALFRAME вперёд в t=1003234
+```
++-16 ms ev=probe app=soffice.bin reason=young ms=0 ok=True
++0 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++984 ms ev=probe app=soffice.bin reason=quiet_over ms=0 ok=True
++1000 ms ev=context app=soffice.bin why=not_text cause=entered status=not_text kind=50032 trace=33554432 nodes=1 ms=14 wait_ms=16
++1000 ms ev=probe app=soffice.bin reason=plain ms=16 ok=True
+```
+### a4-en-a~splash-1: окно SALFRAME вперёд в t=1086781
+```
++-31 ms ev=probe app=soffice.bin reason=young ms=0 ok=True
++-31 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++-31 ms ev=probe app=soffice.bin reason=young ms=0 ok=True
++-31 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++969 ms ev=probe app=soffice.bin reason=quiet_over ms=0 ok=True
++984 ms ev=context app=soffice.bin why=not_text cause=entered status=not_text kind=50032 trace=33554432 nodes=1 ms=16 wait_ms=15
++984 ms ev=probe app=soffice.bin reason=plain ms=15 ok=True
+```
+### a4-en-a~splash-2: окно SALFRAME вперёд в t=1144796
+```
++-15 ms ev=probe app=soffice.bin reason=young ms=16 ok=True
++-15 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++-15 ms ev=probe app=soffice.bin reason=young ms=16 ok=True
++-15 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++969 ms ev=probe app=soffice.bin reason=quiet_over ms=0 ok=True
++969 ms ev=context app=soffice.bin why=not_text cause=entered status=not_text kind=50032 trace=33554432 nodes=1 ms=14 wait_ms=0
++969 ms ev=probe app=soffice.bin reason=plain ms=0 ok=True
+```
+### a4-en-a~splash-3: окно SALFRAME вперёд в t=1202609
+```
++-16 ms ev=probe app=soffice.bin reason=young ms=15 ok=True
++-16 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++-16 ms ev=probe app=soffice.bin reason=young ms=15 ok=True
++-16 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++969 ms ev=probe app=soffice.bin reason=quiet_over ms=0 ok=True
++969 ms ev=context app=soffice.bin why=not_text cause=entered status=not_text kind=50032 trace=33554432 nodes=1 ms=13 wait_ms=0
++969 ms ev=probe app=soffice.bin reason=plain ms=0 ok=True
+```
+### a4-en-a-1: окно SALFRAME вперёд в t=1260203
+```
++-32 ms ev=probe app=soffice.bin reason=young ms=15 ok=True
++-32 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++953 ms ev=probe app=soffice.bin reason=quiet_over ms=0 ok=True
++968 ms ev=context app=soffice.bin why=not_text cause=entered status=not_text kind=50032 trace=33554432 nodes=1 ms=14 wait_ms=15
++968 ms ev=probe app=soffice.bin reason=plain ms=15 ok=True
+```
+### a4-en-a-2: окно SALFRAME вперёд в t=1317656
+```
++-31 ms ev=probe app=soffice.bin reason=young ms=0 ok=True
++-16 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++984 ms ev=probe app=soffice.bin reason=quiet_over ms=0 ok=True
++1000 ms ev=context app=soffice.bin why=not_text cause=entered status=not_text kind=50032 trace=33554432 nodes=1 ms=15 wait_ms=16
++1000 ms ev=probe app=soffice.bin reason=plain ms=16 ok=True
+```
+### a4-en-a-3: окно SALFRAME вперёд в t=1375109
+```
++-16 ms ev=probe app=soffice.bin reason=young ms=0 ok=True
++-16 ms ev=focus app=soffice.bin reason=window ms=0 ok=True
++984 ms ev=probe app=soffice.bin reason=quiet_over ms=0 ok=True
++1000 ms ev=context app=soffice.bin why=not_text cause=entered status=not_text kind=50032 trace=33554432 nodes=1 ms=14 wait_ms=16
++1000 ms ev=probe app=soffice.bin reason=plain ms=16 ok=True
 ```

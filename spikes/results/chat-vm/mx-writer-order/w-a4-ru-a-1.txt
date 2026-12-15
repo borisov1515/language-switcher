@@ -1,0 +1,7 @@
+t=880812 watch start call=none
+t=880812 foreground hwnd=262666 class=[CabinetWClass] soffice=False
+t=886828 new foreground window hwnd=394236 class=[SALFRAME] rect=78,78,846,597
+t=886828 foreground hwnd=394236 class=[SALFRAME] soffice=True
+t=908515 foreground hwnd=262666 class=[CabinetWClass] soffice=False
+t=910234 foreground hwnd=394236 class=[SALFRAME] soffice=True
+t=912828 watch end; win events total=0 soffice=0

@@ -1,6 +1,6 @@
 ﻿# Запуск опытов mx-order.ps1 (только ВМ LS-Test): восстановить снимок m4-apps, дождаться сессии пользователя, выполнить
 # опыты, весь вывод в run-<имя>.log в папке результатов. -Finish: в конце вернуть ВМ на снимок m3-pre и выключить её.
-param([string]$Name = 'order', [string[]]$Modes = @('a'), [int]$Reps = 3, [string]$Interop = '', [switch]$NoRestore, [switch]$Finish)
+param([string]$Name = 'order', [string[]]$Modes = @('a'), [int]$Reps = 3, [string]$Interop = '', [string]$Build = '', [string]$Prefix = '', [string]$Doc = 'ru', [switch]$LangCheck, [switch]$NoRestore, [switch]$Finish)
 $out = (New-Item -ItemType Directory -Force (Join-Path $PSScriptRoot '..\..\results\chat-vm\mx-writer-order')).FullName
 $log = Join-Path $out "run-$Name.log"
 $env:LS_VM_ROOT = 'C:\Projects\Language Switcher\vm-data'; $vmd = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\tools\vm')).Path
@@ -16,7 +16,7 @@ try {
       }
       "guest ready: $ready"; Start-Sleep 10
     }
-    $a = @{ Modes = $Modes; Reps = $Reps; Out = $out }; if ($Interop) { $a.Interop = $Interop }
+    $a = @{ Modes = $Modes; Reps = $Reps; Out = $out }; if ($Interop) { $a.Interop = $Interop }; if ($Build) { $a.Build = $Build }; if ($Prefix) { $a.Prefix = $Prefix }; $a.Doc = $Doc; if ($LangCheck) { $a.LangCheck = $true }
     & "$PSScriptRoot\mx-order.ps1" @a *>&1
   } *>&1 | ForEach-Object { "$_" } | Out-File -Encoding utf8 $log
   "LAUNCHER: script returned $((Get-Date).ToUniversalTime().ToString('s'))Z" | Out-File -Encoding utf8 -Append $log
