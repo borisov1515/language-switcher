@@ -254,6 +254,10 @@ impl Os for WinOs {
         crate::watch::foreground_moves()
     }
 
+    fn window_age(&self, top: u64) -> Option<Millis> {
+        crate::watch::window_age(top, self.now())
+    }
+
     fn layout(&self, focus: &Focus) -> Option<LayoutId> {
         let hkl = unsafe { GetKeyboardLayout(focus.thread) }.0 as usize as u32;
         (hkl != 0).then(|| LayoutId(klid::layout_id_text(hkl)))

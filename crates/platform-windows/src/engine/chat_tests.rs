@@ -57,6 +57,8 @@ struct World {
     moves: u64,
     /// Что получила программа.
     typed: String,
+    /// Когда создано окно верхнего уровня (номер окна, время); остальные созданы давно.
+    born: Vec<(u64, Millis)>,
 }
 
 impl World {
@@ -158,6 +160,13 @@ impl Os for FakeOs {
     fn log_line(&mut self, json: &str) {
         self.0.borrow_mut().lines.push(json.to_string());
     }
+    fn window_age(&self, top: u64) -> Option<Millis> {
+        let w = self.0.borrow();
+        w.born
+            .iter()
+            .find(|(t, _)| *t == top)
+            .map(|(_, at)| w.now.saturating_sub(*at))
+    }
 }
 
 struct Rig {
@@ -204,6 +213,7 @@ impl Rig {
             hotkey_on_switch: false,
             moves: 0,
             typed: String::new(),
+            born: Vec::new(),
         }));
         let classifier = Arc::new(ls_langdata::builtin_classifier());
         let mut cfg = EngineConfig::new(Config::new(BuiltinLayouts.installed()));
@@ -1125,4 +1135,116 @@ fn bounce_guard_belongs_to_one_window() {
     r.enter(EDITOR, "editor");
     r.answer(text("en", EN_CHAT));
     assert_eq!((r.layout().as_str(), r.why().as_str()), ("en", "switch"));
+}
+
+/// Окно `focus` создано только что (за `ago` мс до текущего момента).
+fn born(r: &mut Rig, focus: Focus, ago: Millis) {
+    let mut w = r.w.borrow_mut();
+    let at = w.now.checked_sub(ago).expect("часы теста ещё не дошли");
+    w.born.push((focus.top, at));
+}
+
+fn probes(r: &Rig) -> usize {
+    r.w.borrow().probes.len()
+}
+
+#[test]
+fn a_new_window_is_left_alone_while_it_is_built() {
+    // LibreOffice Writer: запрос к доступности окна, пока оно строит документ, ломает его до
+    // закрытия (ВМ, 15 декабря). Ни сведений о поле, ни чтения текста в первую секунду.
+    let mut r = Rig::new("en");
+    born(&mut r, CHAT, 0);
+    {
+        let mut w = r.w.borrow_mut();
+        w.now += 20;
+        w.focus = Some(CHAT);
+        w.app.name = "soffice".into();
+    }
+    r.e.on_focus_hint();
+    assert_eq!(probes(&r), 0, "о поле нового окна сразу не спрашиваем");
+    // Окно строится и само двигает фокус: и тогда не спрашиваем.
+    r.wait(300);
+    r.e.on_focus_hint();
+    assert_eq!((probes(&r), r.asked()), (0, 0));
+    // Контроллер знает, когда проснуться: к концу тишины.
+    let wait = r.e.chat_wait().expect("пробуждение не назначено");
+    assert!(wait <= NEW_WINDOW_QUIET_MS - 320, "ждать {wait} мс");
+    r.wait(wait - 1);
+    assert_eq!((probes(&r), r.asked()), (0, 0), "тишина ещё не кончилась");
+    r.wait(1);
+    assert_eq!(probes(&r), 1, "тишина кончилась: сведения о поле запрошены");
+    assert_eq!(r.asked(), 1, "и текст прочитан");
+    r.answer_probes();
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("ru", "switch"));
+}
+
+#[test]
+fn an_old_window_is_read_at_once() {
+    let mut r = Rig::new("en");
+    r.wait(2000);
+    born(&mut r, CHAT, NEW_WINDOW_QUIET_MS + 20);
+    r.w.borrow_mut().probes.clear();
+    let before = r.asked();
+    {
+        let mut w = r.w.borrow_mut();
+        w.now += 20;
+        w.focus = Some(CHAT);
+    }
+    r.e.on_focus_hint();
+    assert_eq!(probes(&r), 1, "давно созданное окно спрашиваем сразу");
+    r.answer_probes();
+    r.wait(60);
+    assert_eq!(r.asked(), before + 1);
+}
+
+#[test]
+fn quiet_is_counted_from_the_birth_of_the_window() {
+    // Окно создано за 700 мс до того, как вышло вперёд: ждать остаётся 300 мс, а не секунду.
+    let mut r = Rig::new("en");
+    born(&mut r, CHAT, 680);
+    r.go(CHAT, "chat");
+    assert_eq!(probes(&r), 0);
+    r.wait(290);
+    assert_eq!(r.asked(), 0);
+    r.wait(20);
+    assert_eq!((probes(&r), r.asked()), (1, 1));
+}
+
+#[test]
+fn a_key_in_a_new_window_still_asks_about_the_field() {
+    // Человек уже печатает: окно принимает ввод, и функции 1 нужны сведения о поле.
+    let mut r = Rig::new("en");
+    born(&mut r, CHAT, 0);
+    r.go(CHAT, "dialog");
+    assert_eq!(probes(&r), 0);
+    r.wait(100);
+    r.key(KEY_G);
+    assert_eq!(
+        probes(&r),
+        1,
+        "клавиша человека запрашивает сведения о поле"
+    );
+    r.answer_probes();
+    r.wait(NEW_WINDOW_QUIET_MS);
+    assert_eq!(probes(&r), 0, "второй раз о поле не спрашиваем");
+    assert_eq!(r.asked(), 0, "человек печатает: чтение для входа не нужно");
+}
+
+#[test]
+fn leaving_a_new_window_ends_its_quiet() {
+    let mut r = Rig::new("en");
+    born(&mut r, CHAT, 0);
+    r.go(CHAT, "soffice");
+    r.wait(100);
+    r.w.borrow_mut().probes.clear();
+    r.enter(EDITOR, "editor");
+    assert_eq!(r.asked(), 1, "в старом окне читаем как обычно");
+    r.answer(text("en", EN_CHAT));
+    r.wait(NEW_WINDOW_QUIET_MS);
+    assert_eq!(
+        r.asked(),
+        1,
+        "конец тишины ушедшего окна ничего не запрашивает"
+    );
 }

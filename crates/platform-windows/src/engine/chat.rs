@@ -402,8 +402,14 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
     }
 
     /// Через сколько мс нужно вызвать `chat_tick`; `None` — чтение не запланировано.
+    /// Учитывает и конец тишины для нового окна (`NEW_WINDOW_QUIET_MS`).
     pub fn chat_wait(&self) -> Option<Millis> {
-        self.chat.due.map(|due| due.saturating_sub(self.os.now()))
+        let quiet = self.quiet.map(|(_, until)| until);
+        let next = match (self.chat.due, quiet) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        next.map(|t| t.saturating_sub(self.os.now()))
     }
 
     /// Языки включённых раскладок по приоритету.
@@ -491,11 +497,17 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
     /// Пора ли читать текст; если да — отправить запрос. Вызывается после каждого прохода
     /// цикла контроллера.
     pub fn chat_tick(&mut self) {
+        let now = self.os.now();
+        self.quiet_tick(now);
         let Some(due) = self.chat.due else {
             return;
         };
-        let now = self.os.now();
         if now < due {
+            return;
+        }
+        if let Some(until) = self.quiet_until(now) {
+            // Окно только что создано и, возможно, ещё строится: читать его рано.
+            self.chat.due = Some(until);
             return;
         }
         self.chat.due = None;
