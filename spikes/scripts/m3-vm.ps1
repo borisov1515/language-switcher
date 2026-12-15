@@ -3,7 +3,9 @@
 # Агент запускается без --accept-injected. Текст подтверждается независимо от агента: файл после Ctrl+S, заголовок окна страницы
 # (a=/b=/pw=), ls-spike read (UIA); раскладка — ls-spike fg (окно с фокусом).
 # Использование: m3-vm.ps1 -Parts notepad,edge,chrome,vscode,pw,watchdog,app [-Out m3-vm.jsonl]
-param([string[]]$Parts = @('notepad'), [string]$Out = 'm3-vm.jsonl', [int]$Reps = 3, [string[]]$Only = @(), [string]$AgentArgs = '', [string]$Tag = 'm3', [string]$Browser = 'edge', [string[]]$Checks = @('first','tab','click'))
+param([string[]]$Parts = @('notepad'), [string]$Out = 'm3-vm.jsonl', [int]$Reps = 3, [string[]]$Only = @(), [string]$AgentArgs = '', [string]$Tag = 'm3', [string]$Browser = 'edge', [string[]]$Checks = @('first','tab','click'),
+  # Часть app: какая программа (путь в ВМ) и какие сценарии. demo-vm.ps1 передаёт установленную установщиком копию.
+  [string]$AppExe = 'C:\ls\typoglot.exe', [string[]]$AppScen = @('a','b'))
 . "$PSScriptRoot\c-lib.ps1"
 $ResM3 = Join-Path $ResDir 'm3-vm'
 New-Item -ItemType Directory -Force $ResM3 | Out-Null
@@ -128,7 +130,8 @@ function Run-App([string]$an, [string]$tag) {
       }
       $f = SpikeJ 'fg'
       if ($sc.after -eq 'click') { $got = Parse-Title $f.title 'a'; $gotb = Parse-Title $f.title 'b' } else { $got = & $d.read; $gotb = $null }
-      if ($sc.lastline) { $got = ([string]$got -split "?
+      if ($sc.lastline) { $got = ([string]$got -split "
+?
 ")[-1] }
       $dg = Diag-New
       $shot = $null; if ($i -eq 1) { $shot = M3Shot "$tag-$an-$($sc.id)" }
@@ -259,10 +262,10 @@ foreach ($p in $Parts) {
       # Полная программа typoglot.exe (трей, плашка, настройки): a и b в Блокноте, снимки с плашкой
       $d = $Apps['notepad']
       Stop-Procs $d.proc; Start-Sleep 1; Clean-Files; Ensure-Other; & $d.launch
-      "старт: " + (Start-LsAgent '' 'C:\ls\diag-app.jsonl' 'C:\ls\typoglot.exe')
+      "старт: " + (Start-LsAgent '' 'C:\ls\diag-app.jsonl' $AppExe)
       Start-Sleep 3; $null = M3Shot 'm3-app-start'
       $fgs = SpikeJ 'fg'; "окно после запуска: $($fgs.exe) [$($fgs.title)]"
-      foreach ($sc in @($Scen | ? { $_.id -in 'a','b' })) {
+      foreach ($sc in @($Scen | ? { $_.id -in $AppScen -and -not $_.web })) {
         foreach ($i in 1..$Reps) {
           $lay0 = Set-StartLayout $sc.start $d.win; & $d.reset; $null = Diag-New
           Type-Keys $sc.keys 60
@@ -271,10 +274,10 @@ foreach ($p in $Parts) {
           if ($sc.after -eq 'bs') { Key-Backspace; Start-Sleep -Milliseconds 300; if ($i -eq 1) { $null = M3Shot "m3-app-b-after-undo" }; Start-Sleep -Milliseconds 1000 }
           $f = SpikeJ 'fg'; $got = & $d.read; $dg = Diag-New
           $tok = ($got -ceq $sc.exp); $lok = ($f.layout -eq $sc.lay)
-          Rec ([ordered]@{ step='M3-app'; start_layout=$lay0; app=$d.app; exe=$f.exe; field=$d.field; agent='typoglot.exe --diag-log C:\ls\diag-app.jsonl'; scenario=$sc.id; desc=$sc.desc; rep=$i; keys=$sc.keys; expected=$sc.exp; observed=$got
+          Rec ([ordered]@{ step='M3-app'; start_layout=$lay0; app=$d.app; exe=$f.exe; field=$d.field; agent="$AppExe --diag-log C:\ls\diag-app.jsonl"; scenario=$sc.id; desc=$sc.desc; rep=$i; keys=$sc.keys; expected=$sc.exp; observed=$got
             text_ok=$tok; layout_expected=$sc.lay; layout_observed=$f.layout; layout_ok=$lok; focus_class=$f.focus_class; diag=(Diag-Sum $dg); diag_lines=@($dg); shot=$badge; verified_by=$d.how; confirmed='автоматически; плашка — по снимку' })
           "app {0}#{1}: text={2} lay={3} exp=[{4}] got=[{5}] | {6}" -f $sc.id,$i,$tok,$lok,$sc.exp,$got,(Diag-Sum $dg)
-          if ($sc.after -eq 'bs') { "  перезапуск typoglot после отмены (FR-12): " + (Start-LsAgent '' 'C:\ls\diag-app.jsonl' 'C:\ls\typoglot.exe'); Start-Sleep 2 }
+          if ($sc.after -eq 'bs') { "  перезапуск typoglot после отмены (FR-12): " + (Start-LsAgent '' 'C:\ls\diag-app.jsonl' $AppExe); Start-Sleep 2 }
         }
       }
       Stop-LsAgent; Stop-Procs $d.proc
