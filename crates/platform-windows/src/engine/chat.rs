@@ -178,6 +178,9 @@ pub struct ChatConfig {
     pub retries: u8,
     /// Пауза перед повтором, мс.
     pub retry_ms: u32,
+    /// Читать и окна своего процесса. В программе выключено: там это окно настроек. Включает
+    /// проверка на настоящей Windows, у которой окна-чаты живут в процессе самого теста.
+    pub read_own: bool,
 }
 
 impl Default for ChatConfig {
@@ -189,6 +192,7 @@ impl Default for ChatConfig {
             recheck_ms: 250,
             retries: 2,
             retry_ms: 300,
+            read_own: false,
         }
     }
 }
@@ -538,7 +542,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             .iter()
             .any(|x| x.eq_ignore_ascii_case(&self.app.name));
         let password = self.field.as_ref().is_some_and(|f| f.is_password);
-        let skip = if focus.pid == std::process::id() {
+        let skip = if focus.pid == std::process::id() && !self.cfg.chat.read_own {
             // Окно самой программы (настройки): язык его текста ни к чему, а чтение через
             // UI Automation в момент нажатия кнопки там только мешает.
             Some("own")

@@ -318,6 +318,8 @@ fn layout_follows_the_text_of_the_window_on_real_windows() {
     let mut cfg = EngineConfig::new(Config::new(vec![id("en"), id("ru")]));
     cfg.chat.enabled = true;
     cfg.chat.screen = false;
+    // Окна-чаты созданы этим же процессом; в программе окна своего процесса не читаются.
+    cfg.chat.read_own = true;
 
     // Окна стоят друг под другом и не перекрываются: экран в CI небольшой.
     let ru = spawn_chat(10, RU_LINES, ES_AUTOHSCROLL);
