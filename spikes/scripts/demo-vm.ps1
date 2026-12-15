@@ -13,11 +13,13 @@
 # Нажатия и щелчки только клавиатурой и мышью Hyper-V (для гостя это настоящий ввод); текст и раскладку
 # стенды подтверждают независимо от программы (файл, заголовок окна, ls-spike fg). Снимков экрана нет.
 #
-#   demo-vm.ps1 -Setup <путь к установщику на хосте> [-Tag demo1] [-Reps 3] [-Steps install,words,windows,uninstall]
+#   demo-vm.ps1 -Setup <путь к установщику на хосте> | -CopyApp <typoglot.exe на хосте> [-Tag demo1] [-Reps 3] [-Steps install,words,windows,uninstall]
 #               [-Browsers edge,chrome] [-Restore] [-Finish]
 # -Restore: перед началом вернуть ВМ к снимку m3-pre; -Finish: после конца вернуть к m3-pre и выключить.
 # Один прогон ВМ за раз: перед запуском договориться с другим потоком проекта.
-param([Parameter(Mandatory)][string]$Setup, [string]$Tag = 'demo1', [int]$Reps = 3,
+param([string]$Setup = '',
+  # Без установщика: эта программа с хоста копируется в ВМ (C:\ls\demo\typoglot.exe), шаги install и uninstall пропускаются.
+  [string]$CopyApp = '', [string]$Tag = 'demo1', [int]$Reps = 3,
   [string[]]$Steps = @('install','words','windows','uninstall'), [string[]]$Browsers = @('edge','chrome'),
   [string]$Snapshot = 'm3-pre', [switch]$Restore, [switch]$Finish)
 $ErrorActionPreference = 'Stop'
@@ -29,7 +31,9 @@ New-Item -ItemType Directory -Force $Res | Out-Null
 $Out = Join-Path $Res "$Tag.jsonl"
 $Utf8 = New-Object Text.UTF8Encoding($false)
 $Commit = (& git -C $Repo rev-parse --short HEAD).Trim()
-$SetupSha = (Get-FileHash -LiteralPath $Setup).Hash
+if (-not $Setup -and -not $CopyApp) { throw 'нужен -Setup (установщик) или -CopyApp (программа)' }
+$SetupSha = if ($Setup) { (Get-FileHash -LiteralPath $Setup).Hash } else { 'без установщика, программа ' + (Get-FileHash -LiteralPath $CopyApp).Hash }
+if (-not $Setup) { $Steps = @($Steps | Where-Object { $_ -notin 'install', 'uninstall' }) }
 $results = [System.Collections.Generic.List[object]]::new()
 
 function Guest([scriptblock]$sb, [object[]]$a = @()) { Invoke-Command -VMName $VmName -Credential (Get-GuestCredential) -ScriptBlock $sb -ArgumentList $a }
@@ -58,6 +62,13 @@ $paths = Guest {
   @{ dir = $d; exe = (Join-Path $d 'typoglot.exe'); link = (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Typoglot.lnk') }
 }
 $AppExe = $paths.exe
+if ($CopyApp) {
+  $AppExe = 'C:\ls\demo\typoglot.exe'
+  Guest { New-Item -ItemType Directory -Force 'C:\ls\demo' | Out-Null; Get-Process typoglot -EA SilentlyContinue | Stop-Process -Force }
+  $s = New-PSSession -VMName $VmName -Credential (Get-GuestCredential)
+  try { Copy-Item -ToSession $s -LiteralPath $CopyApp -Destination $AppExe -Force } finally { Remove-PSSession $s }
+  Rec 'copy' 'программа скопирована в ВМ' $true "$CopyApp -> $AppExe"
+}
 
 if ('install' -in $Steps) {
   Guest { Get-Process typoglot, ls-agent -EA SilentlyContinue | Stop-Process -Force }
