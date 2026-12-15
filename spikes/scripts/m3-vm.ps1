@@ -10,7 +10,7 @@ param([string[]]$Parts = @('notepad'), [string]$Out = 'm3-vm.jsonl', [int]$Reps 
 $ResM3 = Join-Path $ResDir 'm3-vm'
 New-Item -ItemType Directory -Force $ResM3 | Out-Null
 $Commit = (& git -C $Repo rev-parse --short HEAD).Trim()
-$AgentSha = ((Guest { (Get-FileHash C:\ls\ls-agent.exe).Hash }) | Select-Object -First 1)
+$AgentSha = ((Guest { if (Test-Path C:\ls\ls-agent.exe) { (Get-FileHash C:\ls\ls-agent.exe).Hash } else { '' } }) | Select-Object -First 1)
 $AppSha = ((Guest { if (Test-Path C:\ls\typoglot.exe) { (Get-FileHash C:\ls\typoglot.exe).Hash } else { '' } }) | Select-Object -First 1)
 function Rec($o) {
   $o['commit'] = $Commit; $o['input'] = 'Hyper-V Msvm_Keyboard / Msvm_SyntheticMouse'
