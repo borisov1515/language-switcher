@@ -118,11 +118,11 @@ function WaitText([string]$name, [string]$text, [int]$seconds = 60) {
 # перерисовку. RuntimeId у новой кнопки другой.
 $pressed = $null
 $pressedId = ''
-function PressedButton {
+function PressedButton([string]$label) {
     $alive = try { $null -ne $pressed -and $pressed.Current.Name -ne $null } catch { $false }
     $now = try {
         $window = SettingsWindow
-        $condition = New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $pressed.Current.Name)
+        $condition = New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $label)
         ($window.FindFirst($Scope::Descendants, $condition).GetRuntimeId() -join '.')
     } catch { '(не найти)' }
     Write-Host "   нажатая кнопка: RuntimeId $pressedId, элемент жив: $alive, та же кнопка сейчас: $now"
@@ -167,7 +167,7 @@ function PressButton([string]$label, [string]$url) {
         Write-Host ("   {0:HH:mm:ss.fff} нажата «{1}» (раз {2}), запросов {3} до нажатия: {4}" -f (Get-Date), $label, $tries, $url, $before)
         if (-not $pressed) { break }
         $reached = WaitUntil { (Asked $url) -gt $before } 10
-        if (-not $reached) { PressedButton; Evidence }
+        if (-not $reached) { PressedButton $label; Evidence }
     }
     $script:lastTries = if ($reached) { $tries } else { 0 }
     $detail = if ($reached) { "запрос $url пришёл после нажатия $tries" } else { "запроса $url нет после $tries нажатий; $pressError" }
