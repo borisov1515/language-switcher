@@ -1,0 +1,6 @@
+t=980812 watch start call=probe
+t=980812 foreground hwnd=262666 class=[CabinetWClass] soffice=False
+t=987031 new foreground window hwnd=852878 class=[SALFRAME] rect=78,78,846,597
+t=987421 call on hwnd=852878: probe type=50032 compare=1 value=False text=False selection_len=-1 focusable=1 password=0 ms=399
+t=987421 foreground hwnd=852878 class=[SALFRAME] soffice=True
+t=1012828 watch end; win events total=0 soffice=0

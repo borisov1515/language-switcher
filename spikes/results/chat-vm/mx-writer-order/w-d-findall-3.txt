@@ -1,0 +1,6 @@
+t=2115781 watch start call=findall
+t=2115781 foreground hwnd=262666 class=[CabinetWClass] soffice=False
+t=2121968 new foreground window hwnd=1508168 class=[SALFRAME] rect=78,78,846,597
+t=2122421 call on hwnd=1508168: FindAll(TreeScope_Descendants, visible) count=6 ms=446
+t=2122421 foreground hwnd=1508168 class=[SALFRAME] soffice=True
+t=2147796 watch end; win events total=0 soffice=0

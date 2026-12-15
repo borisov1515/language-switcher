@@ -144,6 +144,23 @@ public static class Q {
     sb.AppendLine("document children: accChildCount=" + n + " obtained=" + got + " hr=0x" + hrc.ToString("X8") + " roles: " + rs + "| with name " + withName + " (chars " + nameChars + "), with value " + withValue + " (chars " + valueChars + "), IAccessibleText readable " + ia2ok + " (characters " + ia2chars + ")");
     return sb.ToString();
   }
+  // 15 December: rectangle of the foreground window through user32 only (no UI Automation, no MSAA)
+  public static string FgRect() { IntPtr fg = GetForegroundWindow(); RECT wr; GetWindowRect(fg, out wr); return "foreground class=[" + Cls(fg) + "] window_rect=" + Rs(wr.L, wr.T, wr.R, wr.B); }
+  // 15 December: how many elements the foreground window gives to UI Automation (raw view, whole depth, up to 3000),
+  // how many of them are documents (50030) and paragraphs (50025), and the type of the focused element
+  public static string Count() {
+    StringBuilder sb = new StringBuilder(); IUIAutomation u = new CUIAutomationClass(); IntPtr fg = GetForegroundWindow();
+    int ft = -1; IntPtr fh = IntPtr.Zero; try { IUIAutomationElement f = u.GetFocusedElement(); ft = f.CurrentControlType; fh = f.CurrentNativeWindowHandle; } catch { }
+    IUIAutomationElement top = u.ElementFromHandle(fg); IUIAutomationTreeWalker w = u.RawViewWalker;
+    int n = 0, docs = 0, paras = 0; Stack<IUIAutomationElement> st = new Stack<IUIAutomationElement>(); st.Push(top);
+    while (st.Count > 0 && n < 3000) { IUIAutomationElement e = st.Pop(); n++; int ty = 0; try { ty = e.CurrentControlType; } catch { }
+      if (ty == 50030) docs++; if (ty == 50025) paras++;
+      IUIAutomationElement c = null; try { c = w.GetFirstChildElement(e); } catch { }
+      while (c != null) { st.Push(c); IUIAutomationElement nx = null; try { nx = w.GetNextSiblingElement(c); } catch { } c = nx; } }
+    StringBuilder t4 = new StringBuilder(); int[] cnt = new int[] { 0 }; Walk(u, w, top, 0, 4, t4, cnt);
+    sb.Append("count class=[" + Cls(fg) + "] all=" + n + " depth4_printed=" + cnt[0] + " documents_50030=" + docs + " paragraphs_50025=" + paras + " focus_type=" + ft + " focus_is_window=" + (fh == fg));
+    return sb.ToString();
+  }
   public static void Opaque(byte[] px) { for (int i = 3; i < px.Length; i += 4) px[i] = 255; }
 }
 '@
@@ -154,6 +171,8 @@ switch ($Mode) {
   'geo'  { [Q]::Geo() }
   'tree' { [Q]::Tree($Depth) }
   'msaa' { [Q]::Msaa() }
+  'rect' { [Q]::FgRect() }
+  'count' { [Q]::Count() }
   'ocr'  {
     Add-Type -AssemblyName System.Runtime.WindowsRuntime, System.Drawing
     $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]

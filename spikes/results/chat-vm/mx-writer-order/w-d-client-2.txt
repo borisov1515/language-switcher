@@ -1,0 +1,6 @@
+t=1821687 watch start call=client
+t=1821687 foreground hwnd=262666 class=[CabinetWClass] soffice=False
+t=1827875 new foreground window hwnd=4523010 class=[SALFRAME] rect=78,78,846,597
+t=1828031 call on hwnd=4523010: AccessibleObjectFromWindow(OBJID_CLIENT) hr=0x00000000 object=True role=10 children=0 ms=153
+t=1828031 foreground hwnd=4523010 class=[SALFRAME] soffice=True
+t=1853718 watch end; win events total=0 soffice=0

@@ -1,0 +1,9 @@
+{"ev":"start","version":"0.0.1","at":1797318583,"prev":"first"}
+{"t":1397921,"ev":"probe","reason":"plain","note":"plain","keys":0,"app":"explorer","ms":15,"ok":true}
+{"t":1412609,"ev":"focus","reason":"window","note":"window","keys":0,"app":"soffice.bin","ms":0,"ok":true}
+{"t":1413015,"ev":"probe","reason":"stale","note":"stale","keys":0,"app":"soffice.bin","ms":406,"ok":false}
+{"t":1413046,"ev":"probe","reason":"plain","note":"plain","keys":0,"app":"soffice.bin","ms":437,"ok":true}
+{"t":1440281,"ev":"focus","reason":"window","note":"window","keys":0,"app":"explorer","ms":0,"ok":true}
+{"t":1440281,"ev":"focus","reason":"window","note":"window","keys":0,"app":"explorer","ms":0,"ok":true}
+{"t":1440296,"ev":"probe","reason":"stale","note":"stale","keys":0,"app":"explorer","ms":15,"ok":false}
+{"t":1440296,"ev":"probe","reason":"plain","note":"plain","keys":0,"app":"explorer","ms":15,"ok":true}

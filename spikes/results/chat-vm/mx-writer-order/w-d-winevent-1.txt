@@ -1,0 +1,9 @@
+t=1065671 watch start call=winevent
+t=1065671 SetWinEventHook foreground=1901441 focus=2098111
+t=1065671 foreground hwnd=262666 class=[CabinetWClass] soffice=False
+t=1071843 new foreground window hwnd=1311774 class=[SALFRAME] rect=78,78,846,597
+t=1071843 foreground hwnd=1311774 class=[SALFRAME] soffice=True
+t=1071843 event FOREGROUND soffice hwnd=1311774 class=[SALFRAME] obj=0 child=0
+t=1071843 event OBJECT_FOCUS soffice hwnd=1311774 class=[SALFRAME] obj=-4 child=0
+t=1094171 event OBJECT_FOCUS soffice hwnd=1311774 class=[SALFRAME] obj=-4 child=-888
+t=1097687 watch end; win events total=3 soffice=3
