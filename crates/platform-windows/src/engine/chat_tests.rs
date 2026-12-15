@@ -1062,3 +1062,67 @@ fn leaving_and_returning_unseen_by_the_controller_is_still_an_entry() {
     r.wait(1000);
     assert_eq!(r.asked(), asked);
 }
+
+#[test]
+fn focus_wandering_on_its_own_does_not_switch_the_layout_back() {
+    // Журнал владельца 14 декабря, ChatGPT: фокус без единого действия человека каждые 150 мс
+    // переходил между частями окна с русским и английским текстом, и раскладка за полторы
+    // секунды сменилась шесть раз.
+    let mut r = Rig::new("en");
+    r.enter(CHAT, "chatgpt");
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("ru", "switch"));
+    r.wait(1500);
+    move_inside(&mut r, 2);
+    r.answer(text("en", EN_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("ru", "bounce"));
+    assert!(last_line(&r).contains("\"cause\":\"moved\""));
+    move_inside(&mut r, 3);
+    r.answer(text("ru", RU_CHAT_2));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("ru", "already"));
+    move_inside(&mut r, 4);
+    r.answer(text("en", EN_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("ru", "bounce"));
+}
+
+#[test]
+fn after_an_action_of_the_person_the_layout_may_go_back() {
+    let mut r = Rig::new("en");
+    r.enter(CHAT, "chatgpt");
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!(r.layout(), "ru");
+    r.wait(1500);
+    // Человек щёлкнул, и фокус перешёл на часть окна с английским текстом.
+    r.click();
+    move_inside(&mut r, 2);
+    r.answer(text("en", EN_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("en", "switch"));
+}
+
+#[test]
+fn focus_moving_on_its_own_may_switch_once() {
+    // Окно сначала даёт фокус элементу, рядом с которым язык уже верный, а потом само переводит
+    // его в поле сообщения с другим языком (так бывает в мессенджерах после входа): одна смена
+    // допустима, ограничен только возврат.
+    let mut r = Rig::new("en");
+    r.enter(CHAT, "telegram");
+    r.answer(text("en", EN_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("en", "already"));
+    r.wait(1500);
+    move_inside(&mut r, 2);
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("ru", "switch"));
+}
+
+#[test]
+fn bounce_guard_belongs_to_one_window() {
+    let mut r = Rig::new("en");
+    r.enter(CHAT, "chatgpt");
+    r.answer(text("ru", RU_CHAT));
+    assert_eq!(r.layout(), "ru");
+    // Другое окно появилось само (без клавиш и щелчков): его текст решает как обычно.
+    r.wait(1500);
+    r.enter(EDITOR, "editor");
+    r.answer(text("en", EN_CHAT));
+    assert_eq!((r.layout().as_str(), r.why().as_str()), ("en", "switch"));
+}
