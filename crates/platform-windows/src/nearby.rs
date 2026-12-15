@@ -328,6 +328,37 @@ pub fn tail_chars(text: &str, n: usize) -> &str {
         .map_or("", |(at, _)| &text[at..])
 }
 
+/// Текст документа, который отдаёт абзацы по одному (LibreOffice Writer): абзац с курсором и
+/// его соседи. `before` и `after` идут от ближайшего абзаца к дальнему. Строки ответа стоят в
+/// порядке «абзацы ниже, абзацы выше, абзац с курсором»: детектор читает строки с конца, и
+/// ближайшим к курсору считается его абзац, затем текст выше, затем ниже. Всего не больше
+/// `max` знаков: место занимают сначала свой абзац (его конец), потом абзацы выше, потом ниже;
+/// абзац, который не поместился целиком, и все дальше него отбрасываются.
+pub fn paragraphs(own: &str, before: &[String], after: &[String], max: usize) -> String {
+    let own = tail_chars(own, max);
+    let mut room = max - own.chars().count();
+    let mut take = |list: &'_ [String]| -> usize {
+        let mut taken = 0;
+        for text in list {
+            let len = text.chars().count();
+            if len > room {
+                room = 0;
+                break;
+            }
+            room -= len;
+            taken += 1;
+        }
+        taken
+    };
+    let above = take(before);
+    let below = take(after);
+    let mut lines: Vec<&str> = Vec::with_capacity(above + below + 1);
+    lines.extend(after[..below].iter().rev().map(String::as_str));
+    lines.extend(before[..above].iter().rev().map(String::as_str));
+    lines.push(own);
+    lines.join("\n")
+}
+
 /// Непустые строки текста.
 pub fn lines_of(text: &str) -> impl Iterator<Item = &str> {
     text.split(['\r', '\n'])
@@ -1332,5 +1363,45 @@ mod tests {
             Some(Recognizer::Profile)
         );
         assert_eq!(pick_recognizer(&strings(&["en"]), &[]), None);
+    }
+
+    #[test]
+    fn paragraphs_end_with_the_paragraph_of_the_caret() {
+        let text = paragraphs(
+            "свой абзац",
+            &strings(&["выше первый", "выше второй"]),
+            &strings(&["ниже первый", "ниже второй"]),
+            600,
+        );
+        assert_eq!(
+            lines_of(&text).collect::<Vec<_>>(),
+            [
+                "ниже второй",
+                "ниже первый",
+                "выше второй",
+                "выше первый",
+                "свой абзац"
+            ]
+        );
+    }
+
+    #[test]
+    fn paragraphs_drop_the_far_ones_when_there_is_no_room() {
+        // 10 знаков своего абзаца, 11 ближайшего сверху: на дальний и на нижние места нет.
+        let text = paragraphs(
+            "свой абзац",
+            &strings(&["выше первый", "выше второй"]),
+            &strings(&["ниже первый"]),
+            21,
+        );
+        assert_eq!(
+            lines_of(&text).collect::<Vec<_>>(),
+            ["выше первый", "свой абзац"]
+        );
+        // Длинный абзац с курсором режется до своего конца.
+        assert_eq!(paragraphs("начало и конец", &[], &[], 5), "конец");
+        // Пустой абзац с курсором: остаются соседи.
+        let text = paragraphs("", &strings(&["выше"]), &strings(&["ниже"]), 600);
+        assert_eq!(lines_of(&text).collect::<Vec<_>>(), ["ниже", "выше"]);
     }
 }
