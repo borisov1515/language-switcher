@@ -31,6 +31,16 @@ pub fn shutdown(why: &'static str) {
     }
 }
 
+/// Записать в журнал работы шаг другой части программы (например, обновления). Только
+/// постоянные коды: текст и ответы сервера в журнал не попадают. Если исправление набора не
+/// запущено или журнал выключен, ничего не пишется.
+pub fn note(ev: &'static str, what: &'static str) {
+    let typing = TYPING.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(t) = typing {
+        t.note(ev, what);
+    }
+}
+
 pub fn start(app: AppHandle, model: Arc<Model>, tray: Tray, journal: Option<JournalPlan>) {
     let spawned = std::thread::Builder::new()
         .name("ls-coordinator".into())

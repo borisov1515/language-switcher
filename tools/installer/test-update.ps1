@@ -109,6 +109,14 @@ function WaitText([string]$name, [string]$text, [int]$seconds = 60) {
 # только коды, числа и названия программ). По ним понятно, дошло ли нажатие до программы, ушёл
 # ли запрос в сеть и не сменилась ли в этот момент раскладка или окно в фокусе.
 function Evidence {
+    Write-Host '   окна верхнего уровня (имя, класс, процесс):'
+    try {
+        foreach ($w in $AE::RootElement.FindAll($Scope::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+            $c = $w.Current
+            $process = (Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue).ProcessName
+            Write-Host "   w «$($c.Name)» $($c.ClassName) $process offscreen=$($c.IsOffscreen)"
+        }
+    } catch { Write-Host "   w не прочитать: $($_.Exception.Message)" }
     Write-Host '   запросы к серверу (время, метод, адрес):'
     Requests | ForEach-Object { Write-Host "   > $($_.at) $($_.method) $($_.url)" }
     if (Test-Path -LiteralPath $journal) {
