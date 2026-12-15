@@ -18,6 +18,8 @@ param(
     # Тот же порт, что был у build-update-test.ps1: адрес сервера вшит в пробную сборку.
     [int]$Port = 8765,
     [string]$UpgradeVersion = '999.0.0',
+    # Сколько раз повторить пару «проверить сразу после неудачной установки, поставить снова».
+    [int]$Repeats = 8,
     [string]$Report
 )
 . (Join-Path $PSScriptRoot 'common.ps1')
@@ -46,7 +48,15 @@ function Publish([string]$signature) {
             }
         }
     }
-    $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $serve 'latest.json') -Encoding utf8NoBOM
+    # Сервер может в этот момент читать прежний файл: тогда Windows не даёт его перезаписать
+    # (так было в CI на 9f86e39). Пишем во временный файл и подменяем, с повтором.
+    $target = Join-Path $serve 'latest.json'
+    $temp = Join-Path $serve 'latest.json.new'
+    $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $temp -Encoding utf8NoBOM
+    for ($try = 1; ; $try++) {
+        try { Move-Item -LiteralPath $temp -Destination $target -Force -ErrorAction Stop; break }
+        catch { if ($try -ge 50) { throw }; Start-Sleep -Milliseconds 100 }
+    }
 }
 # Что программа запросила у сервера с начала проверки.
 function Requests {
@@ -86,6 +96,8 @@ function Press([string]$label) {
         if ($null -eq $window) { return $false }
         $button = $window.FindFirst($Scope::Descendants, $condition)
         if ($null -eq $button) { return $false }
+        $script:pressed = $button
+        $script:pressedId = ($button.GetRuntimeId() -join '.')
         $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
         $script:pressError = ''
         $true
@@ -99,14 +111,70 @@ function Press([string]$label) {
 function WaitText([string]$name, [string]$text, [int]$seconds = 60) {
     $ok = WaitUntil { Seen $text } $seconds
     Check $name $ok "ждали «$text»"
-    if (-not $ok) {
-        Write-Host '   в окне сейчас:'
-        WindowTexts | Select-Object -Unique -First 80 | ForEach-Object { Write-Host "   | $_" }
+    if (-not $ok) { Evidence }
+}
+# Жива ли нажатая кнопка. Окно настроек строит страницу заново на каждое изменение состояния;
+# если кнопки, которую нашёл и нажал скрипт, на странице уже нет, нажатие пришлось на
+# перерисовку. RuntimeId у новой кнопки другой.
+$pressed = $null
+$pressedId = ''
+function PressedButton([string]$label) {
+    $alive = try { $null -ne $pressed -and $pressed.Current.Name -ne $null } catch { $false }
+    $now = try {
+        $window = SettingsWindow
+        $condition = New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $label)
+        ($window.FindFirst($Scope::Descendants, $condition).GetRuntimeId() -join '.')
+    } catch { '(не найти)' }
+    Write-Host "   нажатая кнопка: RuntimeId $pressedId, элемент жив: $alive, та же кнопка сейчас: $now"
+}
+# Что видно без текста: запросы к пробному серверу и конец журнала работы программы (в журнале
+# только коды, числа и названия программ). По ним понятно, дошло ли нажатие до программы, ушёл
+# ли запрос в сеть и не сменилась ли в этот момент раскладка или окно в фокусе.
+function Evidence {
+    Write-Host '   в окне настроек сейчас:'
+    WindowTexts | Select-Object -Unique -First 80 | ForEach-Object { Write-Host "   | $_" }
+    Write-Host '   окна верхнего уровня (имя, класс, процесс):'
+    try {
+        foreach ($w in $AE::RootElement.FindAll($Scope::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+            $c = $w.Current
+            $process = (Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue).ProcessName
+            Write-Host "   w «$($c.Name)» $($c.ClassName) $process offscreen=$($c.IsOffscreen)"
+        }
+    } catch { Write-Host "   w не прочитать: $($_.Exception.Message)" }
+    Write-Host '   запросы к серверу (время, метод, адрес):'
+    Requests | ForEach-Object { Write-Host "   > $($_.at) $($_.method) $($_.url)" }
+    if (Test-Path -LiteralPath $journal) {
+        Write-Host '   конец журнала работы:'
+        Get-Content -LiteralPath $journal -Tail 40 -Encoding utf8 | ForEach-Object { Write-Host "   j $_" }
     }
 }
-function PressButton([string]$label) {
-    $ok = WaitUntil { Press $label } 20
-    Check "нажата кнопка «$label»" $ok $pressError
+# Нажать кнопку, после которой программа обязательно обращается к серверу, и убедиться, что
+# нажатие до неё дошло: пришёл новый запрос за файлом $url.
+#
+# Нажатие через UI Automation окно WebView2 выполняет не сразу, а отдельным сообщением, и
+# дважды за пять прогонов CI оно до программы не дошло (PR 26, run 49483118403; PR 28 на
+# 82cb172); причина ещё не найдена, её ищет шаг «повтор» ниже по журналу программы. Поэтому в
+# остальных шагах, если за 10 секунд запроса нет, скрипт нажимает ещё раз
+# (не больше трёх раз) и оставляет в CI предупреждение с подробностями: программа при этом
+# проверяется так же строго, второе нажатие не засчитывается за первое молча.
+function PressButton([string]$label, [string]$url) {
+    $tries = 0
+    $reached = $false
+    while (-not $reached -and $tries -lt 3) {
+        $tries++
+        $before = Asked $url
+        $pressed = WaitUntil { Press $label } 20
+        Write-Host ("   {0:HH:mm:ss.fff} нажата «{1}» (раз {2}), запросов {3} до нажатия: {4}" -f (Get-Date), $label, $tries, $url, $before)
+        if (-not $pressed) { break }
+        $reached = WaitUntil { (Asked $url) -gt $before } 10
+        if (-not $reached) { PressedButton $label; Evidence }
+    }
+    $script:lastTries = if ($reached) { $tries } else { 0 }
+    $detail = if ($reached) { "запрос $url пришёл после нажатия $tries" } else { "запроса $url нет после $tries нажатий; $pressError" }
+    Check "нажата кнопка «$label», программа обратилась к серверу" $reached $detail
+    if ($reached -and $tries -gt 1) {
+        Write-Host "::warning::Нажатие «$label» дошло до программы только с $tries-го раза; подробности выше в выводе шага."
+    }
 }
 # Шаг, без которого остальные проверять бессмысленно.
 function Need {
@@ -155,7 +223,7 @@ try {
     Check 'без нажатия ничего не скачано и не поставлено' ((Asked '/setup.exe') -eq 0 -and (InstalledVersion) -eq $version -and @(AppPids) -contains $oldPid)
 
     Stage 'файл подписан чужим ключом'
-    PressButton 'Установить и перезапустить'
+    PressButton 'Установить и перезапустить' '/setup.exe'
     WaitText 'программа отказалась ставить' "Версия $UpgradeVersion не установлена" 120
     Check 'причина названа: подпись не подтвердилась' (Seen 'Подпись файла не подтвердилась')
     Check 'файл был скачан один раз' ((Asked '/setup.exe') -eq 1) "запросов: $(Asked '/setup.exe')"
@@ -165,20 +233,39 @@ try {
 
     Stage 'файл подписан для другой версии'
     Publish 'wrong-version.sig'
-    PressButton 'Проверить сейчас'
+    PressButton 'Проверить сейчас' '/latest.json'
     WaitText 'новая версия найдена снова' 'Установить и перезапустить' 60
-    PressButton 'Установить и перезапустить'
+    PressButton 'Установить и перезапустить' '/setup.exe'
     WaitText 'программа отказалась ставить' "Версия $UpgradeVersion не установлена" 120
     Check 'причина названа: подпись от другой версии' (Seen 'Файл подписан для другой версии')
     Start-Sleep -Seconds 3
     Check 'программа работает дальше, версия прежняя' ((InstalledVersion) -eq $version -and @(AppPids) -contains $oldPid)
     Need
 
+    # Дважды из пяти прогонов CI «Проверить сейчас» сразу после неудачной установки не дошла
+    # до программы с первого раза. Этот шаг повторяет именно такую пару нажатий, чтобы сбой,
+    # если он есть, показался в каждом прогоне, а не изредка, и с журналом программы рядом.
+    # Каждое нажатие должно дойти с первого раза: повторное нажатие здесь не прощается.
+    Stage "повтор: проверка сразу после неудачной установки, $Repeats раз"
+    $lost = 0
+    for ($i = 1; $i -le $Repeats; $i++) {
+        PressButton 'Проверить сейчас' '/latest.json'
+        if ($lastTries -ne 1) { $lost++ }
+        WaitText "круг $i`: новая версия найдена снова" 'Установить и перезапустить' 60
+        PressButton 'Установить и перезапустить' '/setup.exe'
+        if ($lastTries -ne 1) { $lost++ }
+        WaitText "круг $i`: программа отказалась ставить" "Версия $UpgradeVersion не установлена" 120
+        Need
+    }
+    # Итог по нажатиям подводится в конце, чтобы сбой нажатия не отменил проверку установки.
+    Check 'программа работает дальше, версия прежняя' ((InstalledVersion) -eq $version -and @(AppPids) -contains $oldPid)
+    Need
+
     Stage "верная подпись: установка $UpgradeVersion по кнопке"
     Publish 'good.sig'
-    PressButton 'Проверить сейчас'
+    PressButton 'Проверить сейчас' '/latest.json'
     WaitText 'новая версия найдена снова' 'Установить и перезапустить' 60
-    PressButton 'Установить и перезапустить'
+    PressButton 'Установить и перезапустить' '/setup.exe'
     Check 'версия обновилась' (WaitUntil { (InstalledVersion) -eq $UpgradeVersion } 180) (InstalledVersion)
     Check 'прежняя программа закрылась' (WaitUntil { @(AppPids) -notcontains $oldPid } 60)
     Check 'программа запустилась снова сама' (WaitUntil { $now = @(AppPids); $now.Count -eq 1 -and $now[0] -ne $oldPid } 120) "процессов: $(@(AppPids).Count)"
@@ -188,15 +275,19 @@ try {
     Check 'настройки человека сохранились' ((SavedAutostart $settings) -eq $false -and $null -eq (RegValue $runKey $product))
     Need
     WaitText 'окно новой версии открылось' "Установлена версия $UpgradeVersion" 60
-    PressButton 'Проверить сейчас'
+    PressButton 'Проверить сейчас' '/latest.json'
     WaitText 'новая версия обновлений больше не находит' 'У вас последняя версия' 60
+
+    Stage 'нажатия в окне настроек'
+    Check 'в повторе каждое нажатие дошло до программы с первого раза' ($lost -eq 0) "дошли не с первого раза: $lost из $(2 * $Repeats)"
 
     Stage 'что программа отправила в сеть'
     $asked = @(Requests)
     $strange = @($asked | Where-Object { $_.method -ne 'GET' -or $_.url -notin '/latest.json', '/setup.exe' })
     Check 'только чтение двух файлов, без параметров в адресе' ($strange.Count -eq 0) (($strange | ForEach-Object { "$($_.method) $($_.url)" }) -join ' ')
     Write-Host "   запросов всего: $($asked.Count), файл версии: $(Asked '/latest.json'), установщик: $(Asked '/setup.exe')"
-    Check 'установщик скачивался только по нажатию: три раза' ((Asked '/setup.exe') -eq 3) "запросов: $(Asked '/setup.exe')"
+    $installs = 3 + $Repeats
+    Check "установщик скачивался только по нажатию: $installs раз" ((Asked '/setup.exe') -eq $installs) "запросов: $(Asked '/setup.exe')"
     $headers = @($asked | ForEach-Object { $_.headers.PSObject.Properties.Name } | Sort-Object -Unique)
     $extra = @($headers | Where-Object { $_ -notin 'host', 'accept', 'user-agent', 'accept-encoding', 'connection' })
     Check 'в заголовках нет ничего сверх служебных' ($extra.Count -eq 0) ($headers -join ', ')
