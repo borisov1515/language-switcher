@@ -6,7 +6,7 @@
 #   1. install  — установщик из -Setup ставится в ВМ молча (/S), как у человека: в %LOCALAPPDATA%\Typoglot;
 #                 проверяется программа, запись в «Установленных приложениях», ярлык в меню «Пуск».
 #   2. words    — исправление слов (функция 1) установленной программой в Блокноте: m3-vm.ps1 -Parts app
-#                 со сценариями a–e (привет, отмена Backspace, hello, спасибо, быстрый набор двух слов).
+#                 со сценариями a, u, c, d, e (привет, отмена клавишей Pause, hello, спасибо, быстрый набор двух слов).
 #   3. windows  — язык окна до первой буквы (функция 2) установленной программой в Edge и Chrome:
 #                 chat-vm.ps1 -App <установленная программа> с частями chats, windows, manual, memory, password.
 #   4. uninstall — удалитель /S: программы, записи и ярлыка нет.
@@ -92,7 +92,7 @@ if ('install' -in $Steps) {
 
 if ('words' -in $Steps) {
   $sub = "$Tag-words"
-  & (Join-Path $PSScriptRoot 'm3-vm.ps1') -Parts app -AppExe $AppExe -AppScen a,b,c,d,e -Reps $Reps -Tag $sub -Out "$sub.jsonl"
+  & (Join-Path $PSScriptRoot 'm3-vm.ps1') -Parts app -AppExe $AppExe -AppScen a,u,c,d,e -NoShots -Reps $Reps -Tag $sub -Out "$sub.jsonl"
   $c = Count-Ok (Join-Path $Repo "spikes\results\m3-vm\$sub.jsonl") @('text_ok', 'layout_ok')
   Rec 'words' 'исправление слов в Блокноте: текст и раскладка верны' ($c.all -gt 0 -and $c.ok -eq $c.all) "$($c.ok) из $($c.all)"
 }

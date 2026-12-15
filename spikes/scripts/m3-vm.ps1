@@ -5,7 +5,7 @@
 # Использование: m3-vm.ps1 -Parts notepad,edge,chrome,vscode,pw,watchdog,app [-Out m3-vm.jsonl]
 param([string[]]$Parts = @('notepad'), [string]$Out = 'm3-vm.jsonl', [int]$Reps = 3, [string[]]$Only = @(), [string]$AgentArgs = '', [string]$Tag = 'm3', [string]$Browser = 'edge', [string[]]$Checks = @('first','tab','click'),
   # Часть app: какая программа (путь в ВМ) и какие сценарии. demo-vm.ps1 передаёт установленную установщиком копию.
-  [string]$AppExe = 'C:\ls\typoglot.exe', [string[]]$AppScen = @('a','b'))
+  [string]$AppExe = 'C:\ls\typoglot.exe', [string[]]$AppScen = @('a','b'), [switch]$NoShots)
 . "$PSScriptRoot\c-lib.ps1"
 $ResM3 = Join-Path $ResDir 'm3-vm'
 New-Item -ItemType Directory -Force $ResM3 | Out-Null
@@ -16,7 +16,7 @@ function Rec($o) {
   $o['commit'] = $Commit; $o['input'] = 'Hyper-V Msvm_Keyboard / Msvm_SyntheticMouse'
   ($o | ConvertTo-Json -Compress -Depth 8) | Add-Content (Join-Path $ResM3 $Out) -Encoding UTF8
 }
-function M3Shot([string]$name) { & "$VmDir\screenshot.ps1" -Out (Join-Path $ResM3 "$name.png") | Out-Null; "$name.png" }
+function M3Shot([string]$name) { if ($NoShots) { return $null } & "$VmDir\screenshot.ps1" -Out (Join-Path $ResM3 "$name.png") | Out-Null; "$name.png" }
 
 # --- мышь Hyper-V (координаты — пиксели экрана гостя 1024x768)
 $script:Mouse = Get-CimAssociatedInstance -InputObject (Get-VmCim) -ResultClassName Msvm_SyntheticMouse
@@ -85,6 +85,8 @@ $Apps = @{
 $Scen = @(
  @{ id='a'; desc='EN: ghbdtn␣ → привет␣, RU'; start=$EN; keys='ghbdtn '; exp='привет '; lay=$RU }
  @{ id='b'; desc='EN: ghbdtn␣ (→ привет␣), через 1,5 с Backspace → ghbdtn␣, EN'; start=$EN; keys='ghbdtn '; after='bs'; exp='ghbdtn '; lay=$EN }
+ # u — как b, но отмена горячей клавишей Pause (по умолчанию в программе; Backspace отменяет, только если это включено в настройках, ADR-010)
+ @{ id='u'; desc='EN: ghbdtn␣ (→ привет␣), через 1,5 с клавиша отмены Pause → ghbdtn␣, EN'; start=$EN; keys='ghbdtn '; after='pause'; exp='ghbdtn '; lay=$EN }
  @{ id='c'; desc='RU: клавиши hello␣ (руддщ␣) → hello␣, EN'; start=$RU; keys='hello '; exp='hello '; lay=$EN }
  @{ id='d'; desc='EN: cgfcb,j␣ → спасибо␣, RU'; start=$EN; keys='cgfcb,j '; exp='спасибо '; lay=$RU }
  @{ id='e'; desc='EN: быстро ghbdtn vbh␣ (пауза 20 мс) → привет мир␣, RU'; start=$EN; keys='ghbdtn vbh '; delay=20; exp='привет мир '; lay=$RU }
@@ -266,18 +268,25 @@ foreach ($p in $Parts) {
       Start-Sleep 3; $null = M3Shot 'm3-app-start'
       $fgs = SpikeJ 'fg'; "окно после запуска: $($fgs.exe) [$($fgs.title)]"
       foreach ($sc in @($Scen | ? { $_.id -in $AppScen -and -not $_.web })) {
+        # Каждый сценарий — с чистой памятью языка окна: после трёх слов одного языка программа
+        # сама включает этот язык при входе в окно (функция 2, память чата), и стенд не смог бы
+        # начать следующий сценарий в чужой раскладке. Поле очищается до выбора раскладки, чтобы
+        # при входе в окно в нём не было текста прошлого сценария.
+        if ($sc -ne @($Scen | ? { $_.id -in $AppScen -and -not $_.web })[0]) { "  перезапуск typoglot перед сценарием $($sc.id): " + (Start-LsAgent '' 'C:\ls\diag-app.jsonl' $AppExe); Start-Sleep 2 }
         foreach ($i in 1..$Reps) {
-          $lay0 = Set-StartLayout $sc.start $d.win; & $d.reset; $null = Diag-New
+          $null = SpikeJ "activate $($d.win)"; Start-Sleep -Milliseconds 300; & $d.reset
+          $lay0 = Set-StartLayout $sc.start $d.win; $null = Diag-New
           Type-Keys $sc.keys 60
           $badge = $null; if ($i -eq 1) { Start-Sleep -Milliseconds 250; $badge = M3Shot "m3-app-$($sc.id)-badge" }
           Start-Sleep -Milliseconds 1500
           if ($sc.after -eq 'bs') { Key-Backspace; Start-Sleep -Milliseconds 300; if ($i -eq 1) { $null = M3Shot "m3-app-b-after-undo" }; Start-Sleep -Milliseconds 1000 }
+          if ($sc.after -eq 'pause') { Send-Scan ([byte[]](0xE1,0x1D,0x45,0xE1,0x9D,0xC5)); Start-Sleep -Milliseconds 1300 }
           $f = SpikeJ 'fg'; $got = & $d.read; $dg = Diag-New
           $tok = ($got -ceq $sc.exp); $lok = ($f.layout -eq $sc.lay)
           Rec ([ordered]@{ step='M3-app'; start_layout=$lay0; app=$d.app; exe=$f.exe; field=$d.field; agent="$AppExe --diag-log C:\ls\diag-app.jsonl"; scenario=$sc.id; desc=$sc.desc; rep=$i; keys=$sc.keys; expected=$sc.exp; observed=$got
             text_ok=$tok; layout_expected=$sc.lay; layout_observed=$f.layout; layout_ok=$lok; focus_class=$f.focus_class; diag=(Diag-Sum $dg); diag_lines=@($dg); shot=$badge; verified_by=$d.how; confirmed='автоматически; плашка — по снимку' })
           "app {0}#{1}: text={2} lay={3} exp=[{4}] got=[{5}] | {6}" -f $sc.id,$i,$tok,$lok,$sc.exp,$got,(Diag-Sum $dg)
-          if ($sc.after -eq 'bs') { "  перезапуск typoglot после отмены (FR-12): " + (Start-LsAgent '' 'C:\ls\diag-app.jsonl' $AppExe); Start-Sleep 2 }
+          if ($sc.after -in 'bs', 'pause') { "  перезапуск typoglot после отмены (FR-12): " + (Start-LsAgent '' 'C:\ls\diag-app.jsonl' $AppExe); Start-Sleep 2 }
         }
       }
       Stop-LsAgent; Stop-Procs $d.proc
