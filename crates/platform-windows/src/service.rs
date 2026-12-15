@@ -34,6 +34,9 @@ enum Msg {
     Journal(Option<Journal>),
     /// Человек отметил горячей клавишей: «сейчас программа сработала неправильно».
     Mark,
+    /// Шаг другой части программы (например, обновления, ADR-045). Только постоянные коды:
+    /// строки из сети, имена файлов и текст сюда не попадают.
+    Note(&'static str, &'static str),
     /// Завершить работу; причина (`quit`, `session_end`, `drop`) уходит в строку `stop` журнала.
     Stop(&'static str),
 }
@@ -137,6 +140,12 @@ fn stats_line(
     )
 }
 
+/// Строка журнала о шаге другой части программы. Коды постоянные и из латиницы, поэтому
+/// экранировать нечего.
+fn note_line(t: u64, at: u64, ev: &str, what: &str) -> String {
+    format!("{{\"t\":{t},\"ev\":\"{ev}\",\"what\":\"{what}\",\"at\":{at}}}")
+}
+
 /// Строка счётчиков (`stats` раз в минуту, `stop` при завершении) по состоянию контроллера.
 fn counters_line(
     what: &str,
@@ -223,6 +232,11 @@ fn run(
                         unsafe { GetTickCount64() },
                         diaglog::unix_now()
                     );
+                    engine.os_mut().log_raw(&line);
+                }
+                Ok(Msg::Note(ev, what)) => {
+                    let line =
+                        note_line(unsafe { GetTickCount64() }, diaglog::unix_now(), ev, what);
                     engine.os_mut().log_raw(&line);
                 }
                 Ok(Msg::Journal(journal)) => {
@@ -369,6 +383,13 @@ impl TypingService {
         self.send(Msg::Mark);
     }
 
+    /// Записать в журнал работы шаг другой части программы: `ev` — какая часть (`update`),
+    /// `what` — что случилось (`check_begin`, `install_failed_signature`…). Принимаются только
+    /// постоянные строки, поэтому ни текст, ни ответ сервера в журнал попасть не могут.
+    pub fn note(&self, ev: &'static str, what: &'static str) {
+        self.send(Msg::Note(ev, what));
+    }
+
     /// Горячая клавиша «Отменить исправление».
     pub fn undo_hotkey(&self) {
         self.send(Msg::UndoHotkey);
@@ -408,5 +429,19 @@ impl TypingService {
 impl Drop for TypingService {
     fn drop(&mut self) {
         self.shutdown("drop");
+    }
+}
+
+#[cfg(test)]
+mod note_tests {
+    use super::note_line;
+
+    #[test]
+    fn note_line_is_one_json_object_with_fixed_codes() {
+        let line = note_line(12, 34, "update", "check_begin");
+        assert_eq!(
+            line,
+            r#"{"t":12,"ev":"update","what":"check_begin","at":34}"#
+        );
     }
 }

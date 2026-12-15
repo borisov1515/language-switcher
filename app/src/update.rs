@@ -87,29 +87,62 @@ fn changed(app: &AppHandle) {
     let _ = app.emit("state-changed", ui::snapshot(&model));
 }
 
-/// Причина неудачи словами для окна настроек. Библиотека отвечает по-английски и для
-/// разработчика; человеку нужно знать, что случилось и что файл не был запущен.
-fn explain(e: &Error) -> String {
+/// Причина неудачи словами для окна настроек и кодом для журнала работы. Библиотека отвечает
+/// по-английски и для разработчика; человеку нужно знать, что случилось и что файл не был
+/// запущен, а журналу — постоянный код без текста.
+fn explain(e: &Error) -> (String, &'static str) {
     match e {
         Error::Minisign(_)
         | Error::Base64(_)
         | Error::SignatureUtf8(_)
-        | Error::MissingSignedVersion => "Подпись файла не подтвердилась: он выпущен не \
-            разработчиком Typoglot или повреждён при загрузке. Файл не запущен."
-            .into(),
-        Error::SignedVersionMismatch { .. } => "Файл подписан для другой версии, не для той, \
-            что объявлена на сайте. Файл не запущен."
-            .into(),
-        Error::Reqwest(_) | Error::Network(_) => "Не удалось связаться с сайтом обновлений. \
-            Проверьте подключение к интернету."
-            .into(),
+        | Error::MissingSignedVersion => (
+            "Подпись файла не подтвердилась: он выпущен не разработчиком Typoglot или \
+            повреждён при загрузке. Файл не запущен."
+                .into(),
+            "signature",
+        ),
+        Error::SignedVersionMismatch { .. } => (
+            "Файл подписан для другой версии, не для той, что объявлена на сайте. Файл не \
+            запущен."
+                .into(),
+            "signed_version",
+        ),
+        Error::Reqwest(_) | Error::Network(_) => (
+            "Не удалось связаться с сайтом обновлений. Проверьте подключение к интернету.".into(),
+            "network",
+        ),
         Error::ReleaseNotFound
         | Error::Serialization(_)
         | Error::Semver(_)
         | Error::TargetNotFound(_)
-        | Error::TargetsNotFound(_) => "Сайт обновлений ответил не так, как ждёт программа.".into(),
-        Error::Io(e) => format!("Не удалось сохранить или запустить установщик: {e}"),
-        other => format!("Ошибка обновления: {other}"),
+        | Error::TargetsNotFound(_) => (
+            "Сайт обновлений ответил не так, как ждёт программа.".into(),
+            "manifest",
+        ),
+        Error::Io(e) => (
+            format!("Не удалось сохранить или запустить установщик: {e}"),
+            "io",
+        ),
+        other => (format!("Ошибка обновления: {other}"), "other"),
+    }
+}
+
+/// Шаг обновления в журнал работы (ADR-016, ADR-045): только постоянный код.
+fn note(what: &'static str) {
+    coordinator::note("update", what);
+}
+
+/// Код неудачи проверки или установки для журнала: шаг и причина одним постоянным словом.
+fn failed_code(install: bool, kind: &'static str) -> &'static str {
+    match (install, kind) {
+        (false, "network") => "check_failed_network",
+        (false, "manifest") => "check_failed_manifest",
+        (false, _) => "check_failed_other",
+        (true, "signature") => "install_failed_signature",
+        (true, "signed_version") => "install_failed_signed_version",
+        (true, "network") => "install_failed_network",
+        (true, "io") => "install_failed_io",
+        (true, _) => "install_failed_other",
     }
 }
 
@@ -129,9 +162,18 @@ fn updater(app: &AppHandle) -> tauri_plugin_updater::Result<Updater> {
 /// Проверить, не вышла ли новая версия. Ничего не скачивает. `by_person` — проверку попросил
 /// человек в окне настроек: тогда уведомление Windows не нужно, ответ он увидит в окне.
 pub async fn check(app: &AppHandle, by_person: bool) {
-    if !configured() || !updates().begin_check() {
+    if !configured() {
         return;
     }
+    if !updates().begin_check() {
+        note("check_busy");
+        return;
+    }
+    note(if by_person {
+        "check_begin_person"
+    } else {
+        "check_begin_auto"
+    });
     changed(app);
     let result = match updater(app) {
         Ok(updater) => updater.check().await,
@@ -139,18 +181,22 @@ pub async fn check(app: &AppHandle, by_person: bool) {
     };
     let announce = match result {
         Ok(Some(update)) => {
+            note("check_found");
             let is_news = updates().found(&update.version, update.body.as_deref(), unix_now());
             let version = update.version.clone();
             *found() = Some(update);
             is_news.then_some(version)
         }
         Ok(None) => {
+            note("check_up_to_date");
             updates().up_to_date(unix_now());
             *found() = None;
             None
         }
         Err(e) => {
-            updates().check_failed(&explain(&e));
+            let (why, kind) = explain(&e);
+            note(failed_code(false, kind));
+            updates().check_failed(&why);
             None
         }
     };
@@ -172,31 +218,40 @@ pub async fn check(app: &AppHandle, by_person: bool) {
 /// запустить. На Windows при удаче функция не возвращается: программа закрывается, установщик
 /// ставит новую версию и запускает её снова.
 pub async fn install(app: &AppHandle) -> Result<(), String> {
+    note("install_pressed");
     let Some(mut update) = found().clone() else {
+        note("install_nothing_found");
         return Err("Новой версии нет: сначала проверьте обновления".into());
     };
     if updates().begin_install().is_none() {
+        note("install_busy");
         return Err("Установка уже идёт или ставить нечего".into());
     }
+    note("install_begin");
     changed(app);
     update.timeout = Some(DOWNLOAD_TIMEOUT);
     let mut done: u64 = 0;
     let result = update
         .download_and_install(
             |chunk, total| {
+                if done == 0 {
+                    note("download_begin");
+                }
                 done += chunk as u64;
                 if updates().progress(done, total) {
                     changed(app);
                 }
             },
             || {
+                note("download_done");
                 updates().installing();
                 changed(app);
             },
         )
         .await;
     if let Err(e) = result {
-        let why = explain(&e);
+        let (why, kind) = explain(&e);
+        note(failed_code(true, kind));
         updates().install_failed(&why);
         changed(app);
         return Err(format!("Обновление не установлено: {why}"));
