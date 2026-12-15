@@ -10,7 +10,8 @@
       { key: "00000407", lang: "de", name: "Немецкая", label: "DE", enabled: false, has_dictionary: false, priority: null, is_new: true },
     ],
     fix_typing: true, chat_language: true, undo_with_backspace: false, fix_early: true, fix_obvious_when_locked: false,
-    paused: false, hide_badge: false, journal: true, problems: [], crashed_last_time: false, journal_path: "C:\\Users\\me\\AppData\\Local\\Typoglot\\journal\\typoglot.jsonl",
+    paused: false, hide_badge: false, journal: true, updates: true,
+    update: { configured: true, current: "0.1.0", phase: "up_to_date", checked_at: 1797170000 }, problems: [], crashed_last_time: false, journal_path: "C:\\Users\\me\\AppData\\Local\\Typoglot\\journal\\typoglot.jsonl",
     hotkeys: [
       { action: "toggle_pause", title: "Пауза автоматики", value: "Ctrl+Alt+Shift+P", default: "Ctrl+Alt+Shift+P", wired: true, problem: null },
       { action: "undo", title: "Отменить исправление", value: "Pause", default: "Pause", wired: false, problem: null },
@@ -48,6 +49,8 @@
     },
     remove_excluded_app: ({ name }) => { state.excluded_apps = state.excluded_apps.filter((a) => a !== name); return clone(); },
     set_autostart: ({ enabled }) => { state.autostart = { status: enabled ? "enabled" : "disabled" }; return clone(); },
+    check_update: () => { state.update = { configured: true, current: "0.1.0", phase: "available", version: "0.2.0", notes: "Исправлены лишние смены языка.\n<b>не разметка</b>", checked_at: 1797180000 }; return clone(); },
+    install_update: () => { state.update = { configured: true, current: "0.1.0", phase: "downloading", version: "0.2.0", percent: 40, checked_at: 1797180000 }; window.__mock.emit("state-changed", clone()); return null; },
     running_apps: () => ["chrome", "code", "notepad", "telegram", "windowsterminal"],
   };
   const listeners = {};

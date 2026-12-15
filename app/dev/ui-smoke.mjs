@@ -40,7 +40,7 @@ for (const scheme of ["light", "dark"]) {
   await page.screenshot({ path: path.join(shots, `settings-${scheme}.png`), fullPage: true });
 
   if (scheme === "light") {
-    check((await page.locator(".card").count()) === 6, "шесть разделов");
+    check((await page.locator(".card").count()) === 7, "семь разделов");
     check((await page.locator("text=новая").count()) === 1, "новая клавиатура помечена");
     check((await page.locator("text=нет словаря").count()) === 1, "у языка без словаря есть пояснение");
 
@@ -105,6 +105,31 @@ for (const scheme of ["light", "dark"]) {
     // Событие от программы обновляет страницу.
     await page.evaluate(() => { window.__mock.state.layouts.push({ key: "00000415", lang: "pl", name: "Польская", label: "PL", enabled: false, has_dictionary: false, priority: null, is_new: true }); window.__mock.emit("state-changed", JSON.parse(JSON.stringify(window.__mock.state))); });
     check((await page.locator("text=Польская").count()) === 1, "новая клавиатура появляется без перезапуска окна");
+
+    // Обновления (ADR-045): программа сообщает о версии, ставит только кнопка.
+    check((await page.textContent('[data-k="update:card"]')).includes("Установлена версия 0.1.0"), "раздел обновлений показывает версию программы");
+    check((await page.locator('[data-k="update:banner"]').count()) === 0, "пока новой версии нет, полосы об обновлении нет");
+    await page.uncheck('[data-k="flag:updates"]');
+    check(await page.evaluate(() => window.__mock.state.updates) === false, "проверку обновлений можно выключить");
+    await page.check('[data-k="flag:updates"]');
+    await page.click('[data-k="update:check"]');
+    check((await page.textContent('[data-k="update:banner"]')).includes("Доступна версия 0.2.0"), "после проверки видна полоса о новой версии");
+    check(await page.evaluate(() => !window.__mock.calls.some((c) => c[0] === "install_update")), "найденная версия сама не ставится");
+    check((await page.locator('[data-k="update:notes"] b').count()) === 0 && (await page.textContent('[data-k="update:notes"]')).includes("<b>не разметка</b>"), "описание версии из сети показано текстом, не разметкой");
+    await page.screenshot({ path: path.join(shots, "update-available.png"), fullPage: true });
+    await page.click('[data-k="update:install"]');
+    check((await page.textContent('[data-k="update:card"]')).includes("Загружается версия 0.2.0: 40 %"), "после нажатия видна загрузка с долей");
+    check((await page.locator('[data-k="update:check"]').count()) === 0 && (await page.locator('[data-k="update:install"]').count()) === 0, "во время загрузки кнопок проверки и установки нет");
+    const showUpdate = (update) => page.evaluate((u) => { window.__mock.state.update = u; window.__mock.emit("state-changed", JSON.parse(JSON.stringify(window.__mock.state))); }, update);
+    await showUpdate({ configured: true, current: "0.1.0", phase: "installing", version: "0.2.0", checked_at: 1797180000 });
+    check((await page.textContent('[data-k="update:card"]')).includes("Запускается установщик"), "перед перезапуском окно говорит, что программа закроется");
+    await showUpdate({ configured: true, current: "0.1.0", phase: "failed", step: "install", version: "0.2.0", why: "подпись не сошлась", checked_at: 1797180000 });
+    check((await page.textContent('[data-k="update:card"]')).includes("подпись не сошлась") && (await page.locator('[data-k="update:install"]').count()) === 1, "неудачную установку можно повторить, причина видна");
+    await showUpdate({ configured: true, current: "0.1.0", phase: "failed", step: "check", version: null, why: "нет сети", checked_at: null });
+    check((await page.textContent('[data-k="update:card"]')).includes("Не удалось проверить обновления") && (await page.locator('[data-k="update:install"]').count()) === 0, "неудачная проверка: причина и кнопка повторить, ставить нечего");
+    await showUpdate({ configured: false, current: "0.1.0", phase: "idle", checked_at: null });
+    check((await page.locator('[data-k="update:card"]').count()) === 0, "в сборке без адреса обновлений раздела нет");
+    await showUpdate({ configured: true, current: "0.1.0", phase: "up_to_date", checked_at: 1797170000 });
 
     // Автозапуск: причина блокировки видна.
     await page.evaluate(() => { const s = JSON.parse(JSON.stringify(window.__mock.state)); s.autostart = { status: "blocked_by_system", reason: "Автозапуск выключен в диспетчере задач" }; window.__mock.emit("state-changed", s); });

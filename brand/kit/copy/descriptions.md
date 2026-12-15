@@ -48,7 +48,7 @@ Languages at launch: English, Russian and Ukrainian, using the keyboard layouts 
 - No AI models, no cloud: nothing you type is stored or sent
 - English, Russian and Ukrainian at launch
 
-**Requirements:** Windows 10 (22H2) or Windows 11. No administrator rights needed. Internet only to activate and confirm your licence.
+**Requirements:** Windows 10 (22H2) or Windows 11. No administrator rights needed. Internet only to activate, confirm your licence and check for updates.
 
 **Price:** 19.99 once, or 4.99 a month (USD or EUR by country). Both give the whole program. Sales open at release.
 
