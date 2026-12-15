@@ -294,6 +294,16 @@
 
   // ---------- запуск ----------
   invoke("get_state").then((s) => { state = s; render(); }).catch(showError);
-  tauri.event.listen("state-changed", (e) => { state = e.payload; if (!capturing) render(); });
+  // Программа сообщает о состоянии и тогда, когда для окна ничего не изменилось: например, при
+  // каждой смене окна на переднем плане (у него своя раскладка). Страница строится заново
+  // целиком, и нажатие, пришедшее во время такой перестройки, пропадает: кнопка, на которую
+  // нажали, уже удалена. Так терялся первый щелчок по окну настроек сразу после перехода в него
+  // из другого окна (CI PR 28: окно на передний план, перестройка через 15 мс, нажатие
+  // «Установить» не дошло до программы). Поэтому то же самое состояние не перерисовывается.
+  tauri.event.listen("state-changed", (e) => {
+    if (state && JSON.stringify(e.payload) === JSON.stringify(state)) return;
+    state = e.payload;
+    if (!capturing) render();
+  });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && picker) { picker = null; render(); } });
 })();

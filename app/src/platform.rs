@@ -197,6 +197,11 @@ mod imp {
             self.0.mark();
         }
 
+        /// Шаг другой части программы в журнал работы: только постоянные коды.
+        pub fn note(&self, ev: &'static str, what: &'static str) {
+            self.0.note(ev, what);
+        }
+
         /// Журнал включён или выключен в настройках: действует сразу.
         pub fn set_journal(&self, plan: Option<JournalPlan>) {
             self.0.set_journal(journal(plan));
@@ -256,6 +261,8 @@ mod imp {
         pub fn apply(&self, _model: &Model) {}
 
         pub fn mark(&self) {}
+
+        pub fn note(&self, _ev: &'static str, _what: &'static str) {}
 
         pub fn set_journal(&self, _plan: Option<JournalPlan>) {}
 
