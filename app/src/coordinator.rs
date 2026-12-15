@@ -114,6 +114,10 @@ fn run(app: AppHandle, model: Arc<Model>, tray: Tray, mut journal: Option<Journa
     let mut applied_hotkeys: Option<Hotkeys> = None;
     let mut last_installed = Instant::now();
     let mut dirty = true;
+    // Почему окно настроек перерисовывается: постоянный код для журнала работы. Окно строит
+    // страницу заново на каждое такое событие, и нажатие, пришедшее в этот момент, может
+    // пропасть; по журналу видно, совпало ли оно с перерисовкой.
+    let mut why: &'static str = "start";
 
     loop {
         match changes.recv_timeout(LAYOUT_POLL) {
@@ -123,6 +127,7 @@ fn run(app: AppHandle, model: Arc<Model>, tray: Tray, mut journal: Option<Journa
                     settings = newer;
                 }
                 dirty = true;
+                why = "settings";
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
@@ -130,6 +135,11 @@ fn run(app: AppHandle, model: Arc<Model>, tray: Tray, mut journal: Option<Journa
 
         let now_active = platform::active_layout();
         if now_active != active {
+            why = match &now_active {
+                None => "layout_none",
+                Some(a) if a.elevated => "layout_elevated",
+                Some(_) => "layout",
+            };
             active = now_active;
             dirty = true;
         }
@@ -138,6 +148,7 @@ fn run(app: AppHandle, model: Arc<Model>, tray: Tray, mut journal: Option<Journa
             last_installed = Instant::now();
             if model.set_installed(platform::installed_layouts()) {
                 dirty = true;
+                why = "installed";
             }
         }
 
@@ -176,6 +187,7 @@ fn run(app: AppHandle, model: Arc<Model>, tray: Tray, mut journal: Option<Journa
                 model.set_hotkey_problems(h.apply(want));
             }
         }
+        note("ui", why);
         let _ = app.emit("state-changed", ui::snapshot(&model));
     }
 }

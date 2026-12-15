@@ -48,7 +48,15 @@ function Publish([string]$signature) {
             }
         }
     }
-    $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $serve 'latest.json') -Encoding utf8NoBOM
+    # Сервер может в этот момент читать прежний файл: тогда Windows не даёт его перезаписать
+    # (так было в CI на 9f86e39). Пишем во временный файл и подменяем, с повтором.
+    $target = Join-Path $serve 'latest.json'
+    $temp = Join-Path $serve 'latest.json.new'
+    $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $temp -Encoding utf8NoBOM
+    for ($try = 1; ; $try++) {
+        try { Move-Item -LiteralPath $temp -Destination $target -Force -ErrorAction Stop; break }
+        catch { if ($try -ge 50) { throw }; Start-Sleep -Milliseconds 100 }
+    }
 }
 # Что программа запросила у сервера с начала проверки.
 function Requests {
@@ -88,6 +96,8 @@ function Press([string]$label) {
         if ($null -eq $window) { return $false }
         $button = $window.FindFirst($Scope::Descendants, $condition)
         if ($null -eq $button) { return $false }
+        $script:pressed = $button
+        $script:pressedId = ($button.GetRuntimeId() -join '.')
         $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
         $script:pressError = ''
         $true
@@ -102,6 +112,20 @@ function WaitText([string]$name, [string]$text, [int]$seconds = 60) {
     $ok = WaitUntil { Seen $text } $seconds
     Check $name $ok "ждали «$text»"
     if (-not $ok) { Evidence }
+}
+# Жива ли нажатая кнопка. Окно настроек строит страницу заново на каждое изменение состояния;
+# если кнопки, которую нашёл и нажал скрипт, на странице уже нет, нажатие пришлось на
+# перерисовку. RuntimeId у новой кнопки другой.
+$pressed = $null
+$pressedId = ''
+function PressedButton {
+    $alive = try { $null -ne $pressed -and $pressed.Current.Name -ne $null } catch { $false }
+    $now = try {
+        $window = SettingsWindow
+        $condition = New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $pressed.Current.Name)
+        ($window.FindFirst($Scope::Descendants, $condition).GetRuntimeId() -join '.')
+    } catch { '(не найти)' }
+    Write-Host "   нажатая кнопка: RuntimeId $pressedId, элемент жив: $alive, та же кнопка сейчас: $now"
 }
 # Что видно без текста: запросы к пробному серверу и конец журнала работы программы (в журнале
 # только коды, числа и названия программ). По ним понятно, дошло ли нажатие до программы, ушёл
@@ -143,7 +167,7 @@ function PressButton([string]$label, [string]$url) {
         Write-Host ("   {0:HH:mm:ss.fff} нажата «{1}» (раз {2}), запросов {3} до нажатия: {4}" -f (Get-Date), $label, $tries, $url, $before)
         if (-not $pressed) { break }
         $reached = WaitUntil { (Asked $url) -gt $before } 10
-        if (-not $reached) { Evidence }
+        if (-not $reached) { PressedButton; Evidence }
     }
     $script:lastTries = if ($reached) { $tries } else { 0 }
     $detail = if ($reached) { "запрос $url пришёл после нажатия $tries" } else { "запроса $url нет после $tries нажатий; $pressError" }
