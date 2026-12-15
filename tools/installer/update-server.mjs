@@ -24,7 +24,7 @@ createServer((req, res) => {
     res.writeHead(204).end();
     return;
   }
-  appendFileSync(log, JSON.stringify({ method: req.method, url: req.url, headers: req.headers }) + '\n');
+  appendFileSync(log, JSON.stringify({ at: new Date().toISOString(), method: req.method, url: req.url, headers: req.headers }) + '\n');
   const known = files[req.url];
   if (!known || req.method !== 'GET') {
     res.writeHead(404).end();

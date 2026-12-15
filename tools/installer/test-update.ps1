@@ -102,11 +102,25 @@ function WaitText([string]$name, [string]$text, [int]$seconds = 60) {
     if (-not $ok) {
         Write-Host '   в окне сейчас:'
         WindowTexts | Select-Object -Unique -First 80 | ForEach-Object { Write-Host "   | $_" }
+        Evidence
+    }
+}
+# Что видно без текста: запросы к пробному серверу и конец журнала работы программы (в журнале
+# только коды, числа и названия программ). По ним понятно, дошло ли нажатие до программы, ушёл
+# ли запрос в сеть и не сменилась ли в этот момент раскладка или окно в фокусе.
+function Evidence {
+    Write-Host '   запросы к серверу (время, метод, адрес):'
+    Requests | ForEach-Object { Write-Host "   > $($_.at) $($_.method) $($_.url)" }
+    if (Test-Path -LiteralPath $journal) {
+        Write-Host '   конец журнала работы:'
+        Get-Content -LiteralPath $journal -Tail 40 -Encoding utf8 | ForEach-Object { Write-Host "   j $_" }
     }
 }
 function PressButton([string]$label) {
+    $before = @(Requests).Count
     $ok = WaitUntil { Press $label } 20
     Check "нажата кнопка «$label»" $ok $pressError
+    Write-Host ("   {0:HH:mm:ss.fff} нажата «{1}», запросов к серверу до нажатия: {2}" -f (Get-Date), $label, $before)
 }
 # Шаг, без которого остальные проверять бессмысленно.
 function Need {
