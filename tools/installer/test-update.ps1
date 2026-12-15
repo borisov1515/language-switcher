@@ -116,11 +116,32 @@ function Evidence {
         Get-Content -LiteralPath $journal -Tail 40 -Encoding utf8 | ForEach-Object { Write-Host "   j $_" }
     }
 }
-function PressButton([string]$label) {
-    $before = @(Requests).Count
-    $ok = WaitUntil { Press $label } 20
-    Check "нажата кнопка «$label»" $ok $pressError
-    Write-Host ("   {0:HH:mm:ss.fff} нажата «{1}», запросов к серверу до нажатия: {2}" -f (Get-Date), $label, $before)
+# Нажать кнопку, после которой программа обязательно обращается к серверу, и убедиться, что
+# нажатие до неё дошло: пришёл новый запрос за файлом $url.
+#
+# Нажатие через UI Automation окно WebView2 выполняет не сразу, а отдельным сообщением; если в
+# этот момент страница перестраивается, нажатие может пропасть, и программа о нём не узнаёт
+# (так было один раз из нескольких прогонов: CI PR 26, run 49483118403). Человек нажимает мышью,
+# у него этой задержки нет. Поэтому, если за 10 секунд запроса нет, скрипт нажимает ещё раз
+# (не больше трёх раз) и оставляет в CI предупреждение с подробностями: программа при этом
+# проверяется так же строго, второе нажатие не засчитывается за первое молча.
+function PressButton([string]$label, [string]$url) {
+    $tries = 0
+    $reached = $false
+    while (-not $reached -and $tries -lt 3) {
+        $tries++
+        $before = Asked $url
+        $pressed = WaitUntil { Press $label } 20
+        Write-Host ("   {0:HH:mm:ss.fff} нажата «{1}» (раз {2}), запросов {3} до нажатия: {4}" -f (Get-Date), $label, $tries, $url, $before)
+        if (-not $pressed) { break }
+        $reached = WaitUntil { (Asked $url) -gt $before } 10
+        if (-not $reached) { Evidence }
+    }
+    $detail = if ($reached) { "запрос $url пришёл после нажатия $tries" } else { "запроса $url нет после $tries нажатий; $pressError" }
+    Check "нажата кнопка «$label», программа обратилась к серверу" $reached $detail
+    if ($reached -and $tries -gt 1) {
+        Write-Host "::warning::Нажатие «$label» дошло до программы только с $tries-го раза; подробности выше в выводе шага."
+    }
 }
 # Шаг, без которого остальные проверять бессмысленно.
 function Need {
@@ -169,7 +190,7 @@ try {
     Check 'без нажатия ничего не скачано и не поставлено' ((Asked '/setup.exe') -eq 0 -and (InstalledVersion) -eq $version -and @(AppPids) -contains $oldPid)
 
     Stage 'файл подписан чужим ключом'
-    PressButton 'Установить и перезапустить'
+    PressButton 'Установить и перезапустить' '/setup.exe'
     WaitText 'программа отказалась ставить' "Версия $UpgradeVersion не установлена" 120
     Check 'причина названа: подпись не подтвердилась' (Seen 'Подпись файла не подтвердилась')
     Check 'файл был скачан один раз' ((Asked '/setup.exe') -eq 1) "запросов: $(Asked '/setup.exe')"
@@ -179,9 +200,9 @@ try {
 
     Stage 'файл подписан для другой версии'
     Publish 'wrong-version.sig'
-    PressButton 'Проверить сейчас'
+    PressButton 'Проверить сейчас' '/latest.json'
     WaitText 'новая версия найдена снова' 'Установить и перезапустить' 60
-    PressButton 'Установить и перезапустить'
+    PressButton 'Установить и перезапустить' '/setup.exe'
     WaitText 'программа отказалась ставить' "Версия $UpgradeVersion не установлена" 120
     Check 'причина названа: подпись от другой версии' (Seen 'Файл подписан для другой версии')
     Start-Sleep -Seconds 3
@@ -190,9 +211,9 @@ try {
 
     Stage "верная подпись: установка $UpgradeVersion по кнопке"
     Publish 'good.sig'
-    PressButton 'Проверить сейчас'
+    PressButton 'Проверить сейчас' '/latest.json'
     WaitText 'новая версия найдена снова' 'Установить и перезапустить' 60
-    PressButton 'Установить и перезапустить'
+    PressButton 'Установить и перезапустить' '/setup.exe'
     Check 'версия обновилась' (WaitUntil { (InstalledVersion) -eq $UpgradeVersion } 180) (InstalledVersion)
     Check 'прежняя программа закрылась' (WaitUntil { @(AppPids) -notcontains $oldPid } 60)
     Check 'программа запустилась снова сама' (WaitUntil { $now = @(AppPids); $now.Count -eq 1 -and $now[0] -ne $oldPid } 120) "процессов: $(@(AppPids).Count)"
@@ -202,7 +223,7 @@ try {
     Check 'настройки человека сохранились' ((SavedAutostart $settings) -eq $false -and $null -eq (RegValue $runKey $product))
     Need
     WaitText 'окно новой версии открылось' "Установлена версия $UpgradeVersion" 60
-    PressButton 'Проверить сейчас'
+    PressButton 'Проверить сейчас' '/latest.json'
     WaitText 'новая версия обновлений больше не находит' 'У вас последняя версия' 60
 
     Stage 'что программа отправила в сеть'
