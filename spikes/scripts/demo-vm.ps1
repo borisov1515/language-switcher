@@ -17,6 +17,7 @@
 #               [-Browsers edge,chrome] [-Restore] [-Finish]
 # -Restore: перед началом вернуть ВМ к снимку m3-pre; -Finish: после конца вернуть к m3-pre и выключить.
 # Один прогон ВМ за раз: перед запуском договориться с другим потоком проекта.
+# Переменные PowerShell не различают регистр: имя $tag совпало бы с $Tag, поэтому метка части — $sub.
 param([string]$Setup = '',
   # Без установщика: эта программа с хоста копируется в ВМ (C:\ls\demo\typoglot.exe), шаги install и uninstall пропускаются.
   [string]$CopyApp = '', [string]$Tag = 'demo1', [int]$Reps = 3,
@@ -90,17 +91,17 @@ if ('install' -in $Steps) {
 }
 
 if ('words' -in $Steps) {
-  $tag = "$Tag-words"
-  & (Join-Path $PSScriptRoot 'm3-vm.ps1') -Parts app -AppExe $AppExe -AppScen a,b,c,d,e -Reps $Reps -Tag $tag -Out "$tag.jsonl"
-  $c = Count-Ok (Join-Path $Repo "spikes\results\m3-vm\$tag.jsonl") @('text_ok', 'layout_ok')
+  $sub = "$Tag-words"
+  & (Join-Path $PSScriptRoot 'm3-vm.ps1') -Parts app -AppExe $AppExe -AppScen a,b,c,d,e -Reps $Reps -Tag $sub -Out "$sub.jsonl"
+  $c = Count-Ok (Join-Path $Repo "spikes\results\m3-vm\$sub.jsonl") @('text_ok', 'layout_ok')
   Rec 'words' 'исправление слов в Блокноте: текст и раскладка верны' ($c.all -gt 0 -and $c.ok -eq $c.all) "$($c.ok) из $($c.all)"
 }
 
 if ('windows' -in $Steps) {
-  $tag = "$Tag-windows"
-  & (Join-Path $PSScriptRoot 'chat-vm.ps1') -App $AppExe -Parts chats,windows,manual,memory,password -Browsers $Browsers -Reps $Reps -Tag $tag
+  $sub = "$Tag-windows"
+  & (Join-Path $PSScriptRoot 'chat-vm.ps1') -App $AppExe -Parts chats,windows,manual,memory,password -Browsers $Browsers -Reps $Reps -Tag $sub
   foreach ($part in 'chats', 'windows', 'manual', 'memory', 'password') {
-    $c = Count-Ok (Join-Path $Repo "spikes\results\chat-vm\$tag-$part.jsonl") @('ok') {
+    $c = Count-Ok (Join-Path $Repo "spikes\results\chat-vm\$sub-$part.jsonl") @('ok') {
       $_.valid -and -not $_.skipped -and -not ($_.PSObject.Properties['pause_ms'] -and $_.PSObject.Properties['cold'] -and $_.part -eq 'chats' -and -not $_.cold -and [int]$_.pause_ms -ne 400) }
     Rec 'windows' "язык окна, часть $part" ($c.all -gt 0 -and $c.ok -eq $c.all) "$($c.ok) из $($c.all)"
   }
