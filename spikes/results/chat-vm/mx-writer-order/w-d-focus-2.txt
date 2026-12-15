@@ -1,0 +1,6 @@
+t=854500 watch start call=focus
+t=854515 foreground hwnd=262666 class=[CabinetWClass] soffice=False
+t=860734 new foreground window hwnd=984094 class=[SALFRAME] rect=78,78,846,597
+t=861125 call on hwnd=984094: GetFocusedElement type=50032 ms=380
+t=861125 foreground hwnd=984094 class=[SALFRAME] soffice=True
+t=886531 watch end; win events total=0 soffice=0

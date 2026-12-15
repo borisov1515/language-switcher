@@ -57,7 +57,11 @@ function Decisions($recs) {
 
 $chats = @(Load 'chats'); $imm = @(Load 'immediate'); $wins = @(Load 'windows'); $man = @(Load 'manual')
 $pw = @(Load 'password'); $ed = @(Load 'editor'); $load = @(Load 'load')
-$tested = @($chats + $imm + $wins + $man + $pw + $ed)
+# Части, добавленные после первого прогона: страницы чата с текстом только на экране (те же записи, что у chats),
+# controls (элементы, в которые не набирают), memory (память чата главнее чтения) и word (функция 1, коротко)
+$like = [ordered]@{ canvas = @(Load 'canvas'); listbox = @(Load 'listbox'); tall = @(Load 'tall'); hidden = @(Load 'hidden') }
+$ctl = @(Load 'controls'); $mem = @(Load 'memory'); $word = @(Load 'word')
+$tested = @($chats + $imm + $wins + $man + $pw + $ed + $ctl + $mem + $word); foreach ($k in $like.Keys) { $tested += @($like[$k]) }
 if (-not ($tested.Count + $load.Count)) { throw "нет записей с меткой $Tag в $Dir" }
 
 # --- ворота
@@ -83,6 +87,9 @@ if (@(Valid $wins).Count) {
 # manual (FR-17) и password (FR-08): без единого сбоя
 $gMan = $null; if (@(Valid $man).Count) { $gMan = (@(Passed $man).Count -eq @(Valid $man).Count) }
 $gPw = $null; if (@(Valid $pw).Count) { $gPw = (@(Passed $pw).Count -eq @(Valid $pw).Count) }
+# controls и memory (ADR-039): без единого сбоя
+$gCtl = $null; if (@(Valid $ctl).Count) { $gCtl = (@(Passed $ctl).Count -eq @(Valid $ctl).Count) }
+$gMem = $null; if (@(Valid $mem).Count) { $gMem = (@(Passed $mem).Count -eq @(Valid $mem).Count) }
 $edSkipped = @($ed | ? { $_.skipped }).Count -gt 0
 $edRun = @($ed | ? { -not $_.skipped })
 
@@ -100,6 +107,17 @@ if ($chats.Count) {
 if ($imm.Count) { $sum += "| immediate | FR-16 | ни одного слова в смеси раскладок | $(Ratio $imm); смесь $immMixed, повреждено $immDamaged | $($imm.Count - @(Valid $imm).Count) | $(Verdict $gImm) |" }
 if ($wins.Count) { $sum += "| windows | FR-14 для окон (жалоба владельца) | не меньше 9 из 10 на каждое окно | $(Ratio $wins) | $($wins.Count - @(Valid $wins).Count) | $(Verdict $gWins)$(if ($winWorst.Count) { ' (' + ($winWorst -join '; ') + ')' }) |" }
 if ($man.Count) { $sum += "| manual | FR-17 | все шаги без сбоев | $(Ratio $man) | $($man.Count - @(Valid $man).Count) | $(Verdict $gMan) |" }
+if ($mem.Count) {
+  $memBack = @($mem | ? { $_.step -in 'back', 'window' })
+  $sum += "| memory | ADR-039, память чата главнее чтения | все шаги без сбоев | $(Ratio $mem); возврат после трёх слов $(Ratio @($memBack | ? { [int]$_.words -ge 3 })), контроль с двумя словами $(Ratio @($memBack | ? { [int]$_.words -lt 3 })) | $($mem.Count - @(Valid $mem).Count) | $(Verdict $gMem) |"
+}
+if ($ctl.Count) { $sum += "| controls | ADR-039, элементы, в которые не набирают | все попытки без сбоев | $(Ratio $ctl) | $($ctl.Count - @(Valid $ctl).Count) | $(Verdict $gCtl) |" }
+foreach ($k in $like.Keys) {
+  $recs = @($like[$k]); if (-not $recs.Count) { continue }
+  $warm = @($recs | ? { -not $_.cold -and [int]$_.pause_ms -eq $PauseMs }); $rest = @($recs | ? { $_.cold -or [int]$_.pause_ms -ne $PauseMs })
+  $sum += "| $k, пауза $PauseMs мс | FR-14 (страница стенда $k) | справочно | $(Ratio $warm)$(if ($rest.Count) { "; холодные запуски и другие паузы $(Ratio $rest)" }) | $($recs.Count - @(Valid $recs).Count) | — |"
+}
+if ($word.Count) { $sum += "| word | функция 1, коротко | справочно | $(Ratio $word) | $($word.Count - @(Valid $word).Count) | — |" }
 if ($pw.Count) { $sum += "| password | FR-08 | раскладка не меняется, причина password, чтений нет | $(Ratio $pw) | $($pw.Count - @(Valid $pw).Count) | $(Verdict $gPw) |" }
 if ($edSkipped -and -not $edRun.Count) { $sum += '| editor | распознавание с экрана (ADR-011) | — | skipped: no recognizer | — | не проверялось |' }
 elseif ($edRun.Count) { $sum += "| editor | распознавание с экрана (ADR-011) | справочно; ждём src=screen | $(Ratio $edRun); src=screen в $(@($edRun | ? { $_.src_screen }).Count) из $($edRun.Count) | $($edRun.Count - @(Valid $edRun).Count) | — |" }
@@ -107,7 +125,7 @@ $sum += ''
 $sum += '### Журнал агента: решения функции 2 за время попыток'; $sum += ''
 $sum += '| Часть | Причины (why) | Чтений (status=read) | Чтение ms, медиана / максимум | Из них с экрана: число; screen_ms, медиана / максимум | switch: wait_ms, медиана / максимум | От действия до решения (оценка), медиана / максимум | Дольше нормы NFR-03 (300 мс, с экрана 600 мс) |'
 $sum += '|---|---|---|---|---|---|---|---|'
-foreach ($pair in @(@('chats', $chats), @('immediate', $imm), @('windows', $wins), @('manual', $man), @('password', $pw), @('editor', $edRun))) {
+foreach ($pair in @(@('chats', $chats), @('canvas', $like['canvas']), @('listbox', $like['listbox']), @('tall', $like['tall']), @('hidden', $like['hidden']), @('controls', $ctl), @('immediate', $imm), @('windows', $wins), @('manual', $man), @('memory', $mem), @('password', $pw), @('editor', $edRun))) {
   $recs = @($pair[1]); if (-not $recs.Count) { continue }
   $dc = @(Decisions (Valid $recs))
   $over = @($dc | ? { $_.total -gt $_.limit }).Count

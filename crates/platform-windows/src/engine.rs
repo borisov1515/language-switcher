@@ -190,6 +190,11 @@ pub trait Os {
     fn read_context(&mut self, _focus: &Focus, _req: ContextRequest) {}
     /// Строка журнала диагностики в готовом виде (JSON): только коды и числа.
     fn log_line(&mut self, _json: &str) {}
+    /// Сколько мс назад создано окно верхнего уровня `top`, если оно создано после запуска
+    /// программы и недавно; `None` — давно или неизвестно.
+    fn window_age(&self, _top: u64) -> Option<Millis> {
+        None
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -270,6 +275,13 @@ const ELEMENT_SETTLE_MS: Millis = 200;
 /// считается её следствием. Браузеры сообщают о новом поле с опозданием, когда первые буквы
 /// в нём уже набраны: эти буквы относятся к новому полю, и сбрасывать их нельзя.
 const NAV_LAG_MS: Millis = 1_000;
+/// Сколько мс после создания окна верхнего уровня программа сама не обращается к его
+/// доступности (сведения о поле, текст у места ввода). LibreOffice Writer, у которого в первые
+/// сотни мс, пока он строит документ, спросили UI Automation или MSAA (хватает одного
+/// GetFocusedElement), до закрытия отдаёт 7 элементов вместо 178: документа нет, фокус на окне.
+/// Запрос через 250 мс ещё ломал фокус, через 500 мс и позже — нет (ВМ, 15 декабря). Клавиша
+/// человека запрашивает сведения о поле и в это время: окно уже принимает ввод.
+pub(crate) const NEW_WINDOW_QUIET_MS: Millis = 1_000;
 
 /// Клавиша, которой человек переходит в другое поле или отдаёт команду, а не набирает текст.
 fn is_navigation(ev: &RawEvent) -> bool {
@@ -324,6 +336,9 @@ pub struct Engine<O: Os, C: LayoutCatalog> {
     gestures: u32,
     /// Показание счётчика смен переднего окна при последнем входе в окно.
     moves: u64,
+    /// Окно верхнего уровня создано только что: до этого момента к его доступности сами не
+    /// обращаемся (`NEW_WINDOW_QUIET_MS`).
+    quiet: Option<(u64, Millis)>,
     chat: chat::ChatState,
 }
 
@@ -359,6 +374,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             reinstalls: 0,
             gestures: 0,
             moves: 0,
+            quiet: None,
             chat: chat::ChatState::default(),
         };
         let (now, focus) = (e.os.now(), e.os.focus());
@@ -390,7 +406,18 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         } else {
             None
         };
+        let (noted, forgot) = self.ctl.word_marks();
         let act = self.ctl.handle(ev, field);
+        // Память чата (функция 2): слова, только что набранные или отменённые в этом окне.
+        let (noted_now, forgot_now) = self.ctl.word_marks();
+        if let Some(top) = field.map(|f| f.window) {
+            let fresh = (noted_now - noted) as usize;
+            if fresh > 0 || forgot_now > forgot {
+                let words = self.ctl.window_languages(field);
+                let fresh = &words[words.len().saturating_sub(fresh)..];
+                self.chat.words(top, forgot_now - forgot, fresh);
+            }
+        }
         for r in self.ctl.diag().since(seen) {
             self.os.log(&DiagEvent {
                 what: "decision",
@@ -444,13 +471,47 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         // Сочетания, нажатые до входа в окно (Alt+Shift+Tab), к его раскладке не относятся.
         self.gestures = self.gate.switch_gestures();
         self.moves = self.os.focus_moves();
+        self.quiet = None;
         if let Some(f) = focus {
             self.app = self.os.app(&f);
-            self.request_probe(&f, at);
+            match self
+                .os
+                .window_age(f.top)
+                .filter(|&age| age < NEW_WINDOW_QUIET_MS)
+            {
+                Some(age) => {
+                    self.quiet = Some((f.top, at + NEW_WINDOW_QUIET_MS - age));
+                    self.note("probe", "young", 0, age, true);
+                }
+                None => self.request_probe(&f, at),
+            }
             self.sync_layout(at, true);
             self.chat_entered(at, false);
         } else {
             self.chat_cancel();
+        }
+    }
+
+    /// До какого момента окно с фокусом не трогаем (`NEW_WINDOW_QUIET_MS`); `None` — можно.
+    fn quiet_until(&self, at: Millis) -> Option<Millis> {
+        let (top, until) = self.quiet?;
+        (self.focus.is_some_and(|f| f.top == top) && at < until).then_some(until)
+    }
+
+    /// Тишина для нового окна кончилась: запросить сведения о поле, если их ещё нет.
+    fn quiet_tick(&mut self, at: Millis) {
+        let Some((top, until)) = self.quiet else {
+            return;
+        };
+        if at < until {
+            return;
+        }
+        self.quiet = None;
+        if let (Some(f), None, None) = (self.focus, &self.field, self.probe_sent) {
+            if f.top == top {
+                self.note("probe", "quiet_over", 0, 0, true);
+                self.request_probe(&f, at);
+            }
         }
     }
 
@@ -539,8 +600,11 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             );
         } else if let Some(f) = cur {
             // Окно то же: возможно, фокус перешёл на другой элемент внутри него (страница в
-            // браузере). Решит ответ о поле.
-            self.request_probe(&f, at);
+            // браузере). Решит ответ о поле. Новое окно, пока оно строится, не трогаем: о поле
+            // спросим, когда тишина кончится.
+            if self.quiet_until(at).is_none() {
+                self.request_probe(&f, at);
+            }
         }
         self.rearm();
     }

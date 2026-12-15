@@ -1,0 +1,8 @@
+t=2853046 watch start call=none
+t=2853046 foreground hwnd=262666 class=[CabinetWClass] soffice=False
+t=2858968 new foreground window hwnd=6947706 class=[SALTMPSUBFRAME] rect=190,260,834,459
+t=2858968 new window hwnd=3212184 class=[SysShadow] rect=190,260,839,464
+t=2858968 foreground hwnd=6947706 class=[SALTMPSUBFRAME] soffice=True
+t=2859218 new foreground window hwnd=3015502 class=[SALFRAME] rect=78,78,846,597
+t=2859218 foreground hwnd=3015502 class=[SALFRAME] soffice=True
+t=2885078 watch end; win events total=0 soffice=0

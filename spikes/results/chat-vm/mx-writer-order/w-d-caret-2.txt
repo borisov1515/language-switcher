@@ -1,0 +1,6 @@
+t=1947765 watch start call=caret
+t=1947765 foreground hwnd=262666 class=[CabinetWClass] soffice=False
+t=1953937 new foreground window hwnd=2163726 class=[SALFRAME] rect=78,78,846,597
+t=1954093 call on hwnd=2163726: AccessibleObjectFromWindow(OBJID_CARET) hr=0x00000000 object=True role=7 children=0 ms=152
+t=1954093 foreground hwnd=2163726 class=[SALFRAME] soffice=True
+t=1979796 watch end; win events total=0 soffice=0

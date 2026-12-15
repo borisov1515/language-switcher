@@ -1,0 +1,16 @@
+{"ev":"start","version":"0.0.1","at":1797321372,"prev":"first"}
+{"t":844062,"ev":"probe","reason":"plain","note":"plain","keys":0,"app":"explorer","ms":16,"ok":true}
+{"t":844390,"ev":"context","why":"unknown","cause":"entered","status":"read","src":"near","lang":"","cur":"en","outcome":"few_letters","letters":11,"mix":[100,0,100,0,100,0],"score":[0,0,0,0],"ms":280,"screen_ms":0,"nodes":144,"kind":50007,"trace":135184,"err":2147500037,"late":0,"wait_ms":281,"hand":0,"app":"explorer","ok":false}
+{"t":858828,"ev":"probe","reason":"young","note":"young","keys":0,"app":"soffice.bin","ms":16,"ok":true}
+{"t":858828,"ev":"focus","reason":"window","note":"window","keys":0,"app":"soffice.bin","ms":0,"ok":true}
+{"t":859828,"ev":"probe","reason":"quiet_over","note":"quiet_over","keys":0,"app":"soffice.bin","ms":0,"ok":true}
+{"t":859828,"ev":"context","why":"not_text","cause":"entered","status":"not_text","src":"","lang":"","cur":"en","outcome":"few_letters","letters":0,"mix":[0,0,0,0,0,0],"score":[0,0,0,0],"ms":14,"screen_ms":0,"nodes":1,"kind":50032,"trace":33554432,"err":0,"late":0,"wait_ms":0,"hand":0,"app":"soffice.bin","ok":false}
+{"t":859828,"ev":"probe","reason":"plain","note":"plain","keys":0,"app":"soffice.bin","ms":0,"ok":true}
+{"t":881031,"ev":"probe","reason":"plain","note":"plain","keys":0,"app":"soffice.bin","ms":16,"ok":true}
+{"t":881031,"ev":"focus","reason":"element","note":"element","keys":50025,"app":"soffice.bin","ms":0,"ok":true}
+{"t":881218,"ev":"context","why":"unknown","cause":"moved","status":"read","src":"screen","lang":"","cur":"en","outcome":"mixed","letters":163,"mix":[0,100,40,59,40,59],"score":[2,0,2,0],"ms":137,"screen_ms":62,"nodes":146,"kind":50025,"trace":24576,"err":0,"late":0,"wait_ms":125,"hand":2,"app":"soffice.bin","ok":false}
+{"t":886859,"ev":"focus","reason":"window","note":"window","keys":0,"app":"explorer","ms":0,"ok":true}
+{"t":886859,"ev":"focus","reason":"window","note":"window","keys":0,"app":"explorer","ms":0,"ok":true}
+{"t":886859,"ev":"probe","reason":"stale","note":"stale","keys":0,"app":"explorer","ms":0,"ok":false}
+{"t":886859,"ev":"probe","reason":"plain","note":"plain","keys":0,"app":"explorer","ms":0,"ok":true}
+{"t":887187,"ev":"context","why":"unknown","cause":"entered","status":"read","src":"near","lang":"","cur":"en","outcome":"few_letters","letters":11,"mix":[100,0,100,0,100,0],"score":[0,0,0,0],"ms":281,"screen_ms":0,"nodes":139,"kind":50007,"trace":4096,"err":0,"late":0,"wait_ms":266,"hand":3,"app":"explorer","ok":false}

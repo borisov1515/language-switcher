@@ -5,7 +5,9 @@
 //!
 //! Порядок одного чтения.
 //! 1. Элемент с фокусом. Поле пароля не читается вовсе; кнопка, пункт меню, строка списка —
-//!    не место набора, ответ `NotText`.
+//!    не место набора, ответ `NotText`. Строка списка, под которым лежит поле сообщения,
+//!    заменяется этим полем; без такого поля она не место набора, даже если программа
+//!    заявляет у неё изменяемое значение (Qt).
 //! 2. Текст в самом поле у каретки (`Source::Field`): черновик сообщения или документ.
 //! 3. Видимый текст окна над полем в его столбце (`Source::Near`). Сначала в ближайшем
 //!    предке поля, который заметно выше него, затем во всём окне.
@@ -38,10 +40,11 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Variant::{VARIANT, VT_BOOL};
 use windows::Win32::UI::Accessibility::{
     AutomationElementMode_None, CUIAutomation, IUIAutomation, IUIAutomationCacheRequest,
-    IUIAutomationCondition, IUIAutomationElement, IUIAutomationTextPattern,
-    IUIAutomationTreeWalker, IUIAutomationValuePattern, TextPatternRangeEndpoint_End,
-    TextPatternRangeEndpoint_Start, TextUnit_Character, TreeScope_Children, TreeScope_Descendants,
-    UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_IsOffscreenPropertyId,
+    IUIAutomationCondition, IUIAutomationElement, IUIAutomationLegacyIAccessiblePattern,
+    IUIAutomationTextPattern, IUIAutomationTreeWalker, IUIAutomationValuePattern,
+    TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, TextUnit_Character,
+    TreeScope_Children, TreeScope_Descendants, UIA_BoundingRectanglePropertyId,
+    UIA_ControlTypePropertyId, UIA_IsOffscreenPropertyId, UIA_LegacyIAccessiblePatternId,
     UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_TextPatternId, UIA_ValuePatternId,
 };
 use windows::Win32::UI::HiDpi::{
@@ -96,6 +99,10 @@ const MAX_NODES: i32 = 5000;
 const FIELD_BACK: i32 = 400;
 const FIELD_FORWARD: i32 = 200;
 const FIELD_CHARS: i32 = 600;
+/// Абзацы документа, который отдаёт текст только по абзацам (`Uia::paragraph_text`): не больше
+/// стольких соседей с каждой стороны и не дольше стольких миллисекунд на всех.
+const PARAGRAPHS_NEAR: usize = 8;
+const PARAGRAPH_SEARCH: Duration = Duration::from_millis(60);
 /// Меньше стольких букв язык не определяется: в поле, над полем, на снимке.
 const FIELD_LETTERS: u32 = 20;
 const NEAR_LETTERS: u32 = 40;
@@ -220,6 +227,18 @@ fn field_text(el: &IUIAutomationElement) -> Option<String> {
     }
 }
 
+/// Значение элемента по старому интерфейсу доступности (MSAA). `None` — такого интерфейса у
+/// элемента нет. Вызывать только после проверки, что это не пароль.
+fn legacy_value(el: &IUIAutomationElement) -> Option<String> {
+    unsafe {
+        let legacy: IUIAutomationLegacyIAccessiblePattern = el
+            .GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId)
+            .ok()?;
+        let value = wide(&legacy.CurrentValue().ok()?);
+        Some(nearby::tail_chars(&value, FIELD_CHARS as usize).to_string())
+    }
+}
+
 /// Рабочая область окна верхнего уровня в точках экрана.
 fn window_rect(top: HWND) -> Option<Rect> {
     if top.0.is_null() {
@@ -303,6 +322,9 @@ struct Uia {
     /// Списки, под которыми поле сообщения недавно не нашлось: окно, видимая часть списка,
     /// время поиска (`NO_FIELD_FOR`).
     no_field: RefCell<Vec<(isize, Rect, Instant)>>,
+    /// Последний поиск поля под списком оборван по времени (`FIELD_SEARCH`): есть ли поле,
+    /// осталось неизвестно. Предел по числу запросов сюда не входит: он от времени не зависит.
+    search_late: Cell<bool>,
     /// Только числа, для журнала диагностики.
     trace: Cell<u32>,
     kind: Cell<u32>,
@@ -321,6 +343,7 @@ impl Uia {
             visible: None,
             slow: Vec::new(),
             no_field: RefCell::new(Vec::new()),
+            search_late: Cell::new(false),
             trace: Cell::new(0),
             kind: Cell::new(0),
             err: Cell::new(0),
@@ -391,6 +414,65 @@ impl Uia {
                 self.err.set(e.code().0 as u32);
                 None
             }
+        }
+    }
+
+    /// Текст документа, который отдаёт его только по абзацам и только старым интерфейсом
+    /// доступности: LibreOffice Writer (замеры в ВМ 13 декабря: у абзаца с курсором нет ни
+    /// текста, ни значения UI Automation, а экран над ним читается с ошибками и вместе с
+    /// панелями программы). Берётся значение элемента с фокусом и его соседей того же типа,
+    /// если все они лежат прямо в документе. Сосед другого типа не читается: у ссылки на
+    /// странице значением служит адрес. `None` — это не такой абзац или текста нет.
+    fn paragraph_text(
+        &self,
+        el: &IUIAutomationElement,
+        kind: u32,
+        nodes: &mut u32,
+    ) -> Option<String> {
+        let walker = self.walker.as_ref()?;
+        let clock = Instant::now();
+        unsafe {
+            let parent = walker.GetParentElement(el).ok()?;
+            *nodes += 1;
+            if control_type(&parent) != nearby::kind::DOCUMENT {
+                return None;
+            }
+            let own = legacy_value(el)?;
+            let mut chars = own.chars().count();
+            let mut around = |forward: bool| -> Vec<String> {
+                let mut found = Vec::new();
+                let mut cur = el.clone();
+                for _ in 0..PARAGRAPHS_NEAR {
+                    if chars >= FIELD_CHARS as usize || clock.elapsed() >= PARAGRAPH_SEARCH {
+                        break;
+                    }
+                    let next = if forward {
+                        walker.GetNextSiblingElement(&cur)
+                    } else {
+                        walker.GetPreviousSiblingElement(&cur)
+                    };
+                    let Ok(next) = next else {
+                        break;
+                    };
+                    *nodes += 1;
+                    // Абзацы идут подряд: элемент другого типа (таблица, рисунок) или пароль
+                    // обрывает ряд.
+                    if control_type(&next) != kind || is_password(&next) != Some(false) {
+                        break;
+                    }
+                    let Some(value) = legacy_value(&next) else {
+                        break;
+                    };
+                    chars += value.chars().count();
+                    found.push(value);
+                    cur = next;
+                }
+                found
+            };
+            let before = around(false);
+            let after = around(true);
+            let text = nearby::paragraphs(&own, &before, &after, FIELD_CHARS as usize);
+            (!text.trim().is_empty()).then_some(text)
         }
     }
 
@@ -560,8 +642,12 @@ impl Uia {
         };
         let mut queue = std::collections::VecDeque::from([(root.clone(), 0usize)]);
         while let Some((el, depth)) = queue.pop_front() {
-            if *calls >= FIELD_SEARCH_CALLS || clock.elapsed() >= FIELD_SEARCH {
+            let late = clock.elapsed() >= FIELD_SEARCH;
+            if late || *calls >= FIELD_SEARCH_CALLS {
                 self.mark(trace::OUT_OF_TIME);
+                if late {
+                    self.search_late.set(true);
+                }
                 break;
             }
             *calls += 1;
@@ -601,6 +687,7 @@ impl Uia {
         nodes: &mut u32,
     ) -> Option<IUIAutomationElement> {
         let mut searched: Option<Rect> = None;
+        self.search_late.set(false);
         let found = self.search_field_below(el, kind, top, window, nodes, &mut searched);
         if let (None, Some(list)) = (&found, searched) {
             let mut known = self.no_field.borrow_mut();
@@ -658,6 +745,7 @@ impl Uia {
         for step in 0..MAX_DEPTH {
             if clock.elapsed() >= FIELD_SEARCH {
                 self.mark(trace::OUT_OF_TIME);
+                self.search_late.set(true);
                 return None;
             }
             let parent = self.keep(unsafe { walker.GetParentElementBuildCache(&cur, cache) })?;
@@ -787,6 +875,9 @@ impl Uia {
             let field = window
                 .as_ref()
                 .and_then(|window| self.field_below(&el, kind, top, window, nodes));
+            // Поиск не оборван по времени. Об оборванном известно только, что поле не
+            // найдено, и чтение идёт дальше как раньше.
+            let searched = window.is_some() && !self.search_late.get();
             if let Some(field) = field {
                 match is_password(&field) {
                     Some(false) => {}
@@ -796,6 +887,11 @@ impl Uia {
                 self.mark(trace::FIELD_BELOW);
                 kind = nearby::kind::EDIT;
                 el = field;
+            } else if searched && nearby::row_without_field(kind) {
+                // Строка списка, под которым поля нет (список чатов, боковая панель): текст в
+                // неё не набирают, что бы программа ни заявляла об изменяемом значении.
+                self.mark(trace::ROW_NO_FIELD);
+                return (ContextStatus::NotText, Reading::empty());
             }
         }
         let place = nearby::place(kind, || editable_value(&el));
@@ -817,8 +913,18 @@ impl Uia {
         // Долгое первое обращение к UI Automation в предел не засчитывается.
         let clock = Instant::now();
 
-        // Текст в самом поле.
-        let field = field_text(&el).unwrap_or_else(|| {
+        // Текст в самом поле. Место без своего текста может оказаться абзацем документа,
+        // который отдаёт текст по абзацам.
+        let mut field = field_text(&el);
+        let mut paragraph = false;
+        if field.is_none() && place == Place::Generic {
+            field = self.paragraph_text(&el, kind, nodes);
+            paragraph = field.is_some();
+        }
+        if paragraph {
+            self.mark(trace::PARAGRAPH);
+        }
+        let field = field.unwrap_or_else(|| {
             self.mark(trace::NO_FIELD_TEXT);
             String::new()
         });
@@ -840,7 +946,7 @@ impl Uia {
             // Документ: текст у курсора в другом месте того же документа другой, и по нему
             // нельзя судить, что «чат сменился». Отпечаток пустой, ручной выбор раскладки
             // в документе держится (FR-17). У поля сообщения отпечаток по черновику.
-            let print = if tall {
+            let print = if tall || paragraph {
                 Print::default()
             } else {
                 Print::of(field_lines.iter().copied())
@@ -921,6 +1027,9 @@ impl Uia {
         let mixed_above = source == Source::Near
             && found.outcome == Outcome::Mixed
             && above_letters >= NEAR_LETTERS;
+        // Язык, на который указывает основная часть текста программы: спор решается только в
+        // его пользу.
+        let leaning = found.leaning.clone().filter(|_| mixed_above);
         if req.screen {
             // Поле без прямоугольника (VS Code): ищем панель, в которой оно лежит.
             let holder = match (place, input, window.as_ref()) {
@@ -991,9 +1100,19 @@ impl Uia {
                         }
                     }
                     *screen_ms = millis(started).max(1);
-                    // Спор в тексте программы решает только язык, названный по экрану: без
-                    // него остаётся ответ программы с её числами.
-                    let got = got.filter(|(seen_lang, _)| !mixed_above || seen_lang.lang.is_some());
+                    // Спор в тексте программы экран решает только в пользу языка, на который
+                    // указывает основная часть этого текста: значит, спорившие с ним ближайшие
+                    // буквы человеку не видны. Если экран называет другой язык или не называет
+                    // никакого, ближайшие строки и правда на другом языке, и остаётся ответ
+                    // программы «смешанный текст» (ChatGPT владельца 12 декабря: над полем на
+                    // экране английский текст, переписка русская, экран дал английский).
+                    let settled = |seen_lang: &Detection| {
+                        nearby::screen_settles(leaning.as_deref(), seen_lang.lang.as_deref())
+                    };
+                    if mixed_above && got.as_ref().is_some_and(|(s, _)| !settled(s)) {
+                        self.mark(trace::SCREEN_OVERRULED);
+                    }
+                    let got = got.filter(|(seen_lang, _)| !mixed_above || settled(seen_lang));
                     if let Some((seen_lang, lines)) = got {
                         document = shot.document;
                         found = seen_lang;

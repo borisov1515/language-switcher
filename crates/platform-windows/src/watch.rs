@@ -1,5 +1,6 @@
 //! Наблюдатель фокуса: сообщает контроллеру, что окно или элемент с фокусом могли смениться.
-//! Сам ничего не читает и не решает.
+//! Сам ничего не читает и не решает. Ещё запоминает, когда созданы окна верхнего уровня: к только
+//! что созданному окну контроллер некоторое время не обращается (`window_age`).
 
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
@@ -7,11 +8,13 @@ use std::sync::OnceLock;
 use std::thread::JoinHandle;
 use std::time::Duration;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetMessageW, PeekMessageW, PostThreadMessageW, EVENT_OBJECT_FOCUS,
-    EVENT_SYSTEM_FOREGROUND, MSG, PM_NOREMOVE, WINEVENT_OUTOFCONTEXT, WM_QUIT,
+    DispatchMessageW, GetAncestor, GetDesktopWindow, GetMessageW, PeekMessageW, PostThreadMessageW,
+    CHILDID_SELF, EVENT_OBJECT_CREATE, EVENT_OBJECT_FOCUS, EVENT_SYSTEM_FOREGROUND, GA_PARENT, MSG,
+    OBJID_WINDOW, PM_NOREMOVE, WINEVENT_OUTOFCONTEXT, WM_QUIT,
 };
 
 type Notify = Box<dyn Fn() + Send + Sync>;
@@ -27,15 +30,49 @@ pub fn foreground_moves() -> u64 {
     MOVES.load(Ordering::SeqCst)
 }
 
+/// Последние созданные окна верхнего уровня: номер окна и время создания (часы
+/// `GetTickCount64`, как у контроллера). Пишет только поток наблюдателя.
+const BORN_SLOTS: usize = 64;
+static BORN: [AtomicU64; BORN_SLOTS] = [const { AtomicU64::new(0) }; BORN_SLOTS];
+static BORN_AT: [AtomicU64; BORN_SLOTS] = [const { AtomicU64::new(0) }; BORN_SLOTS];
+static BORN_NEXT: AtomicUsize = AtomicUsize::new(0);
+
+/// Сколько мс назад создано окно верхнего уровня `top`, если оно среди последних созданных
+/// после запуска наблюдателя.
+pub fn window_age(top: u64, now: u64) -> Option<u64> {
+    if top == 0 {
+        return None;
+    }
+    (0..BORN_SLOTS)
+        .filter(|&i| BORN[i].load(Ordering::SeqCst) == top)
+        .map(|i| BORN_AT[i].load(Ordering::SeqCst))
+        .max()
+        .map(|at| now.saturating_sub(at))
+}
+
 unsafe extern "system" fn on_event(
     _hook: HWINEVENTHOOK,
     event: u32,
     hwnd: HWND,
-    _object: i32,
-    _child: i32,
+    object: i32,
+    child: i32,
     _thread: u32,
     _time: u32,
 ) {
+    if event == EVENT_OBJECT_CREATE {
+        // Только запомнить: о каждом созданном окне контроллеру сообщать незачем. К самому окну
+        // не обращаемся; родитель берётся из данных системы, окну сообщения не посылаются.
+        if object == OBJID_WINDOW.0
+            && child == CHILDID_SELF as i32
+            && GetAncestor(hwnd, GA_PARENT) == GetDesktopWindow()
+        {
+            let i = BORN_NEXT.fetch_add(1, Ordering::SeqCst) % BORN_SLOTS;
+            BORN[i].store(0, Ordering::SeqCst);
+            BORN_AT[i].store(GetTickCount64(), Ordering::SeqCst);
+            BORN[i].store(hwnd.0 as usize as u64, Ordering::SeqCst);
+        }
+        return;
+    }
     if event == EVENT_SYSTEM_FOREGROUND {
         let front = hwnd.0 as usize;
         if FRONT.swap(front, Ordering::SeqCst) != front {
@@ -64,7 +101,12 @@ impl FocusWatch {
             .spawn(move || unsafe {
                 let mut msg = MSG::default();
                 let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
-                let hooks = [EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_FOCUS].map(|event| {
+                let hooks = [
+                    EVENT_SYSTEM_FOREGROUND,
+                    EVENT_OBJECT_FOCUS,
+                    EVENT_OBJECT_CREATE,
+                ]
+                .map(|event| {
                     SetWinEventHook(
                         event,
                         event,

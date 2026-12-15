@@ -328,6 +328,37 @@ pub fn tail_chars(text: &str, n: usize) -> &str {
         .map_or("", |(at, _)| &text[at..])
 }
 
+/// Текст документа, который отдаёт абзацы по одному (LibreOffice Writer): абзац с курсором и
+/// его соседи. `before` и `after` идут от ближайшего абзаца к дальнему. Строки ответа стоят в
+/// порядке «абзацы ниже, абзацы выше, абзац с курсором»: детектор читает строки с конца, и
+/// ближайшим к курсору считается его абзац, затем текст выше, затем ниже. Всего не больше
+/// `max` знаков: место занимают сначала свой абзац (его конец), потом абзацы выше, потом ниже;
+/// абзац, который не поместился целиком, и все дальше него отбрасываются.
+pub fn paragraphs(own: &str, before: &[String], after: &[String], max: usize) -> String {
+    let own = tail_chars(own, max);
+    let mut room = max - own.chars().count();
+    let mut take = |list: &'_ [String]| -> usize {
+        let mut taken = 0;
+        for text in list {
+            let len = text.chars().count();
+            if len > room {
+                room = 0;
+                break;
+            }
+            room -= len;
+            taken += 1;
+        }
+        taken
+    };
+    let above = take(before);
+    let below = take(after);
+    let mut lines: Vec<&str> = Vec::with_capacity(above + below + 1);
+    lines.extend(after[..below].iter().rev().map(String::as_str));
+    lines.extend(before[..above].iter().rev().map(String::as_str));
+    lines.push(own);
+    lines.join("\n")
+}
+
 /// Непустые строки текста.
 pub fn lines_of(text: &str) -> impl Iterator<Item = &str> {
     text.split(['\r', '\n'])
@@ -360,6 +391,16 @@ pub fn is_tall(input: &Rect, window: Option<&Rect>) -> bool {
 /// идёт в него: программа может пересылать буквы в поле под списком (`field_below`).
 pub fn is_list(kind: u32) -> bool {
     matches!(kind, kind::LIST | kind::LIST_ITEM | kind::DATA_ITEM)
+}
+
+/// Список или его строка с фокусом, под которыми поля сообщения не нашлось (`field_below`):
+/// текст в них не набирают, даже если программа заявляет изменяемое значение (в Qt его
+/// заявляет каждый элемент). Telegram Desktop владельца 12 декабря: после щелчка по чату фокус
+/// встал на строку списка чатов, и «над местом ввода» с экрана был прочитан сам список чатов
+/// (993 буквы), а просмотр окна занял больше секунды. Ячейка таблицы (`DATA_ITEM`) сюда не
+/// входит: в таблицах набирают прямо в ячейку.
+pub fn row_without_field(kind: u32) -> bool {
+    matches!(kind, kind::LIST | kind::LIST_ITEM)
 }
 
 /// В таком элементе поле сообщения ищется дальше, в его детях: окно, панель, группа, «прочее».
@@ -615,6 +656,17 @@ pub fn screen_shot(seen: &Seen, scale_pct: u32) -> Option<Shot> {
         (Some(_), Some(part)) if part.area() * 10 < window.area() * 9 => own(part, false),
         _ => region_of_window(&window).and_then(|rect| own(rect, false)),
     }
+}
+
+/// Решает ли экран спор в тексте программы над полем (`Seen::mixed_above`). `leaning` — язык,
+/// на который указывает основная часть текста программы (`Detection::leaning`), `screen` —
+/// язык, названный по экрану. Спор решён, только если это один и тот же язык: тогда ближайшие
+/// к полю буквы, которые спорили с остальными, на экране не видны (служебные подписи). Если
+/// экран называет другой язык, ближайшие строки на самом деле на нём, и ответа нет, как и
+/// задумано для смеси: в переписке с ChatGPT над полем часто стоит английский текст или код,
+/// а человек пишет по-русски.
+pub fn screen_settles(leaning: Option<&str>, screen: Option<&str>) -> bool {
+    matches!((leaning, screen), (Some(a), Some(b)) if a == b)
 }
 
 /// Каким распознавателем читать экран.
@@ -976,6 +1028,19 @@ mod tests {
     }
 
     #[test]
+    fn screen_settles_a_dispute_only_for_the_language_of_the_rest() {
+        // Основная часть текста русская, ближайшие буквы латинские и невидимые: экран русский.
+        assert!(screen_settles(Some("ru"), Some("ru")));
+        // На экране над полем и правда английский: смесь остаётся смесью.
+        assert!(!screen_settles(Some("ru"), Some("en")));
+        // Украинский вместо русского тоже другой язык.
+        assert!(!screen_settles(Some("ru"), Some("uk")));
+        // Экран язык не назвал или основная часть ни на что не указывает.
+        assert!(!screen_settles(Some("ru"), None));
+        assert!(!screen_settles(None, Some("ru")));
+    }
+
+    #[test]
     fn tabs_and_title_above_a_field_at_the_top_are_not_recognized() {
         // Адресная строка под вкладками: текст в окне есть, над полем только вкладки.
         let address_bar = Rect::new(200, 50, 800, 80);
@@ -1060,6 +1125,29 @@ mod tests {
             ..silent(Place::Text, Some(INPUT), false, Some(30))
         };
         assert_eq!(screen_shot(&file, 100), None);
+    }
+
+    #[test]
+    fn list_row_with_no_field_under_the_list_is_not_a_place_to_type() {
+        // Telegram Desktop: строки списка чатов и боковой панели — ListItem, сам список List.
+        assert!(row_without_field(kind::LIST_ITEM));
+        assert!(row_without_field(kind::LIST));
+        // В ячейку таблицы набирают, поле ввода и документ остаются местом набора.
+        for other in [kind::DATA_ITEM, kind::EDIT, kind::DOCUMENT, 50026] {
+            assert!(!row_without_field(other), "тип {other}");
+        }
+        // Размеры окна владельца 13 декабря: от строки списка чатов поле сообщения не под
+        // списком (оно правее), от бокового списка тоже; под списком сообщений оно есть.
+        let window = Rect::new(0, 0, 3440, 1392);
+        let message_field = Rect::new(1321, 1355, 3350, 1383);
+        let search = Rect::new(83, 33, 1264, 68);
+        let fields = [search, message_field];
+        let chats = Rect::new(72, 78, 1275, 1392);
+        let side = Rect::new(0, 78, 72, 264);
+        let messages = Rect::new(1275, 163, 3440, 1346);
+        assert_eq!(field_below(&chats, &fields, &window, 100), None);
+        assert_eq!(field_below(&side, &fields, &window, 100), None);
+        assert_eq!(field_below(&messages, &fields, &window, 100), Some(1));
     }
 
     #[test]
@@ -1275,5 +1363,45 @@ mod tests {
             Some(Recognizer::Profile)
         );
         assert_eq!(pick_recognizer(&strings(&["en"]), &[]), None);
+    }
+
+    #[test]
+    fn paragraphs_end_with_the_paragraph_of_the_caret() {
+        let text = paragraphs(
+            "свой абзац",
+            &strings(&["выше первый", "выше второй"]),
+            &strings(&["ниже первый", "ниже второй"]),
+            600,
+        );
+        assert_eq!(
+            lines_of(&text).collect::<Vec<_>>(),
+            [
+                "ниже второй",
+                "ниже первый",
+                "выше второй",
+                "выше первый",
+                "свой абзац"
+            ]
+        );
+    }
+
+    #[test]
+    fn paragraphs_drop_the_far_ones_when_there_is_no_room() {
+        // 10 знаков своего абзаца, 11 ближайшего сверху: на дальний и на нижние места нет.
+        let text = paragraphs(
+            "свой абзац",
+            &strings(&["выше первый", "выше второй"]),
+            &strings(&["ниже первый"]),
+            21,
+        );
+        assert_eq!(
+            lines_of(&text).collect::<Vec<_>>(),
+            ["выше первый", "свой абзац"]
+        );
+        // Длинный абзац с курсором режется до своего конца.
+        assert_eq!(paragraphs("начало и конец", &[], &[], 5), "конец");
+        // Пустой абзац с курсором: остаются соседи.
+        let text = paragraphs("", &strings(&["выше"]), &strings(&["ниже"]), 600);
+        assert_eq!(lines_of(&text).collect::<Vec<_>>(), ["ниже", "выше"]);
     }
 }

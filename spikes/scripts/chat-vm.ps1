@@ -2,7 +2,7 @@
 # ЧЕРНОВИК: написан без запуска (в среде автора нет PowerShell и Hyper-V). Что проверить при первом прогоне —
 # в конце этого заголовка, пункты «Проверить».
 #
-#   chat-vm.ps1 -Parts chats,canvas,listbox,tall,hidden,controls,immediate,windows,manual,password,editor,load,word [-Browsers edge,chrome] [-Reps 10]
+#   chat-vm.ps1 -Parts chats,canvas,listbox,tall,hidden,controls,immediate,windows,manual,memory,password,editor,load,word [-Browsers edge,chrome[,firefox]] [-Reps 10]
 #               [-Tag run1] [-PauseMs 400] [-InfoPauses 200,800] [-Cycle ru,uk,en] [-ColdStarts 3]
 #               [-ImmVariants 0/0,0/30,0/60,0/120,250/60,300/60] [-WinSet nru,ven,buk] [-Hotkey auto|altshift|winspace]
 #               [-EditorPauseMs 800] [-LoadClicks 30] [-Seed 20261209] [-ExtraAgentArgs '--chat-recheck 200']
@@ -101,7 +101,7 @@ function Ensure-Other { $t = (Ui @("activate $OutsideWin"))[0]; if (-not $t.ok) 
 $BrowserArgs = @('--start-maximized', '--hide-crash-restore-bubble')
 $Confirmed = 'автоматически, стендом; чтение независимо от программы'
 $LangOf = @{}; foreach ($l in 'en','ru','uk') { $LangOf[[string]$Klid[$l]] = $l }
-$AppName = @{ edge='Microsoft Edge'; chrome='Google Chrome'; notepad='Блокнот (Notepad)'; vscode='VS Code' }
+$AppName = @{ edge='Microsoft Edge'; chrome='Google Chrome'; firefox='Mozilla Firefox'; notepad='Блокнот (Notepad)'; vscode='VS Code' }
 $script:LayoutMode = 'unknown'; $script:CurChat = ''; $script:Geo = $null; $script:DiagName = ''; $script:AgentExtra = ''
 
 # --- таблица «клавиша -> знак» из ядра (crates/core/src/layouts.rs: [en, EN, ru, RU, uk, UK]); разбор как в accuracy-vm-report.ps1
@@ -306,11 +306,86 @@ function Clear-Toast {
 }
 function Press-Hotkey([string]$hk) { if ($hk -eq 'winspace') { Key-WinSpace; Start-Sleep -Milliseconds 400 } else { Key-AltShift }; Start-Sleep -Milliseconds 500 }
 
+# --- Firefox, третий браузер стенда (-Browsers edge,chrome,firefox; с 13 декабря, после разведки spikes/scripts/mx).
+# Профиль свой, C:\ls\firefox-prof: стенд кладёт в него user.js (без страниц первого запуска, без вопроса о браузере по
+# умолчанию, без восстановления вкладок после принудительного закрытия, без обновлений) и, если его ещё нет, xulstore.json
+# (окно развёрнуто). Запуск: firefox.exe -no-remote -profile <папка> <адрес>. Заголовок окна «LS-Spike Chat|inp=…|chat=…
+# — Mozilla Firefox» читается так же, как у Edge и Chrome. Первый запуск с новым профилем дольше обычного: стенд ждёт окно.
+$Firefox = 'C:\Program Files\Mozilla Firefox\firefox.exe'; $FirefoxProf = 'C:\ls\firefox-prof'
+$FirefoxUserJs = @'
+user_pref("browser.aboutwelcome.enabled", false);
+user_pref("browser.preonboarding.enabled", false);
+user_pref("startup.homepage_welcome_url", "");
+user_pref("startup.homepage_welcome_url.additional", "");
+user_pref("startup.homepage_override_url", "");
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("browser.startup.upgradeDialog.enabled", false);
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.sessionstore.resume_from_crash", false);
+user_pref("browser.tabs.warnOnClose", false);
+user_pref("browser.warnOnQuit", false);
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
+user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);
+user_pref("app.update.auto", false);
+user_pref("browser.messaging-system.whatsNewPanel.enabled", false);
+user_pref("browser.newtabpage.enabled", false);
+user_pref("browser.translations.automaticallyPopup", false);
+user_pref("browser.bypassAutoTriggerActions", true);
+'@
+# browser.bypassAutoTriggerActions: Firefox 162 при первом запуске нового профиля сам просит Windows закрепить его на
+# панели задач (сообщение PIN_FIREFOX_TASKBAR_WIN_OS_PROMPT в OnboardingMessageProvider), и Windows показывает уведомление
+# с вопросом «Would you like to pin Firefox to your taskbar?» в правом нижнем углу, поверх поля сообщения. Эта настройка
+# входит в условие того сообщения и выключает его.
+# Уведомление с вопросом (PriorityToastView) само не уходит и по Esc не закрывается; в снимке m4-apps оно уже висит (его
+# вызвал первый запуск Firefox при разведке 13 декабря), и щелчок по полю сообщения попадал в него (прогон ffsmoke, часть
+# manual: «окно уведомления Windows не уходит с переднего плана»). Close-ConsentToast нажимает в нём последнюю кнопку
+# («No, thanks») через UI Automation; к окну браузера этот сценарий не обращается. Возвращает число закрытых уведомлений.
+$ToastCloseFile = 'C:\ls\toast-close.ps1'
+$ToastCloseScript = @'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -Namespace LsStand -Name ToastWin -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);'
+$A = [Windows.Automation.AutomationElement]; $T = [Windows.Automation.TreeScope]; $closed = 0; $h = [IntPtr]::Zero
+foreach ($n in 1..40) {
+  $h = [LsStand.ToastWin]::FindWindowEx([IntPtr]::Zero, $h, 'Windows.UI.Core.CoreWindow', [NullString]::Value); if ($h -eq [IntPtr]::Zero) { break }
+  try {
+    $v = $A::FromHandle($h).FindFirst($T::Descendants, (New-Object Windows.Automation.PropertyCondition($A::AutomationIdProperty, 'PriorityToastView')))
+    if (-not $v) { continue }
+    $b = $v.FindAll($T::Descendants, (New-Object Windows.Automation.PropertyCondition($A::AutomationIdProperty, 'VerbButton')))
+    if ($b.Count -gt 0) { $b[$b.Count - 1].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); $closed++ }
+  } catch { }
+}
+"closed=$closed"
+'@
+function Close-ConsentToast {
+  G { param($p, $t) [IO.File]::WriteAllText($p, $t, (New-Object Text.UTF8Encoding($false))) } @($ToastCloseFile, $ToastCloseScript)
+  $o = & "$VmDir\guest-ui.ps1" -Exe 'powershell.exe' -Arguments "-NoProfile -ExecutionPolicy Bypass -File $ToastCloseFile" -Wait -TimeoutSec 60
+  if ("$o" -match 'closed=(\d+)') { [int]$Matches[1] } else { throw "стенд: сценарий закрытия уведомления Windows не ответил ($o)" }
+}
+$FirefoxXul = '{"chrome://browser/content/browser.xhtml":{"main-window":{"screenX":"0","screenY":"0","width":"1024","height":"728","sizemode":"maximized"}}}'
+# Запуск браузера стенда с одной страницей: Edge и Chrome — как раньше (Start-Browser из c-lib.ps1), Firefox — здесь.
+function Start-StandBrowser([string]$br, [string]$url) {
+  if ($br -ne 'firefox') { Stop-Procs @('firefox'); Start-Browser $br ($BrowserArgs + @($url)); return }
+  Stop-Procs @('chrome', 'msedge', 'firefox'); Start-Sleep 2
+  $has = [bool](G { param($exe, $prof, $js, $xul)
+      if (-not (Test-Path $exe)) { return $false }
+      New-Item -ItemType Directory -Force $prof | Out-Null
+      $enc = New-Object Text.UTF8Encoding($false)
+      [IO.File]::WriteAllText((Join-Path $prof 'user.js'), $js, $enc)
+      if (-not (Test-Path (Join-Path $prof 'xulstore.json'))) { [IO.File]::WriteAllText((Join-Path $prof 'xulstore.json'), $xul, $enc) }
+      $true } @($Firefox, $FirefoxProf, $FirefoxUserJs, $FirefoxXul))
+  if (-not $has) { throw "стенд: Firefox в ВМ не установлен ($Firefox)" }
+  if (Close-ConsentToast) { Start-Sleep 1 }   # уведомление с вопросом, оставшееся с прошлого запуска или из снимка
+  & "$VmDir\guest-ui.ps1" -Exe $Firefox -Arguments "-no-remote -profile $FirefoxProf $url"
+  Start-Sleep 8
+  foreach ($n in 1..11) { if ((Ui @("activate $BrowserWin"))[0].ok) { break }; Start-Sleep 2 }
+}
+
 # --- браузер со страницей чата в режиме стенда
 # Окно развёрнуто (--start-maximized); профиль и остановка прежних браузеров — как в Start-Browser (c-lib.ps1).
 # К UI Automation стенд не обращается: первым читателем дерева браузера должен быть агент.
 function Start-ChatBrowser([string]$br, [string]$mode) {
-  Start-Browser $br ($BrowserArgs + @($ChatUrl + '?stand=' + $mode))
+  Start-StandBrowser $br ($ChatUrl + '?stand=' + $mode)
   if ((Ui @('activate "Restore pages"'))[0].ok) { Key-Esc; Start-Sleep -Milliseconds 800; if ((Ui @('activate "Restore pages"'))[0].ok) { throw 'стенд: окно браузера «Restore pages» не закрылось' } }
   $f = Activate $BrowserWin 800
   if ($f.title -notlike '*LS-Spike Chat*') { throw "стенд: страница чата не на переднем плане ($($f.exe) [$($f.title)])" }
@@ -384,7 +459,7 @@ function Ensure-WrongStart([string]$to) {
 }
 # Общая подготовка частей со страницей чата: браузер, калибровка (агент ещё не запущен), режим раскладки, агент
 function Setup-Browser([string]$br, [string]$mode, [string]$log, [string]$extra = '') {
-  Stop-LsAgent; Stop-Procs @('notepad', 'Code', 'KeePassXC'); Ensure-Other
+  Stop-LsAgent; Stop-Procs @('notepad', 'Code', 'KeePassXC', 'firefox'); Ensure-Other
   $f = Start-ChatBrowser $br $mode
   "$br`: $($f.exe) [$($f.title)] версия $($AppVer[$br])"
   "  " + (Calibrate-Geo)
@@ -411,7 +486,7 @@ function Chat-Trial([string]$br, [string]$to, [int]$pause, [string]$id, [bool]$c
   $bad = if ($now -ne $to) { 'щелчок не открыл нужный чат' } elseif ($f0.layout -eq $Klid[$to]) { 'начальная раскладка совпала с ожидаемой' } else { '' }
   $ok = (-not $bad) -and ($r.fg.layout -eq $Klid[$to]) -and ($r.text -ceq $Probe[$to])
   $cp = if ($script:ChatPart) { $script:ChatPart } else { 'chats' }
-  $fieldNote = if ($cp -eq 'listbox') { 'textarea #inp, фокус после щелчка на списке сообщений role=listbox (chat.html?stand=1-lb-cv: сообщения нарисованы на холсте, интерфейс английский)' } elseif ($cp -eq 'tall') { 'textarea #inp (chat.html?stand=1-cv-gp: сообщения нарисованы на холсте, между ними и полем пустой блок 392 точки, интерфейс английский)' } elseif ($cp -eq 'hidden') { 'textarea #inp (chat.html?stand=1-sr: у каждого сообщения невидимая английская подпись sr-only, сообщения прижаты к полю, интерфейс английский)' } elseif ($cp -eq 'canvas') { 'textarea #inp (chat.html?stand=1-cv: сообщения нарисованы на холсте, интерфейс английский)' } else { 'textarea #inp (chat.html, режим стенда, интерфейс английский)' }
+  $fieldNote = if ($cp -eq 'listbox') { 'textarea #inp, фокус после щелчка на списке сообщений role=listbox (chat.html?stand=1-lb-cv: сообщения нарисованы на холсте, интерфейс английский)' } elseif ($cp -eq 'tall') { 'textarea #inp (chat.html?stand=1-cv-gp: сообщения нарисованы на холсте, между ними и полем пустой блок 392 точки, интерфейс английский)' } elseif ($cp -eq 'hidden') { 'textarea #inp (chat.html?stand=1-sr: у последнего сообщения невидимая английская подпись sr-only, сообщения прижаты к полю, интерфейс английский)' } elseif ($cp -eq 'canvas') { 'textarea #inp (chat.html?stand=1-cv: сообщения нарисованы на холсте, интерфейс английский)' } else { 'textarea #inp (chat.html, режим стенда, интерфейс английский)' }
   Rec $cp ([ordered]@{ part=$cp; id=$id; app=$AppName[$br]; exe=$r.fg.exe; version=$AppVer[$br]; field=$fieldNote
     action='щелчок мышью по кнопке чата, пауза, клавиша 0x1F'; from_chat=$prev; to_chat=$to; cold=$cold; pause_ms=$pause; pause_real_ms=$real; idle_ms=$idle
     start_layout=$f0.layout; start_fixed=$st.fixed; expected_lang=$to; expected_layout=$Klid[$to]; observed_layout=$r.fg.layout; expected_char=$Probe[$to]; observed_char=$r.text
@@ -528,7 +603,7 @@ function Close-VscToast([string]$win) {
 function Open-Windows([string[]]$names) {
   $defs = @($names | % { if (-not $WinDef.ContainsKey($_)) { throw "стенд: неизвестное окно $_ (есть: $($WinDef.Keys -join ', '))" }; $WinDef[$_] })
   if (@($defs | ? { $_.app -eq 'vscode' }).Count -gt 1) { throw 'стенд: два файла VS Code откроются вкладками одного окна; оставьте в наборе одно окно VS Code' }
-  Stop-LsAgent; Stop-Procs @('notepad', 'Code', 'chrome', 'msedge', 'KeePassXC'); Start-Sleep 2; Ensure-Other
+  Stop-LsAgent; Stop-Procs @('notepad', 'Code', 'chrome', 'msedge', 'firefox', 'KeePassXC'); Start-Sleep 2; Ensure-Other
   # Блокнот Windows 11 помнит несохранённые вкладки: после принудительного закрытия открывает прежний документ с пометкой
   # «изменён» и ставит фокус не в текст (InputSiteWindowClass). Память вкладок стирается перед запуском.
   G { Get-ChildItem 'C:\Users\*\AppData\Local\Packages\Microsoft.WindowsNotepad_*\LocalState' -Directory -ErrorAction SilentlyContinue | % { Remove-Item (Join-Path $_.FullName 'TabState\*'), (Join-Path $_.FullName 'WindowState\*') -Recurse -Force -ErrorAction SilentlyContinue } }
@@ -576,7 +651,7 @@ function Enter-Trial($d, [int]$pause, [string]$webField = 'inp') {
 # Версии программ в ВМ (для записей и отчёта)
 function Get-AppVersions {
   G { $v = @{}
-      foreach ($kv in @(@('edge', 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'), @('chrome', 'C:\Program Files\Google\Chrome\Application\chrome.exe'), @('vscode', 'C:\ls\apps\vscode\Code.exe'))) {
+      foreach ($kv in @(@('edge', 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'), @('chrome', 'C:\Program Files\Google\Chrome\Application\chrome.exe'), @('firefox', 'C:\Program Files\Mozilla Firefox\firefox.exe'), @('vscode', 'C:\ls\apps\vscode\Code.exe'))) {
         if (Test-Path $kv[1]) { $v[$kv[0]] = [string](Get-Item $kv[1]).VersionInfo.ProductVersion } }
       # -ErrorAction SilentlyContinue: ошибка без остановки в ВМ на хосте (где $ErrorActionPreference = Stop) оборвала бы стенд
       try { $v['notepad'] = [string](Get-AppxPackage Microsoft.WindowsNotepad -ErrorAction SilentlyContinue | Select-Object -First 1).Version } catch { $v['notepad'] = '' }
@@ -587,7 +662,7 @@ function Get-AppVersions {
 function Cpu-Of([string[]]$names) {
   [double](G { param($list) $sum = 0.0; foreach ($p in (Get-Process -Name ($list -split ',') -ErrorAction SilentlyContinue)) { try { $sum += $p.TotalProcessorTime.TotalSeconds } catch { } }; $sum } @($names -join ','))
 }
-function Browser-Proc([string]$br) { if ($br -eq 'edge') { 'msedge' } else { 'chrome' } }
+function Browser-Proc([string]$br) { if ($br -eq 'edge') { 'msedge' } elseif ($br -eq 'firefox') { 'firefox' } else { 'chrome' } }
 
 # --- части
 # Часть canvas — та же, но страница открыта с ?stand=1-cv: сообщения нарисованы на холсте, программа их текст не отдаёт
@@ -598,33 +673,33 @@ function Browser-Proc([string]$br) { if ($br -eq 'edge') { 'msedge' } else { 'ch
 # Часть tall — страница с ?stand=1-cv-gp: сообщения на холсте, под ними пустой блок 392 точки, так что в обычной области
 # распознавания (400 точек над полем) букв нет и программа должна распознать область повыше (признак 67108864 в trace).
 # Третья проба владельца 11 декабря: в Telegram над полем 6–19 букв. Записи идут с part=tall.
-# Часть hidden — страница с ?stand=1-sr: сообщения обычным текстом, у каждого невидимая английская подпись для программ чтения
-# с экрана. Программа отдаёт над полем больше 250 букв, ближайшие в основном латинские, и для русского и украинского чатов язык
-# по ним не называется (смесь); программа должна спросить экран (признак 134217728 в trace, src=screen). Окно Claude владельца
-# 11 декабря. Записи идут с part=hidden.
+# Часть hidden — страница с ?stand=1-sr: сообщения обычным текстом, у последнего невидимая английская подпись для программ чтения
+# с экрана. Ближайшие к полю буквы, отданные программой, в основном латинские, остальной текст на языке чата, и для русского и
+# украинского чатов язык по ним не называется (смесь); программа должна спросить экран (признак 134217728 в trace, src=screen) и
+# принять его ответ, потому что он совпадает с языком остального текста. Окно Claude владельца 11 декабря. Записи идут с part=hidden.
 function Run-Chats([string]$br, [string]$part = 'chats', [string]$mode = '1') {
   $script:ChatPart = $part
-  $rnd = New-Object Random ($Seed + 1000 * ([array]::IndexOf(@('edge','chrome'), $br) + 1))
+  $rnd = New-Object Random ($Seed + 1000 * ([array]::IndexOf(@('edge','chrome','firefox'), $br) + 1))
   Setup-Browser $br $mode "$part-$br"
   # Холодные запуски: браузер запускается заново при работающем агенте; первая же попытка — щелчок по чату.
   # Координаты кнопок — из калибровки первого запуска (окно развёрнуто, страница та же); промах виден по chat=.
   for ($c = 0; $c -lt $ColdStarts; $c++) {
     $to = $Cycle[$c % $Cycle.Count]; $w = @('en','ru','uk' | ? { $_ -ne $to })[$c % 2]
-    Start-Browser $br ($BrowserArgs + @($ChatUrl + '?stand=' + $mode))
+    Start-StandBrowser $br ($ChatUrl + '?stand=' + $mode)
     $null = Set-OutsideLayout $Klid[$w]
     $f = Activate $BrowserWin 1500
     if ($f.title -notlike '*LS-Spike Chat*') { throw "стенд: после перезапуска страница чата не на переднем плане ($($f.exe) [$($f.title)])" }
     $script:CurChat = ''
     Chat-Trial $br $to $PauseMs "$br-cold$($c + 1)" $true $rnd
   }
-  $t0 = Get-Date; $cpuB = Cpu-Of @(Browser-Proc $br); $cpuA = Cpu-Of @('ls-agent'); $n = 0
+  $t0 = Get-Date; $cpuB = Cpu-Of @(Browser-Proc $br); $cpuA = Cpu-Of @('ls-agent', 'typoglot'); $n = 0
   foreach ($pause in (@($PauseMs) + @($InfoPauses))) {
     for ($k = 0; $k -lt $Reps * $Cycle.Count; $k++) { Chat-Trial $br (Next-Chat) $pause "$br-p$pause-$($k + 1)" $false $rnd; $n++ }
   }
   # Нагрузка за серию (NFR-04, справочно): секунды процессора браузера и агента
   $sec = ((Get-Date) - $t0).TotalSeconds
-  Rec 'load' ([ordered]@{ part='load'; phase='chats'; app=$AppName[$br]; version=$AppVer[$br]; agent='ls-agent --chat'; clicks=$n; seconds=[math]::Round($sec, 1)
-    browser_cpu_s=[math]::Round((Cpu-Of @(Browser-Proc $br)) - $cpuB, 2); agent_cpu_s=[math]::Round((Cpu-Of @('ls-agent')) - $cpuA, 2); verified_by='Get-Process в ВМ, TotalProcessorTime до и после' })
+  Rec 'load' ([ordered]@{ part='load'; phase='chats'; app=$AppName[$br]; version=$AppVer[$br]; agent=$(if ($App) { 'typoglot --background' } else { 'ls-agent --chat' }); clicks=$n; seconds=[math]::Round($sec, 1)
+    browser_cpu_s=[math]::Round((Cpu-Of @(Browser-Proc $br)) - $cpuB, 2); agent_cpu_s=[math]::Round((Cpu-Of @('ls-agent', 'typoglot')) - $cpuA, 2); verified_by='Get-Process в ВМ, TotalProcessorTime до и после' })
   End-Part @(Browser-Proc $br)
 }
 
@@ -662,7 +737,7 @@ function Run-Controls([string]$br) {
 }
 
 function Run-Immediate([string]$br) {
-  $rnd = New-Object Random ($Seed + 2000 + 100 * ([array]::IndexOf(@('edge','chrome'), $br) + 1))
+  $rnd = New-Object Random ($Seed + 2000 + 100 * ([array]::IndexOf(@('edge','chrome','firefox'), $br) + 1))
   Setup-Browser $br '1' "immediate-$br"
   foreach ($v in $ImmVariants) {
     $lead = [int]($v -split '/')[0]; $gap = [int]($v -split '/')[1]
@@ -700,7 +775,7 @@ function Run-Windows {
       "windows {0}#{1}: ok={2}{3} начало {4} ждали {5} стало {6} знак [{7}] {8}| {9}" -f $d.win, $rep, $ok, $(if ($bad) { " НЕДЕЙСТВИТЕЛЬНА ($bad)" } else { '' }), $LangOf[[string]$pre.layout], $d.lang, $LangOf[[string]$e.fg.layout], $e.char, $e.note, (Ctx-Sum $e.dg.ctx)
     }
   }
-  End-Part @('notepad', 'Code', 'chrome', 'msedge')
+  End-Part @('notepad', 'Code', 'chrome', 'msedge', 'firefox')
 }
 
 # manual (FR-17): в русском чате человек сам меняет раскладку горячей клавишей и набирает слово; затем
@@ -714,6 +789,11 @@ function Run-Manual([string]$br) {
   Start-Sleep 6; if (Clear-Toast) { '  уведомление Windows закрыто' }   # если уведомление всё же показано — дать ему уйти
   $field = 'textarea #inp (chat.html, режим стенда)'
   foreach ($rep in 1..$Reps) {
+    # Слово после ручной смены каждый повтор набирается в одном и том же чате ru. С правилом «память чата главнее чтения»
+    # (ADR-039) три таких слова подряд сделали бы язык этого чата языком ручной раскладки, и с четвёртого повтора часть
+    # проверяла бы уже память чата, а не FR-17. Поэтому программа перед каждым повтором запускается заново (память пуста);
+    # память чата проверяет часть memory.
+    if ($rep -gt 1) { $null = Start-ChatAgent "manual-$br" $script:AgentExtra -Keep }
     $null = Activate $BrowserWin 700
     $null = Open-Chat 'ru'; Start-Sleep -Milliseconds 900
     $fa = (Ui @('fg'))[0]; $null = Diag-Take
@@ -778,6 +858,107 @@ function Run-Manual([string]$br) {
       verified_by='раскладка — ls-spike fg; знак и открытый чат — заголовок окна страницы (inp=…, chat=…)' })
     "$br manual #$rep other_chat: ok=$ok$(if ($bad) { " НЕДЕЙСТВИТЕЛЬНА ($bad)" }) чат $third, стало $($LangOf[[string]$r.fg.layout]) знак [$($r.text)] | $(Ctx-Sum $dg.ctx)"
     if ($now -ne $third) { $null = Calibrate-Geo }
+  }
+  End-Part @(Browser-Proc $br)
+}
+
+# memory (ADR-039, «Память чата главнее чтения»; решение владельца 13 декабря). В чате языка A человек сам меняет
+# раскладку на X и набирает три слова на X. Затем:
+#   typed  — слова набраны как есть, раскладка осталась X;
+#   away   — щелчок по чату B (язык не A и не X): включается язык его переписки, B;
+#   back   — щелчок обратно по чату A: раскладка должна стать X, а не A, в журнале src=chat_memory;
+#   window — уход в Проводник (там включается раскладка B) и возврат Alt+Tab: снова X.
+# Каждый четвёртый повтор контрольный: слов два, памяти чата нет, и в шагах back и window действует чтение (язык A,
+# записи src=chat_memory в журнале быть не должно). Чат A идёт по кругу ru, uk, en; X — первая раскладка после A по
+# горячей клавише. Программа перед каждым повтором запускается заново: память повтора пустая.
+# Слова — настоящие слова своего языка, записаны клавишами US-раскладки (привет завтра когда; привіт тільки після);
+# что программа засчитывает их языку раскладки, проверяет тест crates/sim/tests/stand.rs.
+$MemWords = @{ en=@('hello','tomorrow','thanks'); ru=@('ghbdtn','pfdnhf','rjulf'); uk=@('ghbdsn','nskmrb','gsckz') }
+function Run-Memory([string]$br) {
+  Setup-Browser $br '1' "memory-$br"
+  Mute-InputToast
+  $hk = Detect-Hotkey
+  "  горячая клавиша смены раскладки: $hk"
+  Start-Sleep 6; if (Clear-Toast) { '  уведомление Windows закрыто' }
+  $field = 'textarea #inp (chat.html, режим стенда, интерфейс английский)'
+  $three = @('ru', 'uk', 'en')
+  foreach ($rep in 1..$Reps) {
+    if ($rep -gt 1) { $null = Start-ChatAgent "memory-$br" $script:AgentExtra -Keep }
+    $a = $three[($rep - 1) % 3]; $count = if ($rep % 4 -eq 0) { 2 } else { 3 }
+    $null = Activate $BrowserWin 700
+    if ($script:CurChat -eq $a) { $null = Open-Chat (@($three | ? { $_ -ne $a })[0]); Start-Sleep -Milliseconds 900 }
+    $null = Open-Chat $a; Start-Sleep -Milliseconds 900
+    $fa = (Ui @('fg'))[0]; $null = Diag-Take
+    # ручная смена: раскладка должна стать не языком чата
+    $fm = $fa; $presses = 0
+    if ($fa.layout -eq $Klid[$a]) { do { Press-Hotkey $hk; $presses++; $fm = (Ui @('fg'))[0] } while ($fm.layout -eq $Klid[$a] -and $presses -lt 3) }
+    $x = $LangOf[[string]$fm.layout]
+    $bad = if ($fa.layout -ne $Klid[$a]) { 'язык чата не включился до ручной смены' } elseif (-not $x -or $x -eq $a -or $fm.title -notlike '*LS-Spike Chat*') { 'горячая клавиша не дала раскладку, отличную от языка чата' } else { '' }
+    if ($bad) {
+      Rec 'memory' ([ordered]@{ part='memory'; id="$br-$rep-typed"; step='typed'; app=$AppName[$br]; version=$AppVer[$br]; field=$field; chat=$a; words=$count; hotkey=$hk; presses=$presses; auto_layout=$fa.layout; observed_layout=$fm.layout; valid=$false; invalid_why=$bad; ok=$false; context=@(); diag=@(); verified_by='ls-spike fg' })
+      "$br memory #$rep`: НЕДЕЙСТВИТЕЛЬНА ($bad), чат $a, раскладка до $($fa.layout), после $presses нажатий $hk $($fm.layout)"; continue
+    }
+    $b = @($three | ? { $_ -ne $a -and $_ -ne $x })[0]
+    $exp = if ($count -ge 3) { $x } else { $a }
+    $words = @($MemWords[$x] | Select-Object -First $count); $expText = (@($words | % { Render $_ $x }) -join ' ') + ' '
+    foreach ($w in $words) { Type-Keys ($w + ' ') 60; Start-Sleep -Milliseconds 300 }
+    Start-Sleep -Milliseconds 400
+    $r = Read-Inp 'inp'; $dg = Diag-Take
+    $ok = ($r.fg.layout -eq $Klid[$x]) -and ($r.text -ceq $expText)
+    Rec 'memory' ([ordered]@{ part='memory'; id="$br-$rep-typed"; step='typed'; app=$AppName[$br]; exe=$r.fg.exe; version=$AppVer[$br]; field=$field; action="в чате $a`: $hk x$presses, $count слова на $x через пробел"; chat=$a; words=$count; hotkey=$hk; presses=$presses
+      auto_layout=$fa.layout; typed_lang=$x; expected_layout=$Klid[$x]; observed_layout=$r.fg.layout; expected_text=$expText; observed_text=$r.text; valid=$true; invalid_why=''; ok=$ok; context=@($dg.ctx); diag=@($dg.other)
+      verified_by='раскладка — ls-spike fg; текст — заголовок окна страницы (inp=…)' })
+    "$br memory #$rep typed: ok=$ok чат $a, рукой $x, слов $count, текст [$($r.text)] | $(Ctx-Sum $dg.ctx)"
+    if (-not $ok) { continue }   # слова не набрались как есть: дальше проверять нечего, повтор засчитан как сбой
+
+    # away: другой чат (язык не A и не X) — включается язык его переписки
+    $xy = Geo-Point $b; $null = Diag-Take
+    Mouse-Click $xy[0] $xy[1]; $sw = [Diagnostics.Stopwatch]::StartNew(); Wait-Until $sw $PauseMs; $real = [int]$sw.Elapsed.TotalMilliseconds
+    Key-Probe; Start-Sleep -Milliseconds 350
+    $r = Read-Inp 'inp'; $dg = Diag-Take
+    $now = Title-Chat $r.fg.title; $script:CurChat = $now
+    $bad = if ($now -ne $b) { 'щелчок не открыл нужный чат' } else { '' }
+    $ok = (-not $bad) -and ($r.fg.layout -eq $Klid[$b]) -and ($r.text -ceq $Probe[$b])
+    Rec 'memory' ([ordered]@{ part='memory'; id="$br-$rep-away"; step='away'; app=$AppName[$br]; exe=$r.fg.exe; version=$AppVer[$br]; field=$field; action='щелчок мышью по кнопке другого чата, пауза, клавиша 0x1F'; chat=$a; words=$count; typed_lang=$x; to_chat=$b; pause_ms=$PauseMs; pause_real_ms=$real
+      start_layout=$Klid[$x]; expected_layout=$Klid[$b]; observed_layout=$r.fg.layout; expected_char=$Probe[$b]; observed_char=$r.text; chat_after=$now; valid=(-not $bad); invalid_why=$bad; ok=$ok; context=@($dg.ctx); diag=@($dg.other)
+      verified_by='раскладка — ls-spike fg; знак и открытый чат — заголовок окна страницы (inp=…, chat=…)' })
+    "$br memory #$rep away: ok=$ok$(if ($bad) { " НЕДЕЙСТВИТЕЛЬНА ($bad)" }) чат $b, стало $($LangOf[[string]$r.fg.layout]) знак [$($r.text)] | $(Ctx-Sum $dg.ctx)"
+    if ($now -ne $b) { $null = Calibrate-Geo; continue }
+
+    # back: обратно в чат A. Три слова на X — раскладка X по памяти чата; два слова — язык переписки A.
+    Start-Sleep -Milliseconds 700   # повторные чтения после прошлого щелчка закончились
+    $f0 = (Ui @('fg'))[0]; $xy = Geo-Point $a; $null = Diag-Take
+    Mouse-Click $xy[0] $xy[1]; $sw = [Diagnostics.Stopwatch]::StartNew(); Wait-Until $sw $PauseMs; $real = [int]$sw.Elapsed.TotalMilliseconds
+    Key-Probe; Start-Sleep -Milliseconds 350
+    $r = Read-Inp 'inp'; $dg = Diag-Take
+    $now = Title-Chat $r.fg.title; $script:CurChat = $now
+    $mem = @(@($dg.ctx) | ? { $_.src -eq 'chat_memory' }).Count -gt 0
+    $bad = if ($now -ne $a) { 'щелчок не открыл нужный чат' } elseif ($f0.layout -eq $Klid[$exp]) { 'начальная раскладка совпала с ожидаемой' } else { '' }
+    $ok = (-not $bad) -and ($r.fg.layout -eq $Klid[$exp]) -and ($r.text -ceq $Probe[$exp]) -and ($mem -eq ($count -ge 3))
+    Rec 'memory' ([ordered]@{ part='memory'; id="$br-$rep-back"; step='back'; app=$AppName[$br]; exe=$r.fg.exe; version=$AppVer[$br]; field=$field; action='щелчок мышью по кнопке прежнего чата, пауза, клавиша 0x1F'; chat=$a; words=$count; typed_lang=$x; from_chat=$b; pause_ms=$PauseMs; pause_real_ms=$real
+      start_layout=$f0.layout; expected_lang=$exp; expected_layout=$Klid[$exp]; observed_layout=$r.fg.layout; expected_char=$Probe[$exp]; observed_char=$r.text; expected_chat_memory=($count -ge 3); journal_chat_memory=$mem; chat_after=$now
+      valid=(-not $bad); invalid_why=$bad; ok=$ok; context=@($dg.ctx); diag=@($dg.other)
+      verified_by='раскладка — ls-spike fg; знак и открытый чат — заголовок окна страницы (inp=…, chat=…); источник решения — журнал программы (src)' })
+    "$br memory #$rep back: ok=$ok$(if ($bad) { " НЕДЕЙСТВИТЕЛЬНА ($bad)" }) чат $a, слов $count, ждали $exp, стало $($LangOf[[string]$r.fg.layout]) знак [$($r.text)] память чата в журнале: $mem | $(Ctx-Sum $dg.ctx)"
+    if ($now -ne $a) { $null = Calibrate-Geo; continue }
+    $base = $r.text
+
+    # window: фокус в Проводник (там раскладка B), обратно настоящим Alt+Tab — раскладка та же, что в шаге back
+    $pre = Set-OutsideLayout $Klid[$b]; $null = Diag-Take
+    Key-AltTab; $sw = [Diagnostics.Stopwatch]::StartNew(); Wait-Until $sw $PauseMs; $real = [int]$sw.Elapsed.TotalMilliseconds
+    Key-Probe; Start-Sleep -Milliseconds 350
+    $r = Read-Inp 'inp'; $dg = Diag-Take
+    $back = ($r.fg.title -like '*LS-Spike Chat*')
+    $got = if ($r.text.Length -gt $base.Length) { $r.text.Substring($base.Length) } else { '' }
+    $mem = @(@($dg.ctx) | ? { $_.src -eq 'chat_memory' }).Count -gt 0
+    $bad = if (-not $back) { 'Alt+Tab привёл в другое окно' } else { '' }
+    $ok = (-not $bad) -and ($r.fg.layout -eq $Klid[$exp]) -and ($got -ceq $Probe[$exp]) -and ($mem -eq ($count -ge 3))
+    Rec 'memory' ([ordered]@{ part='memory'; id="$br-$rep-window"; step='window'; app=$AppName[$br]; exe=$r.fg.exe; version=$AppVer[$br]; field=$field; action='в Проводник и обратно (Alt+Tab), пауза, клавиша 0x1F'; chat=$a; words=$count; typed_lang=$x; pause_ms=$PauseMs; pause_real_ms=$real
+      outside_layout=$pre.layout; expected_lang=$exp; expected_layout=$Klid[$exp]; observed_layout=$r.fg.layout; expected_char=$Probe[$exp]; observed_char=$got; expected_chat_memory=($count -ge 3); journal_chat_memory=$mem; chat_after=(Title-Chat $r.fg.title)
+      valid=(-not $bad); invalid_why=$bad; ok=$ok; context=@($dg.ctx); diag=@($dg.other)
+      verified_by='раскладка — ls-spike fg; знак — заголовок окна страницы (inp=…); источник решения — журнал программы (src)' })
+    "$br memory #$rep window: ok=$ok$(if ($bad) { " НЕДЕЙСТВИТЕЛЬНА ($bad)" }) снаружи $b, ждали $exp, стало $($LangOf[[string]$r.fg.layout]) знак [$got] память чата в журнале: $mem | $(Ctx-Sum $dg.ctx)"
+    if (-not $back) { $null = Activate $BrowserWin 900 }
   }
   End-Part @(Browser-Proc $br)
 }
@@ -849,18 +1030,18 @@ function Run-Load([string]$br) {
   $script:DiagName = ''; $script:AgentArgs = ''
   foreach ($phase in 'no_agent', 'agent') {
     if ($phase -eq 'agent') { $script:AgentExtra = ''; "  " + (Start-ChatAgent "load-$br"); $null = Activate $BrowserWin 800 }
-    $t0 = Get-Date; $cpuB = Cpu-Of @(Browser-Proc $br); $cpuA = Cpu-Of @('ls-agent')
+    $t0 = Get-Date; $cpuB = Cpu-Of @(Browser-Proc $br); $cpuA = Cpu-Of @('ls-agent', 'typoglot')
     for ($k = 0; $k -lt $LoadClicks; $k++) { $to = Next-Chat; Click-El $to; $script:CurChat = $to; Start-Sleep -Milliseconds 600; Key-Probe; Start-Sleep -Milliseconds 750 }
     $sec = ((Get-Date) - $t0).TotalSeconds
     $o = [ordered]@{ part='load'; phase=$phase; app=$AppName[$br]; version=$AppVer[$br]; agent=$(if ($phase -eq 'agent') { 'ls-agent --chat' } else { 'не запущен' }); clicks=$LoadClicks; seconds=[math]::Round($sec, 1)
-      browser_cpu_s=[math]::Round((Cpu-Of @(Browser-Proc $br)) - $cpuB, 2); agent_cpu_s=[math]::Round((Cpu-Of @('ls-agent')) - $cpuA, 2); verified_by='Get-Process в ВМ, TotalProcessorTime до и после' }
+      browser_cpu_s=[math]::Round((Cpu-Of @(Browser-Proc $br)) - $cpuB, 2); agent_cpu_s=[math]::Round((Cpu-Of @('ls-agent', 'typoglot')) - $cpuA, 2); verified_by='Get-Process в ВМ, TotalProcessorTime до и после' }
     Rec 'load' $o
     "$br load $phase`: щелчков $LoadClicks за $($o['seconds']) с; процессор браузера $($o['browser_cpu_s']) с, агента $($o['agent_cpu_s']) с"
   }
-  $t0 = Get-Date; $cpuB = Cpu-Of @(Browser-Proc $br); $cpuA = Cpu-Of @('ls-agent')
+  $t0 = Get-Date; $cpuB = Cpu-Of @(Browser-Proc $br); $cpuA = Cpu-Of @('ls-agent', 'typoglot')
   Start-Sleep 30
-  $o = [ordered]@{ part='load'; phase='idle'; app=$AppName[$br]; version=$AppVer[$br]; agent='ls-agent --chat'; clicks=0; seconds=[math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
-    browser_cpu_s=[math]::Round((Cpu-Of @(Browser-Proc $br)) - $cpuB, 2); agent_cpu_s=[math]::Round((Cpu-Of @('ls-agent')) - $cpuA, 2); verified_by='Get-Process в ВМ, TotalProcessorTime до и после' }
+  $o = [ordered]@{ part='load'; phase='idle'; app=$AppName[$br]; version=$AppVer[$br]; agent=$(if ($App) { 'typoglot --background' } else { 'ls-agent --chat' }); clicks=0; seconds=[math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
+    browser_cpu_s=[math]::Round((Cpu-Of @(Browser-Proc $br)) - $cpuB, 2); agent_cpu_s=[math]::Round((Cpu-Of @('ls-agent', 'typoglot')) - $cpuA, 2); verified_by='Get-Process в ВМ, TotalProcessorTime до и после' }
   Rec 'load' $o
   "$br load idle: $($o['seconds']) с без ввода; процессор браузера $($o['browser_cpu_s']) с, агента $($o['agent_cpu_s']) с"
   End-Part @(Browser-Proc $br)
@@ -871,7 +1052,7 @@ function Run-Load([string]$br) {
 # функция 2 при входе язык не выбирала (читать нечего) и раскладка осталась английской.
 function Run-Word {
   $file = 'C:\ls\f1-empty.txt'; $win = 'f1-empty.txt'; $want = (Render 'ghbdtn' 'ru') + ' '
-  Stop-LsAgent; Stop-Procs @('notepad', 'Code', 'chrome', 'msedge', 'KeePassXC'); Start-Sleep 2; Ensure-Other
+  Stop-LsAgent; Stop-Procs @('notepad', 'Code', 'chrome', 'msedge', 'firefox', 'KeePassXC'); Start-Sleep 2; Ensure-Other
   G { Get-ChildItem 'C:\Users\*\AppData\Local\Packages\Microsoft.WindowsNotepad_*\LocalState' -Directory -ErrorAction SilentlyContinue | % { Remove-Item (Join-Path $_.FullName 'TabState\*'), (Join-Path $_.FullName 'WindowState\*') -Recurse -Force -ErrorAction SilentlyContinue } }
   Write-GuestFile $file ''
   Open-Notepad $file
@@ -923,7 +1104,10 @@ $AppVer = Get-AppVersions
 G { New-Item -ItemType Directory -Force C:\ls\pages | Out-Null }
 Copy-Item -ToSession (Sess) -Path (Join-Path $Repo 'spikes\pages\chat.html') -Destination 'C:\ls\pages\chat.html' -Force
 "chat-vm: прогон $RunId, метка $Tag, части $($Parts -join ','); $(if ($App) { "программа $App" } else { 'агент' }): коммит $Commit, sha256 $AgentSha"
-"программы в ВМ: Edge $($AppVer['edge']), Chrome $($AppVer['chrome']), VS Code $($AppVer['vscode']), Блокнот $($AppVer['notepad']); $($AppVer['windows'])"
+"программы в ВМ: Edge $($AppVer['edge']), Chrome $($AppVer['chrome']), Firefox $($AppVer['firefox']), VS Code $($AppVer['vscode']), Блокнот $($AppVer['notepad']); $($AppVer['windows'])"
+# Уведомление Windows с вопросом из снимка (в m4-apps висит вопрос о закреплении Firefox) закрывает поле сообщения и
+# в Edge, и в Chrome: его убирают один раз до частей, а не только перед запуском Firefox.
+if (Close-ConsentToast) { 'уведомление Windows с вопросом закрыто перед прогоном' }
 foreach ($part in $Parts) {
   $tp = Get-Date
   switch ($part) {
@@ -936,11 +1120,12 @@ foreach ($part in $Parts) {
     'immediate' { foreach ($b in $Browsers) { Run-Immediate $b } }
     'windows'   { Run-Windows }
     'manual'    { foreach ($b in $Browsers) { Run-Manual $b } }
+    'memory'    { foreach ($b in $Browsers) { Run-Memory $b } }
     'password'  { foreach ($b in $Browsers) { Run-Password $b } }
     'editor'    { Run-Editor }
     'load'      { foreach ($b in $Browsers) { Run-Load $b } }
     'word'      { Run-Word }
-    default     { throw "стенд: неизвестная часть '$part' (есть: chats, canvas, listbox, tall, hidden, controls, immediate, windows, manual, password, editor, load, word)" }
+    default     { throw "стенд: неизвестная часть '$part' (есть: chats, canvas, listbox, tall, hidden, controls, immediate, windows, manual, memory, password, editor, load, word)" }
   }
   "часть {0}: готово за {1:n1} мин" -f $part, ((Get-Date) - $tp).TotalMinutes
 }

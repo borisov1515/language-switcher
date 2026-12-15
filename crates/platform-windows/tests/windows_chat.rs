@@ -318,6 +318,8 @@ fn layout_follows_the_text_of_the_window_on_real_windows() {
     let mut cfg = EngineConfig::new(Config::new(vec![id("en"), id("ru")]));
     cfg.chat.enabled = true;
     cfg.chat.screen = false;
+    // Окна-чаты созданы этим же процессом; в программе окна своего процесса не читаются.
+    cfg.chat.read_own = true;
 
     // Окна стоят друг под другом и не перекрываются: экран в CI небольшой.
     let ru = spawn_chat(10, RU_LINES, ES_AUTOHSCROLL);
@@ -325,9 +327,18 @@ fn layout_follows_the_text_of_the_window_on_real_windows() {
     let secret = spawn_chat(370, RU_LINES, ES_AUTOHSCROLL | ES_PASSWORD);
     // Во всех окнах «не та» раскладка: в русском чате английская, в английском русская.
     set_layout(ru.edit, EN);
-    set_layout(en.edit, RU);
     set_layout(secret.edit, EN);
+    // Английскому чату раскладку ставим уже после щелчка. Пока запрос уходил окну до щелчка,
+    // первый шаг ниже проходил в CI за 0 мс: к запуску службы в окне уже была английская
+    // раскладка (по-видимому, окно, выходя вперёд, получает раскладку системы). Шаг ничего не
+    // проверял, а холодный старт UI Automation доставался следующему шагу с его пятью секундами.
     click(en);
+    set_layout(en.edit, RU);
+    assert_eq!(
+        layout_of(en.edit),
+        RU,
+        "перед запуском службы в английском чате русская раскладка"
+    );
 
     hook::accept_injected_for_test(true);
     let log = std::env::temp_dir().join(format!("ls-chat-test-{}.log", std::process::id()));

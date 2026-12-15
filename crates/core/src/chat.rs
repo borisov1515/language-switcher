@@ -15,6 +15,10 @@
 //!    как есть: её уже выбрали он сам или автоматика по тексту этого окна, и отсутствие
 //!    текста этот выбор не отменяет (журнал владельца 12 декабря: в браузере раскладка
 //!    прыгала между языком страницы и языком последних набранных слов).
+//! 5. Память чата главнее чтения (решение владельца 13 декабря): если последние слова,
+//!    набранные человеком в этом чате, на одном языке, включается он, что бы ни говорил
+//!    текст переписки. Чат узнаётся по отпечатку, поэтому в одном окне русский чат не
+//!    навязывает язык английскому. Текст решает там, где человек ещё не печатал.
 //!
 //! Конфиденциальность: текста здесь нет. «Отпечаток» чата — числа, посчитанные по словам; он
 //! живёт только в памяти и нужен, чтобы отличить один чат от другого (NFR-06).
@@ -35,6 +39,8 @@ pub enum Source {
     Screen,
     /// Язык последних слов, набранных в этом окне.
     Memory,
+    /// Язык последних слов, набранных в этом чате (правило 5).
+    ChatMemory,
 }
 
 impl Source {
@@ -45,6 +51,7 @@ impl Source {
             Source::Near => "near",
             Source::Screen => "screen",
             Source::Memory => "memory",
+            Source::ChatMemory => "chat_memory",
         }
     }
 }
@@ -195,14 +202,60 @@ struct Seen {
     print: Print,
     /// Раскладка, выбранная человеком в этом чате.
     manual: Option<LayoutId>,
+    /// Чаты этого окна, в которых человек печатал, по давности (последний — в конце).
+    chats: Vec<Typed>,
+}
+
+/// Чат, в котором человек печатал: отпечаток и языки его последних слов (новые в конце, не
+/// больше `STEADY_WORDS`).
+struct Typed {
+    print: Print,
+    words: Vec<String>,
 }
 
 /// Сколько окон помним.
 const WINDOWS_MAX: usize = 64;
+/// Сколько чатов одного окна помним.
+const CHATS_MAX: usize = 32;
+/// Отпечаток короче стольких слов чат не задаёт: одно-два слова есть в любой переписке, и по
+/// ним язык, набранный в одном чате, достался бы другому.
+const CHAT_PRINT_MIN: usize = 4;
 /// Столько последних слов окна на одном языке делают его языком окна (как ADR-034).
 const STEADY_WORDS: usize = 3;
 
-/// Память чатов по окнам: отпечаток последнего прочитанного чата и ручной выбор раскладки.
+impl Seen {
+    fn new() -> Seen {
+        Seen {
+            print: Print::default(),
+            manual: None,
+            chats: Vec::new(),
+        }
+    }
+
+    /// Чат с таким отпечатком среди запомненных. Пустой или слишком короткий отпечаток чатом
+    /// не считается: отличить по нему один чат от другого нечем.
+    fn chat(&self, print: &Print) -> Option<usize> {
+        if print.len() < CHAT_PRINT_MIN {
+            return None;
+        }
+        self.chats.iter().rposition(|c| c.print.same_chat(print))
+    }
+
+    /// В окне прочитан чат с таким отпечатком. Если человек в нём печатал, запомненный
+    /// отпечаток заменяется свежим: переписка растёт, и сравнивать надо с последним её видом.
+    /// Возвращает язык последних слов этого чата, если они на одном языке.
+    fn open(&mut self, print: &Print) -> Option<String> {
+        let i = self.chat(print)?;
+        let mut chat = self.chats.remove(i);
+        chat.print = print.clone();
+        let lang = steady(&chat.words);
+        self.chats.push(chat);
+        lang
+    }
+}
+
+/// Память чатов по окнам: отпечаток последнего прочитанного чата, ручной выбор раскладки в нём
+/// и языки слов, набранных в чатах этого окна.
 #[derive(Default)]
 pub struct ChatMemory {
     /// Окна по давности, последнее — в конце.
@@ -228,12 +281,47 @@ impl ChatMemory {
 
     /// Человек сам переключил раскладку в этом окне.
     pub fn note_manual(&mut self, window: u64, layout: LayoutId) {
-        let mut seen = self.take(window).unwrap_or(Seen {
-            print: Print::default(),
-            manual: None,
-        });
+        let mut seen = self.take(window).unwrap_or_else(Seen::new);
         seen.manual = Some(layout);
         self.put(window, seen);
+    }
+
+    /// Человек набрал в этом окне слово на языке `lang`: оно записывается чату, который в
+    /// окне прочитан последним. Пока в окне ничего не прочитано или текста в нём почти нет
+    /// (`CHAT_PRINT_MIN`), слово остаётся только в памяти окна у контроллера.
+    pub fn note_word(&mut self, window: u64, lang: &str) {
+        let Some((_, seen)) = self.windows.iter_mut().find(|(w, _)| *w == window) else {
+            return;
+        };
+        if seen.print.len() < CHAT_PRINT_MIN {
+            return;
+        }
+        let mut chat = match seen.chat(&seen.print) {
+            Some(i) => seen.chats.remove(i),
+            None => Typed {
+                print: seen.print.clone(),
+                words: Vec::new(),
+            },
+        };
+        chat.words.push(lang.to_string());
+        if chat.words.len() > STEADY_WORDS {
+            chat.words.remove(0);
+        }
+        seen.chats.push(chat);
+        if seen.chats.len() > CHATS_MAX {
+            seen.chats.remove(0);
+        }
+    }
+
+    /// Последнее слово окна отменено (человек вернул исправление): из памяти чата оно тоже
+    /// уходит.
+    pub fn forget_word(&mut self, window: u64) {
+        let Some((_, seen)) = self.windows.iter_mut().find(|(w, _)| *w == window) else {
+            return;
+        };
+        if let Some(i) = seen.chat(&seen.print) {
+            seen.chats[i].words.pop();
+        }
     }
 
     /// Ручной выбор в этом окне больше не действует: человек набрал слово на другом языке, и
@@ -260,14 +348,11 @@ impl ChatMemory {
         let keeps = prev
             .as_ref()
             .is_none_or(|p| p.print.is_empty() || p.print.same_chat(&reading.print));
-        let manual = prev.and_then(|p| p.manual).filter(|_| keeps);
-        self.put(
-            window,
-            Seen {
-                print: reading.print.clone(),
-                manual,
-            },
-        );
+        let mut seen = prev.unwrap_or_else(Seen::new);
+        seen.manual = seen.manual.filter(|_| keeps);
+        seen.print = reading.print.clone();
+        seen.open(&reading.print);
+        self.put(window, seen);
     }
 
     /// Решить, что делать с раскладкой. `typed` — языки последних слов, набранных в этом окне
@@ -287,19 +372,23 @@ impl ChatMemory {
         // Раньше текста в окне не было, теперь он прочитан (программа отдала его не с первого
         // раза или в пустом чате появились сообщения): ручной выбор остаётся в силе.
         let keeps = same || prev.as_ref().is_some_and(|p| p.print.is_empty());
-        let manual = prev.and_then(|p| p.manual).filter(|_| keeps);
-        self.put(
-            window,
-            Seen {
-                print: reading.print.clone(),
-                manual: manual.clone(),
-            },
-        );
+        let mut seen = prev.unwrap_or_else(Seen::new);
+        seen.manual = seen.manual.filter(|_| keeps);
+        seen.print = reading.print.clone();
+        let chat_lang = seen.open(&reading.print);
+        let manual = seen.manual.clone();
+        self.put(window, seen);
         let new_chat = known && !keeps;
         let advice = if cause == Cause::Recheck && same {
             Advice::Keep(Keep::SameChat)
         } else if let Some(layout) = manual {
             Advice::Manual(layout)
+        } else if let Some(lang) = chat_lang {
+            // Правило 5: в этом чате человек уже печатал, и его язык главнее текста.
+            Advice::Language {
+                lang,
+                source: Source::ChatMemory,
+            }
         } else if let (Some(lang), Some(source)) = (&reading.lang, reading.source) {
             Advice::Language {
                 lang: lang.clone(),
@@ -487,6 +576,156 @@ mod tests {
         assert_eq!(v.advice, Advice::Keep(Keep::SameChat));
         m.observe(1, &reading(RU2, Some("ru")));
         assert_eq!(m.manual(1), None);
+    }
+
+    fn typed(m: &mut ChatMemory, window: u64, langs: &[&str]) {
+        for lang in langs {
+            m.note_word(window, lang);
+        }
+    }
+
+    #[test]
+    fn language_typed_in_a_chat_outranks_its_text() {
+        let mut m = ChatMemory::new();
+        // Переписка русская, человек отвечает в ней по-английски.
+        m.decide(1, Cause::Entered, &reading(RU, Some("ru")), &[]);
+        typed(&mut m, 1, &["en", "en", "en"]);
+        // Возврат в окно: текст по-прежнему русский, но в этом чате он печатал по-английски.
+        let v = m.decide(1, Cause::Entered, &reading(RU, Some("ru")), &[]);
+        assert_eq!(lang(&v), Some(("en", Source::ChatMemory)));
+        assert!(!v.new_chat);
+        // Собеседник ответил по-русски: переписка выросла, чат тот же, память главнее.
+        let grown = format!("Хорошо, договорились, увидимся завтра\n{RU}");
+        let v = m.decide(1, Cause::Entered, &reading(&grown, Some("ru")), &[]);
+        assert_eq!(lang(&v), Some(("en", Source::ChatMemory)));
+        // Щелчок в том же чате по-прежнему ничего не меняет.
+        let v = m.decide(1, Cause::Recheck, &reading(&grown, Some("ru")), &[]);
+        assert_eq!(v.advice, Advice::Keep(Keep::SameChat));
+    }
+
+    #[test]
+    fn message_in_another_language_does_not_beat_what_was_typed_there() {
+        let mut m = ChatMemory::new();
+        m.decide(1, Cause::Entered, &reading(RU, Some("ru")), &[]);
+        typed(&mut m, 1, &["ru", "ru", "ru"]);
+        // В чат пришло сообщение на английском, и ближайший к полю текст теперь английский.
+        let grown = format!("Please send the invoice\n{RU}");
+        let v = m.decide(1, Cause::Entered, &reading(&grown, Some("en")), &[]);
+        assert_eq!(lang(&v), Some(("ru", Source::ChatMemory)));
+    }
+
+    #[test]
+    fn chats_of_one_window_keep_their_own_typed_language() {
+        let mut m = ChatMemory::new();
+        m.decide(1, Cause::Entered, &reading(RU, Some("ru")), &[]);
+        typed(&mut m, 1, &["en", "en", "en"]);
+        // Другой чат того же окна: в нём человек не печатал, решает текст.
+        let v = m.decide(1, Cause::Recheck, &reading(RU2, Some("ru")), &[]);
+        assert_eq!(lang(&v), Some(("ru", Source::Near)));
+        assert!(v.new_chat);
+        typed(&mut m, 1, &["ru", "ru", "ru"]);
+        // Возврат в первый чат: его язык не затёрт словами второго.
+        let v = m.decide(1, Cause::Recheck, &reading(RU, Some("ru")), &[]);
+        assert_eq!(lang(&v), Some(("en", Source::ChatMemory)));
+        let v = m.decide(1, Cause::Recheck, &reading(RU2, Some("ru")), &[]);
+        assert_eq!(lang(&v), Some(("ru", Source::ChatMemory)));
+        // Другое окно с тем же текстом о словах первого окна не знает.
+        let v = m.decide(2, Cause::Entered, &reading(RU, Some("ru")), &[]);
+        assert_eq!(lang(&v), Some(("ru", Source::Near)));
+    }
+
+    #[test]
+    fn few_or_mixed_typed_words_leave_the_choice_to_the_text() {
+        let mut m = ChatMemory::new();
+        m.decide(1, Cause::Entered, &reading(RU, Some("ru")), &[]);
+        typed(&mut m, 1, &["en", "en"]);
+        let v = m.decide(1, Cause::Entered, &reading(RU, Some("ru")), &[]);
+        assert_eq!(lang(&v), Some(("ru", Source::Near)));
+        // Последние три слова на разных языках.
+        typed(&mut m, 1, &["ru", "en"]);
+        let v = m.decide(1, Cause::Entered, &reading(RU, Some("ru")), &[]);
+        assert_eq!(lang(&v), Some(("ru", Source::Near)));
+        // Три подряд на одном: память чата действует; отменённое слово из неё уходит.
+        typed(&mut m, 1, &["en", "en"]);
+        let v = m.decide(1, Cause::Entered, &reading(RU, Some("ru")), &[]);
+        assert_eq!(lang(&v), Some(("en", Source::ChatMemory)));
+        m.forget_word(1);
+        let v = m.decide(1, Cause::Entered, &reading(RU, Some("ru")), &[]);
+        assert_eq!(lang(&v), Some(("ru", Source::Near)));
+    }
+
+    #[test]
+    fn chat_memory_needs_text_to_tell_the_chat() {
+        let mut m = ChatMemory::new();
+        // В окне нет текста: слова остаются только в памяти окна.
+        m.decide(1, Cause::Entered, &Reading::empty(), &[]);
+        typed(&mut m, 1, &["en", "en", "en"]);
+        let v = m.decide(1, Cause::Moved, &Reading::empty(), &[]);
+        assert_eq!(v.advice, Advice::Keep(Keep::Unknown));
+        // Одно-два длинных слова чат не задают: такое слово есть и в другой переписке.
+        let short = "Привет, спасибо";
+        m.decide(2, Cause::Entered, &reading(short, None), &[]);
+        typed(&mut m, 2, &["en", "en", "en"]);
+        let v = m.decide(2, Cause::Entered, &reading(RU2, Some("ru")), &[]);
+        assert_eq!(lang(&v), Some(("ru", Source::Near)));
+        // Слово в окне, где ещё ничего не читали, не теряется с ошибкой.
+        m.note_word(3, "en");
+        m.forget_word(3);
+    }
+
+    #[test]
+    fn manual_choice_outranks_chat_memory() {
+        let mut m = ChatMemory::new();
+        let en = LayoutId("en".into());
+        m.decide(1, Cause::Entered, &reading(RU, Some("ru")), &[]);
+        typed(&mut m, 1, &["ru", "ru", "ru"]);
+        m.note_manual(1, en.clone());
+        let v = m.decide(1, Cause::Entered, &reading(RU, Some("ru")), &[]);
+        assert_eq!(v.advice, Advice::Manual(en));
+        // Ответ, пришедший поздно, память чата не стирает.
+        m.forget_manual(1);
+        m.observe(1, &reading(RU, Some("ru")));
+        let v = m.decide(1, Cause::Entered, &reading(RU, Some("ru")), &[]);
+        assert_eq!(lang(&v), Some(("ru", Source::ChatMemory)));
+    }
+
+    #[test]
+    fn chat_is_followed_while_its_text_changes() {
+        let words: Vec<String> = (0..40).map(|i| format!("слово{i:02}длинное")).collect();
+        let view = |from: usize| words[from..from + 10].join(" ");
+        let mut m = ChatMemory::new();
+        m.decide(1, Cause::Entered, &reading(&view(0), Some("ru")), &[]);
+        typed(&mut m, 1, &["en", "en", "en"]);
+        // Каждый раз видна переписка, сдвинутая на три слова: с прошлым видом общих слов
+        // больше половины, с первым уже почти нет.
+        for from in [3, 6, 9, 12] {
+            let v = m.decide(1, Cause::Entered, &reading(&view(from), Some("ru")), &[]);
+            assert_eq!(lang(&v), Some(("en", Source::ChatMemory)), "сдвиг {from}");
+        }
+        assert!(!Print::of([view(0).as_str()]).same_chat(&Print::of([view(12).as_str()])));
+        // Переписка сменилась целиком, пока человека не было: это уже другой чат.
+        let v = m.decide(1, Cause::Entered, &reading(&view(30), Some("ru")), &[]);
+        assert_eq!(lang(&v), Some(("ru", Source::Near)));
+    }
+
+    #[test]
+    fn only_so_many_chats_of_a_window_are_remembered() {
+        let mut m = ChatMemory::new();
+        let chat = |i: usize| {
+            (0..6)
+                .map(|w| format!("чат{i:02}слово{w}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        for i in 0..=CHATS_MAX {
+            m.decide(1, Cause::Recheck, &reading(&chat(i), Some("ru")), &[]);
+            typed(&mut m, 1, &["en", "en", "en"]);
+        }
+        // Самый давний чат забыт, следующий за ним ещё помнится.
+        let v = m.decide(1, Cause::Recheck, &reading(&chat(0), Some("ru")), &[]);
+        assert_eq!(lang(&v), Some(("ru", Source::Near)));
+        let v = m.decide(1, Cause::Recheck, &reading(&chat(2), Some("ru")), &[]);
+        assert_eq!(lang(&v), Some(("en", Source::ChatMemory)));
     }
 
     #[test]

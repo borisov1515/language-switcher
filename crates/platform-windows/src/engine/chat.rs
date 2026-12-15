@@ -130,6 +130,15 @@ pub mod trace {
     /// Текст программы над полем спорил сам с собой (ближайшие буквы на другом языке): язык
     /// спрошен у экрана.
     pub const MIXED_ABOVE: u32 = 1 << 27;
+    /// Экран спор не решил: назвал не тот язык, на который указывает основная часть текста
+    /// программы, или не назвал никакого. Ответ остался «смешанный текст».
+    pub const SCREEN_OVERRULED: u32 = 1 << 28;
+    /// Фокус на списке или его строке, а поля сообщения под списком нет: это не место набора,
+    /// хотя программа и заявляет изменяемое значение (`nearby::row_without_field`).
+    pub const ROW_NO_FIELD: u32 = 1 << 29;
+    /// Текст взят из абзацев документа по старому интерфейсу доступности: у элемента с фокусом
+    /// нет ни текста, ни значения UI Automation (LibreOffice Writer).
+    pub const PARAGRAPH: u32 = 1 << 30;
 }
 
 /// Биты поля `late` записи журнала: почему ответ чтения не применён (`why=late`).
@@ -169,6 +178,9 @@ pub struct ChatConfig {
     pub retries: u8,
     /// Пауза перед повтором, мс.
     pub retry_ms: u32,
+    /// Читать и окна своего процесса. В программе выключено: там это окно настроек. Включает
+    /// проверка на настоящей Windows, у которой окна-чаты живут в процессе самого теста.
+    pub read_own: bool,
 }
 
 impl Default for ChatConfig {
@@ -180,6 +192,7 @@ impl Default for ChatConfig {
             recheck_ms: 250,
             retries: 2,
             retry_ms: 300,
+            read_own: false,
         }
     }
 }
@@ -236,10 +249,31 @@ pub(super) struct ChatState {
     /// Язык раскладки на момент, когда пришёл ответ (до возможной смены); уходит в журнал со
     /// следующей записью.
     was: Option<String>,
+    /// Сколько действий человека (клавиш, щелчков, сочетаний смены раскладки) было с запуска.
+    /// Пишется в журнал (`hand`): по разнице между строками видно, был ли между ними щелчок
+    /// или клавиша.
+    hand: u64,
+    /// Последняя смена раскладки по языку текста: окно, число действий человека к тому моменту
+    /// и язык раскладки до смены. Пока человек ничего не делал, смена обратно на тот язык из-за
+    /// того, что фокус сам ушёл на другой элемент окна, не делается (`why=bounce`).
+    auto: Option<(u64, u64, String)>,
     /// Сколько раз раскладка включена по языку текста или возвращена по ручному выбору.
     pub switches: u32,
     /// Сколько запросов на чтение отправлено.
     pub reads: u32,
+}
+
+impl ChatState {
+    /// Слова, только что отменённые (`forgot`, сколько) и набранные (`fresh`, их языки) в окне
+    /// `top`: память чата узнаёт, на каком языке человек печатает в открытом сейчас чате.
+    pub(super) fn words(&mut self, top: u64, forgot: u64, fresh: &[String]) {
+        for _ in 0..forgot {
+            self.memory.forget_word(top);
+        }
+        for lang in fresh {
+            self.memory.note_word(top, lang);
+        }
+    }
 }
 
 /// Клавиша, которой в программах переходят в другой чат, вкладку или документ.
@@ -316,6 +350,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
 
     /// Человек щёлкнул мышью или нажал клавишу перехода: возможно, открыт другой чат.
     pub(super) fn chat_recheck(&mut self, at: Millis) {
+        self.chat.hand += 1;
         // Действие человека сменило поколение: ответ на прежний запрос уже не годится.
         self.chat.waiting = None;
         if !self.chat_on() || self.focus.is_none() {
@@ -338,6 +373,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
 
     /// Клавиша человека обработана ядром.
     pub(super) fn chat_key(&mut self, ev: &RawEvent, at: Millis) {
+        self.chat.hand += 1;
         if self.ctl.buffer_len() > 0 {
             // Человек печатает: запоздалое решение не применяется (FR-16), вход закончен.
             // Ответ на уже отправленный запрос ещё пригодится: по нему запоминается чат.
@@ -356,6 +392,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
 
     /// Человек сам переключил раскладку в окне `top` (ADR-009).
     pub(super) fn chat_manual(&mut self, top: u64, layout: &LayoutId) {
+        self.chat.hand += 1;
         self.chat.memory.note_manual(top, layout.clone());
         self.chat.waiting = None;
         self.chat.due = None;
@@ -372,8 +409,14 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
     }
 
     /// Через сколько мс нужно вызвать `chat_tick`; `None` — чтение не запланировано.
+    /// Учитывает и конец тишины для нового окна (`NEW_WINDOW_QUIET_MS`).
     pub fn chat_wait(&self) -> Option<Millis> {
-        self.chat.due.map(|due| due.saturating_sub(self.os.now()))
+        let quiet = self.quiet.map(|(_, until)| until);
+        let next = match (self.chat.due, quiet) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        next.map(|t| t.saturating_sub(self.os.now()))
     }
 
     /// Языки включённых раскладок по приоритету.
@@ -429,7 +472,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         let shape = answer.map(|a| a.reading.shape).unwrap_or_default();
         let (m, s) = (shape.pct, shape.scores);
         let line = format!(
-            "{{\"t\":{},\"ev\":\"context\",\"why\":\"{why}\",\"cause\":\"{}\",\"status\":\"{status}\",\"src\":\"{src}\",\"lang\":\"{}\",\"cur\":\"{}\",\"outcome\":\"{outcome}\",\"letters\":{letters},\"mix\":[{},{},{},{},{},{}],\"score\":[{},{},{},{}],\"ms\":{ms},\"screen_ms\":{screen_ms},\"nodes\":{nodes},\"kind\":{kind},\"trace\":{trace},\"err\":{err},\"late\":{late},\"wait_ms\":{wait_ms},\"app\":\"{}\",\"ok\":{ok}}}",
+            "{{\"t\":{},\"ev\":\"context\",\"why\":\"{why}\",\"cause\":\"{}\",\"status\":\"{status}\",\"src\":\"{src}\",\"lang\":\"{}\",\"cur\":\"{}\",\"outcome\":\"{outcome}\",\"letters\":{letters},\"mix\":[{},{},{},{},{},{}],\"score\":[{},{},{},{}],\"ms\":{ms},\"screen_ms\":{screen_ms},\"nodes\":{nodes},\"kind\":{kind},\"trace\":{trace},\"err\":{err},\"late\":{late},\"wait_ms\":{wait_ms},\"hand\":{},\"app\":\"{}\",\"ok\":{ok}}}",
             self.os.now(),
             cause.code(),
             safe(lang),
@@ -444,6 +487,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             s[1],
             s[2],
             s[3],
+            self.chat.hand,
             safe(&self.app.name),
         );
         self.os.log_line(&line);
@@ -460,11 +504,17 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
     /// Пора ли читать текст; если да — отправить запрос. Вызывается после каждого прохода
     /// цикла контроллера.
     pub fn chat_tick(&mut self) {
+        let now = self.os.now();
+        self.quiet_tick(now);
         let Some(due) = self.chat.due else {
             return;
         };
-        let now = self.os.now();
         if now < due {
+            return;
+        }
+        if let Some(until) = self.quiet_until(now) {
+            // Окно только что создано и, возможно, ещё строится: читать его рано.
+            self.chat.due = Some(until);
             return;
         }
         self.chat.due = None;
@@ -492,7 +542,11 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             .iter()
             .any(|x| x.eq_ignore_ascii_case(&self.app.name));
         let password = self.field.as_ref().is_some_and(|f| f.is_password);
-        let skip = if self.chat.not_text {
+        let skip = if focus.pid == std::process::id() && !self.cfg.chat.read_own {
+            // Окно самой программы (настройки): язык его текста ни к чему, а чтение через
+            // UI Automation в момент нажатия кнопки там только мешает.
+            Some("own")
+        } else if self.chat.not_text {
             // Фокус на кнопке или строке списка: текст туда не набирают.
             Some("not_text")
         } else if excluded {
@@ -702,6 +756,24 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
             self.chat_log("already", p.cause, Some(&answer), &lang, src, waited, true);
             return;
         }
+        // Фокус сам перебегает между частями окна с текстом на разных языках (журнал владельца
+        // 14 декабря, ChatGPT: шесть смен за полторы секунды без единого действия человека).
+        // Раскладка не возвращается туда, откуда её только что увела программа, пока человек
+        // ничего не сделал. Щелчок и клавиша перехода (`Recheck`) этим не ограничены.
+        let language = why == "switch";
+        if language && p.cause != Cause::Recheck {
+            let hand = self.chat.hand;
+            if self
+                .chat
+                .auto
+                .as_ref()
+                .is_some_and(|(top, at, from)| *top == p.focus.top && *at == hand && *from == lang)
+            {
+                self.chat_log("bounce", p.cause, Some(&answer), &lang, src, waited, false);
+                return;
+            }
+        }
+        let before = self.layout_lang();
         // На время смены клавиши человека задерживаются: буква, нажатая в этот момент, выйдет
         // уже в новой раскладке, а не посреди смены (FR-16).
         let held = self.gate.engine_hold(self.tick32());
@@ -709,6 +781,7 @@ impl<O: Os, C: LayoutCatalog> Engine<O, C> {
         self.gate.beat(self.tick32());
         if switched {
             self.chat.switches += 1;
+            self.chat.auto = language.then_some((p.focus.top, self.chat.hand, before));
             self.sync_layout(self.os.now(), true);
         }
         let took = self.os.now().saturating_sub(p.sent);

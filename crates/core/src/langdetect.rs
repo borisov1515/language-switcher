@@ -74,6 +74,11 @@ pub struct Detection {
     pub known_pct: u8,
     /// Состав текста в числах: по ним в журнале причин видно, почему язык не назван.
     pub shape: Shape,
+    /// Язык, на который указывает основная часть текста, когда ответа нет только потому, что
+    /// самые близкие к месту ввода буквы с ним спорят (`Outcome::Mixed`). В остальных случаях
+    /// `None`. По нему видно, в чью пользу можно решить спор, если ближайшие буквы окажутся
+    /// невидимыми для человека.
+    pub leaning: Option<String>,
 }
 
 /// Состав прочитанного текста: только числа, текста в нём нет (NFR-06). Три части текста —
@@ -710,6 +715,7 @@ pub fn detect_with<'a>(
         outcome,
         known_pct,
         shape,
+        leaning: None,
     };
     if letters < min_letters {
         return answer(None, Outcome::FewLetters, 0);
@@ -729,7 +735,10 @@ pub fn detect_with<'a>(
     if head_len < len {
         let head = judge(head_len);
         if leans_away(&head, verdict.lead, lang) {
-            return answer(None, Outcome::Mixed, verdict.known_pct);
+            return Detection {
+                leaning: Some(langs[lang].clone()),
+                ..answer(None, Outcome::Mixed, verdict.known_pct)
+            };
         }
     }
     if options.min_known_pct > 0
@@ -951,6 +960,30 @@ mod tests {
         let mut lines: Vec<&str> = vec!["ok, thanks"];
         lines.extend(RU);
         assert_eq!(of(&lines).0, Some("ru".into()));
+    }
+
+    #[test]
+    fn mixed_answer_tells_which_language_the_rest_points_to() {
+        let c = crate::classifier::tests::tiny();
+        let leaning = |lines: &[&str]| {
+            let d = detect(lines.iter().copied(), &langs(), &c, 40);
+            (d.lang, d.outcome, d.leaning)
+        };
+        // Ближайшее сообщение английское, остальная переписка русская: ответа нет, но видно,
+        // что основная часть текста русская.
+        let mut lines: Vec<&str> = vec![EN[0]];
+        lines.extend(RU);
+        lines.extend(RU);
+        assert_eq!(
+            leaning(&lines),
+            (None, Outcome::Mixed, Some("ru".to_string()))
+        );
+        // Ясный ответ и смесь без ведущего языка указания не несут.
+        assert_eq!(leaning(&RU).2, None);
+        assert_eq!(
+            leaning(&[RU[0], EN[0], RU[1], EN[1]]),
+            (None, Outcome::Mixed, None)
+        );
     }
 
     #[test]

@@ -1,0 +1,14 @@
+{"ev":"start","version":"0.0.1","at":1797317498,"prev":"first"}
+{"t":685375,"ev":"probe","reason":"plain","note":"plain","keys":0,"app":"explorer","ms":485,"ok":true}
+{"t":685859,"ev":"context","why":"unknown","cause":"entered","status":"read","src":"near","lang":"","cur":"en","outcome":"few_letters","letters":11,"mix":[100,0,100,0,100,0],"score":[0,0,0,0],"ms":493,"screen_ms":0,"nodes":141,"kind":50007,"trace":4096,"err":0,"late":0,"wait_ms":906,"app":"explorer","ok":false}
+{"t":700468,"ev":"focus","reason":"window","note":"window","keys":0,"app":"soffice.bin","ms":0,"ok":true}
+{"t":701046,"ev":"probe","reason":"retry","note":"retry","keys":0,"app":"soffice.bin","ms":578,"ok":false}
+{"t":701703,"ev":"context","why":"not_text","cause":"entered","status":"not_text","src":"","lang":"","cur":"en","outcome":"few_letters","letters":0,"mix":[0,0,0,0,0,0],"score":[0,0,0,0],"ms":1167,"screen_ms":0,"nodes":1,"kind":50032,"trace":33554432,"err":0,"late":0,"wait_ms":1172,"app":"soffice.bin","ok":false}
+{"t":701734,"ev":"probe","reason":"stale","note":"stale","keys":0,"app":"soffice.bin","ms":688,"ok":false}
+{"t":701750,"ev":"probe","reason":"plain","note":"plain","keys":0,"app":"soffice.bin","ms":704,"ok":true}
+{"t":718796,"ev":"context","why":"not_text","cause":"recheck","status":"not_text","src":"","lang":"","cur":"en","outcome":"few_letters","letters":0,"mix":[0,0,0,0,0,0],"score":[0,0,0,0],"ms":4,"screen_ms":0,"nodes":1,"kind":50032,"trace":33554432,"err":0,"late":0,"wait_ms":0,"app":"soffice.bin","ok":false}
+{"t":728453,"ev":"focus","reason":"window","note":"window","keys":0,"app":"explorer","ms":0,"ok":true}
+{"t":728453,"ev":"focus","reason":"window","note":"window","keys":0,"app":"explorer","ms":0,"ok":true}
+{"t":728468,"ev":"probe","reason":"stale","note":"stale","keys":0,"app":"explorer","ms":15,"ok":false}
+{"t":728484,"ev":"probe","reason":"plain","note":"plain","keys":0,"app":"explorer","ms":31,"ok":true}
+{"t":728656,"ev":"context","why":"unknown","cause":"entered","status":"read","src":"field","lang":"","cur":"en","outcome":"few_letters","letters":6,"mix":[100,0,100,0,100,0],"score":[0,0,0,0],"ms":137,"screen_ms":0,"nodes":22,"kind":50007,"trace":4198400,"err":0,"late":0,"wait_ms":141,"app":"explorer","ok":false}

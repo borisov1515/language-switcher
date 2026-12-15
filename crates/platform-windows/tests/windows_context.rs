@@ -5,7 +5,8 @@
 //! переписки — стандартные элементы STATIC над полем ввода стандартного класса EDIT (обычным
 //! или полем пароля), в одном ещё и кнопка BUTTON; в пятом текст нарисован самим окном и через
 //! UI Automation не отдаётся; в шестом над полем стоит список LISTBOX, и фокус ставится на его
-//! строку (так ведёт себя Telegram Desktop после выбора чата). Тип поля: EDIT, однострочное. Источник ввода: щелчок мыши через
+//! строку (так ведёт себя Telegram Desktop после выбора чата); в конце поле под этим списком
+//! скрывается, и строка списка перестаёт быть местом набора. Тип поля: EDIT, однострочное. Источник ввода: щелчок мыши через
 //! `SendInput` (фокус); текст черновика ставится в поле через `SetWindowText`, клавиши не
 //! нажимаются. `ContextReader` вызывается напрямую, без службы исправления. Результат
 //! (язык, источник, отпечаток, время) сверяется автоматически.
@@ -39,10 +40,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetForegroundWindow, GetGUIThreadInfo,
-    GetMessageW, GetWindowRect, GetWindowThreadProcessId, RegisterClassExW, SendMessageW,
-    SetCursorPos, SetWindowTextW, ShowWindow, TranslateMessage, GUITHREADINFO, LB_ADDSTRING,
-    LB_SETITEMHEIGHT, MSG, SW_SHOWNA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_PAINT, WM_SETFONT,
-    WNDCLASSEXW, WS_BORDER, WS_CHILD, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    GetMessageW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, RegisterClassExW,
+    SendMessageW, SetCursorPos, SetWindowTextW, ShowWindow, TranslateMessage, GUITHREADINFO,
+    LB_ADDSTRING, LB_SETITEMHEIGHT, MSG, SW_HIDE, SW_SHOWNA, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WM_PAINT, WM_SETFONT, WNDCLASSEXW, WS_BORDER, WS_CHILD, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 
 const ES_PASSWORD: u32 = 0x20;
@@ -794,5 +795,33 @@ fn context_is_read_from_real_windows() {
     assert_eq!(draft.reading.lang.as_deref(), Some("en"));
     assert_eq!(draft.reading.source, Some(Source::Field));
     set_text(windows.listed.edit, "");
+
+    // Под тем же списком поля больше нет (так выглядит список чатов Telegram Desktop: поле
+    // сообщения не под ним): строка списка не место набора, читать нечего. Прошлый поиск поле
+    // нашёл, так что запомненного «поля нет» для этого списка нет.
+    unsafe {
+        let _ = ShowWindow(hwnd(windows.listed.edit), SW_HIDE);
+    }
+    wait_for("поле под списком скрыто", || unsafe {
+        !IsWindowVisible(hwnd(windows.listed.edit)).as_bool()
+    });
+    click(windows.listed.top, windows.listed.button);
+    let alone = asker.ask("list_item_without_field", &list_focus, &["en"], true, LIMIT);
+    assert!(
+        matches!(alone.kind, 50007 | 50008),
+        "тип элемента с фокусом: {}",
+        alone.kind
+    );
+    assert_eq!(alone.status, ContextStatus::NotText);
+    // Поиск поля, оборванный по времени на загруженной машине, такого вывода не даёт: тогда
+    // в ходе чтения стоит `OUT_OF_TIME`, а «не место набора» получается по типу элемента.
+    assert_ne!(
+        alone.trace & (context_trace::ROW_NO_FIELD | context_trace::OUT_OF_TIME),
+        0,
+        "ход чтения: {:#x}",
+        alone.trace
+    );
+    assert_eq!(alone.trace & context_trace::FIELD_BELOW, 0);
+    assert_eq!(alone.screen_ms, 0);
     assert_eq!(asker.reader.respawns, 0);
 }

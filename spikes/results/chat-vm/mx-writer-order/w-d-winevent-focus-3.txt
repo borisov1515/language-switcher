@@ -1,0 +1,10 @@
+t=770625 watch start call=winevent-focus
+t=770625 SetWinEventHook foreground=1115085 focus=1508377
+t=770625 foreground hwnd=262666 class=[CabinetWClass] soffice=False
+t=776812 new foreground window hwnd=459354 class=[SALFRAME] rect=78,78,846,597
+t=776812 foreground hwnd=459354 class=[SALFRAME] soffice=True
+t=776812 event FOREGROUND soffice hwnd=459354 class=[SALFRAME] obj=0 child=0
+t=776812 event OBJECT_FOCUS soffice hwnd=459354 class=[SALFRAME] obj=-4 child=0
+t=777171 on event: GetFocusedElement type=50032 ms=363
+t=777203 on event: GetFocusedElement type=50032 ms=29
+t=802640 watch end; win events total=2 soffice=2

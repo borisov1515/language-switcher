@@ -222,6 +222,10 @@ pub struct Controller<C: LayoutCatalog> {
     /// То же, но только слова, язык которых ясен и среди раскладок одной письменности
     /// (ADR-040): по ним выбирается русский или украинский для слов-пар.
     evident: Vec<(WindowKey, VecDeque<String>)>,
+    /// Сколько слов записано в память окон и сколько записей из неё отменено за всё время
+    /// (`word_marks`).
+    noted: u64,
+    forgot: u64,
     buf: Vec<TypedKey>,
     /// В слове была клавиша без символа (мёртвая) — слово не трогаем.
     poisoned: bool,
@@ -278,6 +282,8 @@ impl<C: LayoutCatalog> Controller<C> {
             layout: None,
             windows: Vec::new(),
             evident: Vec::new(),
+            noted: 0,
+            forgot: 0,
             buf: Vec::new(),
             poisoned: false,
             glued: false,
@@ -363,6 +369,7 @@ impl<C: LayoutCatalog> Controller<C> {
     /// Записать язык только что набранного слова в память окна (ADR-024).
     fn note_language(&mut self, key: &WindowKey, lang: String) {
         Self::push_language(&mut self.windows, key, lang);
+        self.noted += 1;
     }
 
     /// Записать слово, язык которого ясен и среди раскладок той же письменности (ADR-040):
@@ -390,11 +397,22 @@ impl<C: LayoutCatalog> Controller<C> {
     }
 
     fn forget_last_language(&mut self, key: &WindowKey) {
-        for map in [&mut self.windows, &mut self.evident] {
-            if let Some((_, words)) = map.iter_mut().find(|(k, _)| k == key) {
-                words.pop_back();
+        if let Some((_, words)) = self.windows.iter_mut().find(|(k, _)| k == key) {
+            if words.pop_back().is_some() {
+                self.forgot += 1;
             }
         }
+        if let Some((_, words)) = self.evident.iter_mut().find(|(k, _)| k == key) {
+            words.pop_back();
+        }
+    }
+
+    /// Счётчики памяти окон: сколько слов в неё записано и сколько записей отменено за всё
+    /// время работы. По их росту за одно событие платформа узнаёт, что слово только что
+    /// набрано или отменено (память чата, функция 2); язык слова — последний в
+    /// `window_languages`.
+    pub fn word_marks(&self) -> (u64, u64) {
+        (self.noted, self.forgot)
     }
 
     /// Языки последних слов окна (новые — в конце). Для диагностики и тестов.

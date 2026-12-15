@@ -1,0 +1,13 @@
+{"ev":"start","version":"0.0.1","at":1797317602,"prev":"first"}
+{"t":789031,"ev":"probe","reason":"plain","note":"plain","keys":0,"app":"explorer","ms":16,"ok":true}
+{"t":789375,"ev":"context","why":"unknown","cause":"entered","status":"read","src":"near","lang":"","cur":"en","outcome":"few_letters","letters":11,"mix":[100,0,100,0,100,0],"score":[0,0,0,0],"ms":284,"screen_ms":0,"nodes":144,"kind":50007,"trace":1970192,"err":2147500037,"late":0,"wait_ms":297,"app":"explorer","ok":false}
+{"t":803625,"ev":"focus","reason":"window","note":"window","keys":0,"app":"soffice.bin","ms":0,"ok":true}
+{"t":804031,"ev":"context","why":"not_text","cause":"entered","status":"not_text","src":"","lang":"","cur":"en","outcome":"few_letters","letters":0,"mix":[0,0,0,0,0,0],"score":[0,0,0,0],"ms":355,"screen_ms":0,"nodes":1,"kind":50032,"trace":33554432,"err":0,"late":0,"wait_ms":344,"app":"soffice.bin","ok":false}
+{"t":804031,"ev":"probe","reason":"stale","note":"stale","keys":0,"app":"soffice.bin","ms":391,"ok":false}
+{"t":804078,"ev":"probe","reason":"plain","note":"plain","keys":0,"app":"soffice.bin","ms":438,"ok":true}
+{"t":820796,"ev":"context","why":"not_text","cause":"recheck","status":"not_text","src":"","lang":"","cur":"en","outcome":"few_letters","letters":0,"mix":[0,0,0,0,0,0],"score":[0,0,0,0],"ms":3,"screen_ms":0,"nodes":1,"kind":50032,"trace":33554432,"err":0,"late":0,"wait_ms":0,"app":"soffice.bin","ok":false}
+{"t":830765,"ev":"focus","reason":"window","note":"window","keys":0,"app":"explorer","ms":0,"ok":true}
+{"t":830765,"ev":"focus","reason":"window","note":"window","keys":0,"app":"explorer","ms":0,"ok":true}
+{"t":830812,"ev":"probe","reason":"stale","note":"stale","keys":0,"app":"explorer","ms":47,"ok":false}
+{"t":830812,"ev":"probe","reason":"plain","note":"plain","keys":0,"app":"explorer","ms":47,"ok":true}
+{"t":831265,"ev":"context","why":"unknown","cause":"entered","status":"read","src":"near","lang":"","cur":"en","outcome":"few_letters","letters":11,"mix":[100,0,100,0,100,0],"score":[0,0,0,0],"ms":445,"screen_ms":0,"nodes":133,"kind":50007,"trace":4096,"err":0,"late":0,"wait_ms":437,"app":"explorer","ok":false}
