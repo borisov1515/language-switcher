@@ -20,6 +20,10 @@ tauri-plugin-single-instance = "2"
 # без своей криптографии в сборке.
 tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls"] }
 tauri-plugin-notification = "2"
+# Лицензия (ADR-046): запрос к typoglot.com через тот же клиент, что у обновлений, TLS от Windows.
+reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls"] }
+# Случайный номер установки для лицензии.
+getrandom = "0.3"
 
 [build-dependencies]
 tauri-build = "2"

@@ -40,7 +40,7 @@ for (const scheme of ["light", "dark"]) {
   await page.screenshot({ path: path.join(shots, `settings-${scheme}.png`), fullPage: true });
 
   if (scheme === "light") {
-    check((await page.locator(".card").count()) === 7, "семь разделов");
+    check((await page.locator(".card").count()) === 8, "восемь разделов");
     check((await page.locator("text=новая").count()) === 1, "новая клавиатура помечена");
     check((await page.locator("text=нет словаря").count()) === 1, "у языка без словаря есть пояснение");
 
@@ -130,6 +130,24 @@ for (const scheme of ["light", "dark"]) {
     await showUpdate({ configured: false, current: "0.1.0", phase: "idle", checked_at: null });
     check((await page.locator('[data-k="update:card"]').count()) === 0, "в сборке без адреса обновлений раздела нет");
     await showUpdate({ configured: true, current: "0.1.0", phase: "up_to_date", checked_at: 1797170000 });
+
+    // Лицензия (ADR-046): ключ или промокод, отказ словами, освобождение компьютера.
+    check((await page.textContent('[data-k="license:card"]')).includes("Программа не активирована"), "без ключа раздел лицензии предлагает ввести ключ");
+    await page.fill("#license-key", "nope-code");
+    await page.click('[data-k="license:activate"]');
+    await page.waitForSelector('[data-k="license:card"] .problem');
+    check((await page.textContent('[data-k="license:card"] .problem')).includes("Такого промокода нет"), "отказ сервера виден словами");
+    check(await page.inputValue("#license-key") === "nope-code", "набранный ключ не стирается после отказа");
+    await page.fill("#license-key", "friends-2026");
+    await page.press("#license-key", "Enter");
+    check((await page.textContent('[data-k="license:card"]')).includes("Подарочная лицензия, бессрочная"), "промокод даёт подарочную лицензию");
+    check((await page.textContent('[data-k="license:card"]')).includes("TG-G546R"), "выданный ключ виден в окне");
+    await page.screenshot({ path: path.join(shots, "license-active.png"), fullPage: true });
+    await page.click('[data-k="license:release"]');
+    check((await page.locator("#license-key").count()) === 1, "после освобождения можно ввести ключ снова");
+    await page.evaluate(() => { const s = JSON.parse(JSON.stringify(window.__mock.state)); s.license.configured = false; window.__mock.emit("state-changed", s); });
+    check((await page.locator('[data-k="license:card"]').count()) === 0, "в сборке без ключа проверки раздела лицензии нет");
+    await page.evaluate(() => window.__mock.emit("state-changed", JSON.parse(JSON.stringify(window.__mock.state))));
 
     // Автозапуск: причина блокировки видна.
     await page.evaluate(() => { const s = JSON.parse(JSON.stringify(window.__mock.state)); s.autostart = { status: "blocked_by_system", reason: "Автозапуск выключен в диспетчере задач" }; window.__mock.emit("state-changed", s); });

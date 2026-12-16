@@ -88,6 +88,8 @@ pub struct Snapshot {
     health: Health,
     /// Обновления: версия программы и что известно о новой (ADR-045).
     update: ls_settings::update::UpdateView,
+    /// Лицензия (ADR-046).
+    license: ls_settings::license::LicenseView,
 }
 
 pub fn snapshot(model: &Model) -> Snapshot {
@@ -99,6 +101,7 @@ pub fn snapshot(model: &Model) -> Snapshot {
             .clone(),
         health: health().clone(),
         update: crate::update::view(),
+        license: crate::license::view(),
     }
 }
 

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Typoglot — лицензии и промокоды</title>
+<style>
+:root{--ink:#1C2360;--paper:#FAFAF7;--line:#D9DBE5;--muted:#5B6075;--ok:#1E7F4F;--bad:#B3261E}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--paper)}
+main{max-width:1100px;margin:0 auto;padding:24px 20px 60px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:32px 0 10px}
+p.note{color:var(--muted);margin:0 0 16px}
+section{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:18px}
+form{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end}
+label{display:flex;flex-direction:column;font-size:13px;color:var(--muted);gap:4px}
+input,select{font:inherit;color:var(--ink);padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:#fff;min-width:0}
+button{font:inherit;padding:8px 14px;border-radius:7px;border:1px solid var(--ink);background:var(--ink);color:#fff;cursor:pointer}
+button.ghost{background:#fff;color:var(--ink)}button.small{padding:3px 9px;font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:12px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--muted);font-weight:600}
+code{font:13px/1.3 ui-monospace,Consolas,monospace;white-space:nowrap}
+.msg{margin-top:10px;font-size:14px}.msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+.off{color:var(--muted);text-decoration:line-through}
+.new-keys{margin-top:12px;padding:10px;background:#F2F3F8;border-radius:8px;white-space:pre;font:14px/1.6 ui-monospace,Consolas,monospace;display:none}
+#app{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>Лицензии и промокоды</h1>
+<p class="note">Страница владельца typoglot.com. Пароль хранится только в этой вкладке и пропадает, когда её закрыть.</p>
+
+<section id="login">
+  <form id="loginForm">
+    <label>Пароль администратора<input id="adminKey" type="password" autocomplete="current-password" required size="40"></label>
+    <button>Войти</button>
+  </form>
+  <div class="msg" id="loginMsg"></div>
+</section>
+
+<div id="app">
+<section>
+  <h2 style="margin-top:0">Новый промокод</h2>
+  <p class="note">Человек вводит промокод в программе вместо ключа и получает свой ключ. Одна копия программы по одному коду получает ключ один раз.</p>
+  <form id="promoForm">
+    <label>Код (буквы, цифры, дефис)<input name="code" required pattern="[A-Za-z0-9][A-Za-z0-9\-]{3,31}" placeholder="FRIENDS-2026" size="16"></label>
+    <label>Сколько раз<input name="uses" type="number" min="1" max="100000" value="10" required style="width:90px"></label>
+    <label>Срок лицензии<select name="term"><option value="0">навсегда</option><option value="30">30 дней</option><option value="90">90 дней</option><option value="365">1 год</option><option value="custom">другой…</option></select></label>
+    <label id="customDaysL" style="display:none">Дней<input name="days" type="number" min="1" max="3650" style="width:80px"></label>
+    <label>Компьютеров<input name="devices" type="number" min="1" max="20" value="3" style="width:70px"></label>
+    <label>Код действует до<input name="ends" type="date"></label>
+    <label>Заметка<input name="note" maxlength="200" placeholder="кому раздаю" size="18"></label>
+    <button>Создать</button>
+  </form>
+  <div class="msg" id="promoMsg"></div>
+  <table><thead><tr><th>Код</th><th>Использовано</th><th>Лицензия</th><th>Компьютеров</th><th>Код действует до</th><th>Заметка</th><th></th></tr></thead><tbody id="promos"></tbody></table>
+</section>
+
+<section>
+  <h2 style="margin-top:0">Ключи</h2>
+  <form id="keyForm">
+    <label>Сколько ключей<input name="count" type="number" min="1" max="100" value="1" style="width:80px"></label>
+    <label>Вид<select name="plan"><option value="full">полная</option><option value="promo">подарок</option><option value="test">для проверки</option></select></label>
+    <label>Срок<select name="term"><option value="0">навсегда</option><option value="30">30 дней</option><option value="90">90 дней</option><option value="365">1 год</option></select></label>
+    <label>Компьютеров<input name="devices" type="number" min="1" max="20" value="3" style="width:70px"></label>
+    <label>Заметка<input name="note" maxlength="200" placeholder="кому" size="18"></label>
+    <button>Создать ключи</button>
+  </form>
+  <div class="msg" id="keyMsg"></div>
+  <div class="new-keys" id="newKeys"></div>
+  <form id="findForm" style="margin-top:16px"><label>Найти по ключу, коду или заметке<input id="find" size="30"></label></form>
+  <table><thead><tr><th>Ключ</th><th>Вид</th><th>Действует до</th><th>Компьютеры</th><th>Откуда</th><th>Заметка</th><th></th></tr></thead><tbody id="keys"></tbody></table>
+</section>
+</div>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const RESULT = {
+    ok: 'Готово.', exists: 'Такой код уже есть.', bad_code: 'Код: 4–32 знака, латинские буквы, цифры и дефис.',
+    bad_uses: 'Число использований: от 1.', bad_days: 'Срок: от 1 до 3650 дней.', bad_count: 'Ключей: от 1 до 100.',
+    unknown: 'Не найдено.', error: 'Сервер не справился, попробуйте ещё раз.', busy: 'Сервер занят, попробуйте ещё раз.',
+  };
+  const PLAN = { full: 'полная', promo: 'подарок', test: 'для проверки' };
+  let keysCache = [];
+
+  async function call(body) {
+    const r = await fetch('/api/license-admin', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + sessionStorage.getItem('tgAdmin') },
+      body: JSON.stringify(body),
+    });
+    if (r.status === 404) throw new Error('auth');
+    return r.json();
+  }
+  function say(el, res) {
+    el.className = 'msg ' + (res.result === 'ok' ? 'ok' : 'bad');
+    el.textContent = RESULT[res.result] || ('Ошибка: ' + res.result);
+  }
+  const date = (s) => (s ? new Date(s).toLocaleDateString('ru-RU') : '—');
+  const td = (text, cls) => { const c = document.createElement('td'); c.textContent = text; if (cls) c.className = cls; return c; };
+  const btn = (label, fn) => { const b = document.createElement('button'); b.className = 'small ghost'; b.textContent = label; b.onclick = fn; return b; };
+
+  async function loadPromos() {
+    const res = await call({ action: 'promo_list' });
+    const body = $('promos'); body.textContent = '';
+    for (const p of res.promos || []) {
+      const tr = document.createElement('tr');
+      const code = td(''); const c = document.createElement('code'); c.textContent = p.code; code.append(c);
+      if (p.disabled) code.className = 'off';
+      tr.append(code, td(`${p.used} из ${p.uses}`), td(p.days ? `${p.days} дн.` : 'навсегда'), td(String(p.devices)), td(date(p.ends)), td(p.note));
+      const act = td('');
+      act.append(btn(p.disabled ? 'Включить' : 'Выключить', async () => { await call({ action: p.disabled ? 'promo_enable' : 'promo_disable', code: p.code }); loadPromos(); }));
+      tr.append(act); body.append(tr);
+    }
+  }
+
+  function drawKeys() {
+    const q = $('find').value.trim().toLowerCase();
+    const body = $('keys'); body.textContent = '';
+    for (const k of keysCache) {
+      const from = k.source && k.source.promo ? 'код ' + k.source.promo : 'создан вручную';
+      if (q && ![k.key, from, k.note].join(' ').toLowerCase().includes(q)) continue;
+      const tr = document.createElement('tr');
+      const kc = td(''); const c = document.createElement('code'); c.textContent = k.key; kc.append(c);
+      if (k.revoked) kc.className = 'off';
+      tr.append(kc, td(PLAN[k.plan] || k.plan), td(k.ends ? date(k.ends) : 'навсегда'), td(`${k.installs.length} из ${k.devices}`), td(from), td(k.note));
+      const act = td('');
+      act.append(btn('Копировать', () => navigator.clipboard.writeText(k.key)), ' ',
+        btn(k.revoked ? 'Вернуть' : 'Отозвать', async () => { await call({ action: k.revoked ? 'key_restore' : 'key_revoke', key: k.key }); loadKeys(); }), ' ',
+        btn('Сбросить компьютеры', async () => { await call({ action: 'key_reset', key: k.key }); loadKeys(); }));
+      tr.append(act); body.append(tr);
+    }
+  }
+  async function loadKeys() { keysCache = (await call({ action: 'key_list' })).keys || []; drawKeys(); }
+
+  async function start() {
+    try { await Promise.all([loadPromos(), loadKeys()]); } catch (e) {
+      sessionStorage.removeItem('tgAdmin');
+      $('loginMsg').className = 'msg bad'; $('loginMsg').textContent = e.message === 'auth' ? 'Пароль не подошёл.' : 'Сервер не ответил.';
+      return;
+    }
+    $('login').style.display = 'none'; $('app').style.display = 'block';
+  }
+
+  $('loginForm').onsubmit = (e) => { e.preventDefault(); sessionStorage.setItem('tgAdmin', $('adminKey').value.trim()); start(); };
+  $('promoForm').term.onchange = (e) => { $('customDaysL').style.display = e.target.value === 'custom' ? '' : 'none'; };
+  $('promoForm').onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target;
+    const days = f.term.value === 'custom' ? Number(f.days.value) : Number(f.term.value);
+    const res = await call({ action: 'promo_create', code: f.code.value, uses: Number(f.uses.value), days, devices: Number(f.devices.value), ends: f.ends.value ? f.ends.value + 'T23:59:59Z' : null, note: f.note.value });
+    say($('promoMsg'), res); if (res.result === 'ok') { f.code.value = ''; loadPromos(); }
+  };
+  $('keyForm').onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target;
+    const res = await call({ action: 'key_create', count: Number(f.count.value), plan: f.plan.value, days: Number(f.term.value), devices: Number(f.devices.value), note: f.note.value });
+    say($('keyMsg'), res);
+    if (res.result === 'ok') { $('newKeys').style.display = 'block'; $('newKeys').textContent = res.keys.map((k) => k.key).join('\n'); loadKeys(); }
+  };
+  $('findForm').onsubmit = (e) => e.preventDefault();
+  $('find').oninput = drawKeys;
+  if (sessionStorage.getItem('tgAdmin')) start();
+})();
+</script>
+</body>
+</html>
