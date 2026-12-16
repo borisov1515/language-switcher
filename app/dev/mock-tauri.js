@@ -50,12 +50,14 @@
     },
     remove_excluded_app: ({ name }) => { state.excluded_apps = state.excluded_apps.filter((a) => a !== name); return clone(); },
     set_autostart: ({ enabled }) => { state.autostart = { status: enabled ? "enabled" : "disabled" }; return clone(); },
-    check_update: () => { state.update = { configured: true, current: "0.1.0", phase: "available", version: "0.2.0", notes: "Исправлены лишние смены языка.\n<b>не разметка</b>", checked_at: 1797180000 }; return clone(); },
+    // Как у программы: итог проверки приходит событием, ответ команды тот же.
+    check_update: () => { state.update = { configured: true, current: "0.1.0", phase: "available", version: "0.2.0", notes: "Исправлены лишние смены языка.\n<b>не разметка</b>", checked_at: 1797180000 }; window.__mock.emit("state-changed", clone()); return clone(); },
     install_update: () => { state.update = { configured: true, current: "0.1.0", phase: "downloading", version: "0.2.0", percent: 40, checked_at: 1797180000 }; window.__mock.emit("state-changed", clone()); return null; },
     license_activate: ({ key }) => {
       if (/^tg-/i.test(key) || key.toUpperCase() === "FRIENDS-2026") {
         state.license = { configured: true, status: "active", plan: key.toUpperCase() === "FRIENDS-2026" ? "promo" : "full", ends: null, until: 1799900000,
           key: "TG-G546R-HUFU8-GHPUC-G2WJM", busy: false, message: null, checked_at: 1797300000, warn_offline: false };
+        window.__mock.emit("state-changed", clone());
         return clone();
       }
       state.license = { ...state.license, message: "Такого промокода нет или он выключен." };
@@ -63,7 +65,7 @@
       throw state.license.message;
     },
     license_refresh: () => clone(),
-    license_release: () => { state.license = { configured: true, status: "none", key: null, busy: false, message: null, checked_at: 1797300000, warn_offline: false }; return clone(); },
+    license_release: () => { state.license = { configured: true, status: "none", key: null, busy: false, message: null, checked_at: 1797300000, warn_offline: false }; window.__mock.emit("state-changed", clone()); return clone(); },
     running_apps: () => ["chrome", "code", "notepad", "telegram", "windowsterminal"],
   };
   const listeners = {};

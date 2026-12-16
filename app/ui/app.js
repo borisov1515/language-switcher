@@ -112,7 +112,11 @@
     const u = state.update;
     if (!u || !u.configured) return null;
     const busy = u.phase === "checking" || u.phase === "downloading" || u.phase === "installing";
-    const checkButton = (label) => h("button", { "data-k": "update:check", disabled: busy, onclick: () => act("check_update") }, label || "Проверить сейчас");
+    // Ответ проверки приходит событием («проверяю», потом итог); ответ самой команды страницу не
+    // перестраивает ещё раз. Вторая перестройка с тем же итогом заменяла кнопку «Установить»
+    // новой, и нажатие в этот миг пропадало (CI PR 29, повтор 8 из 8: элемент нажатой кнопки
+    // уже не жил, программа нажатия не получила).
+    const checkButton = (label) => h("button", { "data-k": "update:check", disabled: busy, onclick: () => run("check_update") }, label || "Проверить сейчас");
     const installButton = (label) => h("button", { class: "primary", "data-k": "update:install", onclick: () => run("install_update") }, label);
     const line = (title, note, ...buttons) => h("div", { class: "row" },
       h("span", { class: "grow" }, h("span", { class: "title" }, title), note ? h("span", { class: "note" }, note) : null), ...buttons);
@@ -160,7 +164,7 @@
       h("span", { class: "grow" }, h("span", { class: "title" }, title), note ? h("span", { class: "note" }, note) : null), ...buttons);
     const input = h("input", { type: "text", id: "license-key", placeholder: "Ключ TG-… или промокод", "aria-label": "Ключ или промокод",
       autocomplete: "off", spellcheck: "false", disabled: l.busy, onkeydown: (e) => { if (e.key === "Enter") send(); } });
-    const send = () => { const v = input.value.trim(); if (v) act("license_activate", { key: v }); };
+    const send = () => { const v = input.value.trim(); if (v) run("license_activate", { key: v }); };
     const entry = h("div", { class: "add" }, input,
       h("button", { class: "primary", "data-k": "license:activate", disabled: l.busy, onclick: send }, l.busy ? "Проверяю…" : "Активировать"));
     let status;
@@ -168,13 +172,13 @@
       case "active":
         status = [line(plan + (l.ends ? " до " + date(l.ends) : ", бессрочная"),
             "Ключ " + l.key + (l.warn_offline ? ". Программа давно не связывалась с typoglot.com: подключитесь к интернету до " + date(l.until) + "." : ""),
-            h("button", { "data-k": "license:release", disabled: l.busy, onclick: () => act("license_release") }, "Освободить этот компьютер"))];
+            h("button", { "data-k": "license:release", disabled: l.busy, onclick: () => run("license_release") }, "Освободить этот компьютер"))];
         break;
       case "expired":
         status = [line("Срок лицензии закончился " + date(l.ends), "Введите новый ключ или промокод."), entry]; break;
       case "needs_check":
         status = [line("Лицензию нужно подтвердить", "Программа больше 30 дней не связывалась с typoglot.com.",
-          h("button", { class: "primary", "data-k": "license:refresh", disabled: l.busy, onclick: () => act("license_refresh") }, "Подтвердить")), entry];
+          h("button", { class: "primary", "data-k": "license:refresh", disabled: l.busy, onclick: () => run("license_refresh") }, "Подтвердить")), entry];
         break;
       case "invalid":
         status = [line("Запись лицензии на этом компьютере повреждена", "Введите ключ ещё раз."), entry]; break;
