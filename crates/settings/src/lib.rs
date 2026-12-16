@@ -7,6 +7,7 @@ pub mod autostart;
 pub mod badge;
 pub mod hotkey;
 pub mod layouts;
+pub mod license;
 pub mod model;
 pub mod service;
 pub mod store;

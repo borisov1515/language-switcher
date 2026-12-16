@@ -149,6 +149,45 @@
         state.updates, (value) => act("set_flag", { flag: "updates", value })));
   }
 
+  // Лицензия (ADR-046). Ключ или промокод уходит на typoglot.com вместе со случайным номером
+  // установки; ответ проверяется по подписи. Пока лицензия ничего в программе не выключает.
+  function licenseCard() {
+    const l = state.license;
+    if (!l || !l.configured) return null;
+    const date = (s) => new Date(s * 1000).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+    const plan = { full: "Полная лицензия", promo: "Подарочная лицензия", test: "Лицензия для проверки" }[l.plan] || "Лицензия";
+    const line = (title, note, ...buttons) => h("div", { class: "row" },
+      h("span", { class: "grow" }, h("span", { class: "title" }, title), note ? h("span", { class: "note" }, note) : null), ...buttons);
+    const input = h("input", { type: "text", id: "license-key", placeholder: "Ключ TG-… или промокод", "aria-label": "Ключ или промокод",
+      autocomplete: "off", spellcheck: "false", disabled: l.busy, onkeydown: (e) => { if (e.key === "Enter") send(); } });
+    const send = () => { const v = input.value.trim(); if (v) act("license_activate", { key: v }); };
+    const entry = h("div", { class: "add" }, input,
+      h("button", { class: "primary", "data-k": "license:activate", disabled: l.busy, onclick: send }, l.busy ? "Проверяю…" : "Активировать"));
+    let status;
+    switch (l.status) {
+      case "active":
+        status = [line(plan + (l.ends ? " до " + date(l.ends) : ", бессрочная"),
+            "Ключ " + l.key + (l.warn_offline ? ". Программа давно не связывалась с typoglot.com: подключитесь к интернету до " + date(l.until) + "." : ""),
+            h("button", { "data-k": "license:release", disabled: l.busy, onclick: () => act("license_release") }, "Освободить этот компьютер"))];
+        break;
+      case "expired":
+        status = [line("Срок лицензии закончился " + date(l.ends), "Введите новый ключ или промокод."), entry]; break;
+      case "needs_check":
+        status = [line("Лицензию нужно подтвердить", "Программа больше 30 дней не связывалась с typoglot.com.",
+          h("button", { class: "primary", "data-k": "license:refresh", disabled: l.busy, onclick: () => act("license_refresh") }, "Подтвердить")), entry];
+        break;
+      case "invalid":
+        status = [line("Запись лицензии на этом компьютере повреждена", "Введите ключ ещё раз."), entry]; break;
+      default:
+        status = [line("Программа не активирована", "Введите ключ из письма о покупке или промокод."), entry];
+    }
+    return h("section", { class: "card", "data-k": "license:card" },
+      h("h2", null, "Лицензия"),
+      ...status,
+      l.message ? h("p", { class: "problem", role: "alert" }, l.message) : null,
+      h("p", { class: "muted small" }, "Для проверки программа отправляет на typoglot.com только ключ и случайный номер этой установки. Набранный текст никуда не уходит."));
+  }
+
   function badgeCard() {
     return h("section", { class: "card" },
       h("h2", null, "Плашка раскладки"),
@@ -266,6 +305,8 @@
     const focusedKey = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.k;
     const typed = document.getElementById("app-name");
     const typedValue = typed ? typed.value : "";
+    const typedKey = document.getElementById("license-key");
+    const typedKeyValue = typedKey ? typedKey.value : "";
     const scroll = window.scrollY;
     root.replaceChildren(...[
       h("h1", null, "Typoglot"),
@@ -279,12 +320,15 @@
       state.update && state.update.configured && state.update.phase === "available" ? h("div", { class: "banner row", role: "status", "data-k": "update:banner" },
         h("span", { class: "grow" }, "Доступна версия " + state.update.version + ". Программа закроется на время установки и запустится снова."),
         h("button", { class: "primary", "data-k": "update:install-top", onclick: () => run("install_update") }, "Установить")) : null,
-      languagesCard(), behaviourCard(), badgeCard(), hotkeysCard(), autostartCard(), updatesCard(), appsCard(),
+      languagesCard(), behaviourCard(), badgeCard(), hotkeysCard(), autostartCard(), licenseCard(), updatesCard(), appsCard(),
       h("p", { class: "footer" }, "Файл настроек: " + state.settings_path,
         state.journal_path ? h("br") : null, state.journal_path ? "Журнал работы: " + state.journal_path : null)].filter(Boolean));
     const again = document.getElementById("app-name");
     if (again) again.value = typedValue;
     if (focusedId === "app-name" && again) again.focus();
+    const keyAgain = document.getElementById("license-key");
+    if (keyAgain) keyAgain.value = typedKeyValue;
+    if (focusedId === "license-key" && keyAgain) keyAgain.focus();
     if (focusedKey) {
       const el = root.querySelector('[data-k="' + CSS.escape(focusedKey) + '"]');
       if (el && !el.disabled) el.focus();

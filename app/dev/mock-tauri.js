@@ -11,7 +11,8 @@
     ],
     fix_typing: true, chat_language: true, undo_with_backspace: false, fix_early: true, fix_obvious_when_locked: false,
     paused: false, hide_badge: false, journal: true, updates: true,
-    update: { configured: true, current: "0.1.0", phase: "up_to_date", checked_at: 1797170000 }, problems: [], crashed_last_time: false, journal_path: "C:\\Users\\me\\AppData\\Local\\Typoglot\\journal\\typoglot.jsonl",
+    update: { configured: true, current: "0.1.0", phase: "up_to_date", checked_at: 1797170000 },
+    license: { configured: true, status: "none", key: null, busy: false, message: null, checked_at: null, warn_offline: false }, problems: [], crashed_last_time: false, journal_path: "C:\\Users\\me\\AppData\\Local\\Typoglot\\journal\\typoglot.jsonl",
     hotkeys: [
       { action: "toggle_pause", title: "Пауза автоматики", value: "Ctrl+Alt+Shift+P", default: "Ctrl+Alt+Shift+P", wired: true, problem: null },
       { action: "undo", title: "Отменить исправление", value: "Pause", default: "Pause", wired: false, problem: null },
@@ -51,6 +52,18 @@
     set_autostart: ({ enabled }) => { state.autostart = { status: enabled ? "enabled" : "disabled" }; return clone(); },
     check_update: () => { state.update = { configured: true, current: "0.1.0", phase: "available", version: "0.2.0", notes: "Исправлены лишние смены языка.\n<b>не разметка</b>", checked_at: 1797180000 }; return clone(); },
     install_update: () => { state.update = { configured: true, current: "0.1.0", phase: "downloading", version: "0.2.0", percent: 40, checked_at: 1797180000 }; window.__mock.emit("state-changed", clone()); return null; },
+    license_activate: ({ key }) => {
+      if (/^tg-/i.test(key) || key.toUpperCase() === "FRIENDS-2026") {
+        state.license = { configured: true, status: "active", plan: key.toUpperCase() === "FRIENDS-2026" ? "promo" : "full", ends: null, until: 1799900000,
+          key: "TG-G546R-HUFU8-GHPUC-G2WJM", busy: false, message: null, checked_at: 1797300000, warn_offline: false };
+        return clone();
+      }
+      state.license = { ...state.license, message: "Такого промокода нет или он выключен." };
+      window.__mock.emit("state-changed", clone());
+      throw state.license.message;
+    },
+    license_refresh: () => clone(),
+    license_release: () => { state.license = { configured: true, status: "none", key: null, busy: false, message: null, checked_at: 1797300000, warn_offline: false }; return clone(); },
     running_apps: () => ["chrome", "code", "notepad", "telegram", "windowsterminal"],
   };
   const listeners = {};

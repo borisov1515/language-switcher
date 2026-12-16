@@ -31,6 +31,11 @@ pub fn settings_path() -> PathBuf {
     path
 }
 
+/// Файл лицензии (ADR-046): `%LOCALAPPDATA%\Typoglot\license.json`.
+pub fn license_path() -> PathBuf {
+    data_base().join(DATA_DIR).join("license.json")
+}
+
 /// Журнал работы, который программа ведёт сама (ADR-016):
 /// `%LOCALAPPDATA%\Typoglot\journal\typoglot.jsonl`. В нём только коды и числа, текста нет.
 pub fn journal_path() -> PathBuf {

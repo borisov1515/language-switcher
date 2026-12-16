@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod coordinator;
+mod license;
 mod platform;
 mod tray;
 mod ui;
@@ -62,12 +63,17 @@ fn main() {
             ui::running_apps,
             update::check_update,
             update::install_update,
+            license::license_activate,
+            license::license_refresh,
+            license::license_release,
         ])
         .setup(move |app| {
             let updates = update::init(app.handle());
             let tray = tray::build(app.handle(), &model, updates)?;
             coordinator::start(app.handle().clone(), model.clone(), tray, journal.clone());
             update::start(app.handle().clone(), model.clone());
+            license::init();
+            license::start(app.handle().clone());
             if let ls_settings::store::LoadNote::Recovered(why) = &note {
                 ui::remember_load_problem(why);
             }
