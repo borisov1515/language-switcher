@@ -19,7 +19,7 @@ jobs:
       # словари и симулятор не должны подключать сетевые библиотеки ни под одну систему.
       # Сервер лицензий сайта (ADR-046): правила без сети и без хранилища Vercel.
       - name: Сервер лицензий
-        run: node --test tools/license/
+        run: node --test tools/license/server.test.js
       - name: Сетевых библиотек нет в ядре и слое ввода
         run: |
           found=$(cargo tree --target all -e normal --prefix none -p ls-core -p ls-settings -p ls-langdata -p ls-platform-windows -p ls-sim \

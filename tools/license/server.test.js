@@ -1,5 +1,5 @@
 // Checks of the licence server (site/api/_license.js, ADR-046) without network or Blob store:
-// the store is a map in memory with the same ETag rules. Run: node --test tools/license/
+// the store is a map in memory with the same ETag rules. Run: node --test tools/license/server.test.js
 const test = require('node:test');
 const assert = require('node:assert');
 const crypto = require('node:crypto');
